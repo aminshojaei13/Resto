@@ -9,26 +9,33 @@ import com.braveboy.resto.data.model.LedgerType
 import com.braveboy.resto.data.model.MetricsSummary
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.TenantState
+import com.braveboy.resto.data.repository.AccountingReportRepository
 import com.braveboy.resto.data.repository.LedgerRepository
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.SalesOrderRepository
 import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.report.ProfitReport
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 class DashboardViewModel(
     private val tenantRepository: TenantRepository,
     private val ledgerRepository: LedgerRepository,
     private val productRepository: ProductRepository,
     private val supplierRepository: SupplierRepository,
-    private val salesOrderRepository: SalesOrderRepository
+    private val salesOrderRepository: SalesOrderRepository,
+    private val accountingReportRepository: AccountingReportRepository
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -62,14 +69,51 @@ class DashboardViewModel(
         }
     }
 
+    /** سود ماه جاری از مدل جدید؛ اگر فروشی روی مدل جدید نبود null است. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val metricsSummary: StateFlow<MetricsSummary> = tenantState.flatMapLatest { state ->
-        ledgerRepository.getMetricsSummary(state.activeOrgId, state.activeStoreId)
+    private val liveMonthProfit: StateFlow<ProfitReport?> = tenantState.flatMapLatest { state ->
+        flow {
+            emit(
+                if (state.activeOrgId.isBlank()) null
+                else accountingReportRepository.profit(
+                    state.activeOrgId,
+                    monthStartMillis(),
+                    System.currentTimeMillis()
+                )
+            )
+        }
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val metricsSummary: StateFlow<MetricsSummary> = combine(
+        tenantState.flatMapLatest { state ->
+            ledgerRepository.getMetricsSummary(state.activeOrgId, state.activeStoreId)
+        },
+        liveMonthProfit
+    ) { legacy, live ->
+        // AC4: سود داشبورد و گزارش از یک منبع؛ اگر فروش مدل جدید وجود دارد همان مرجع است.
+        if (live != null && (live.grossSales > 0L || live.cogs > 0L)) {
+            legacy.copy(
+                totalRevenue = MoneyAdapter.toDouble(live.grossSales),
+                totalExpenses = MoneyAdapter.toDouble(live.expenses),
+                netProfit = MoneyAdapter.toDouble(live.netProfit)
+            )
+        } else {
+            legacy
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = MetricsSummary()
     )
+
+    private fun monthStartMillis(): Long = Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val ledgerEntries: StateFlow<List<LedgerEntry>> = tenantState.flatMapLatest { state ->
@@ -143,7 +187,8 @@ class DashboardViewModel(
         private val ledgerRepository: LedgerRepository,
         private val productRepository: ProductRepository,
         private val supplierRepository: SupplierRepository,
-        private val salesOrderRepository: SalesOrderRepository
+        private val salesOrderRepository: SalesOrderRepository,
+        private val accountingReportRepository: AccountingReportRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -152,7 +197,8 @@ class DashboardViewModel(
                 ledgerRepository,
                 productRepository,
                 supplierRepository,
-                salesOrderRepository
+                salesOrderRepository,
+                accountingReportRepository
             ) as T
         }
     }

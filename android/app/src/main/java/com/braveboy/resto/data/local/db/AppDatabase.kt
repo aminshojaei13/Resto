@@ -5,23 +5,36 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.braveboy.resto.data.local.db.dao.AppSettingsDao
 import com.braveboy.resto.data.local.db.dao.CartDao
 import com.braveboy.resto.data.local.db.dao.CustomerDao
+import com.braveboy.resto.data.local.db.dao.ExpenseCategoryDao
 import com.braveboy.resto.data.local.db.dao.ExpenseDao
 import com.braveboy.resto.data.local.db.dao.LedgerDao
 import com.braveboy.resto.data.local.db.dao.ProductDao
 import com.braveboy.resto.data.local.db.dao.PurchaseDao
+import com.braveboy.resto.data.local.db.dao.PurchaseItemDao
+import com.braveboy.resto.data.local.db.dao.SalesInvoiceDao
 import com.braveboy.resto.data.local.db.dao.SalesOrderDao
+import com.braveboy.resto.data.local.db.dao.StockLayerDao
 import com.braveboy.resto.data.local.db.dao.SupplierDao
 import com.braveboy.resto.data.local.db.dao.TenantDao
+import com.braveboy.resto.data.local.db.entity.AppSettingsEntity
 import com.braveboy.resto.data.local.db.entity.CartItemEntity
 import com.braveboy.resto.data.local.db.entity.CustomerEntity
+import com.braveboy.resto.data.local.db.entity.ExpenseCategoryEntity
 import com.braveboy.resto.data.local.db.entity.ExpenseEntity
 import com.braveboy.resto.data.local.db.entity.LedgerEntryEntity
 import com.braveboy.resto.data.local.db.entity.OrganizationEntity
+import com.braveboy.resto.data.local.db.entity.PriceChangeEntity
 import com.braveboy.resto.data.local.db.entity.ProductEntity
 import com.braveboy.resto.data.local.db.entity.PurchaseEntity
+import com.braveboy.resto.data.local.db.entity.PurchaseItemEntity
+import com.braveboy.resto.data.local.db.entity.SalesInvoiceEntity
+import com.braveboy.resto.data.local.db.entity.SalesLineEntity
 import com.braveboy.resto.data.local.db.entity.SalesOrderEntity
+import com.braveboy.resto.data.local.db.entity.StockLayerEntity
+import com.braveboy.resto.data.local.db.entity.StockMoveEntity
 import com.braveboy.resto.data.local.db.entity.StoreEntity
 import com.braveboy.resto.data.local.db.entity.SupplierEntity
 import com.braveboy.resto.data.local.db.entity.WarehouseEntity
@@ -38,10 +51,17 @@ import com.braveboy.resto.data.local.db.entity.WarehouseEntity
         ExpenseEntity::class,
         SalesOrderEntity::class,
         LedgerEntryEntity::class,
-        CartItemEntity::class
+        CartItemEntity::class,
+        StockLayerEntity::class,
+        StockMoveEntity::class,
+        PriceChangeEntity::class,
+        SalesInvoiceEntity::class,
+        SalesLineEntity::class,
+        PurchaseItemEntity::class,
+        ExpenseCategoryEntity::class,
+        AppSettingsEntity::class
     ],
-    version = 4,
-    exportSchema = false
+    version = 5
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -55,6 +75,11 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun salesOrderDao(): SalesOrderDao
     abstract fun ledgerDao(): LedgerDao
     abstract fun cartDao(): CartDao
+    abstract fun stockLayerDao(): StockLayerDao
+    abstract fun salesInvoiceDao(): SalesInvoiceDao
+    abstract fun purchaseItemDao(): PurchaseItemDao
+    abstract fun expenseCategoryDao(): ExpenseCategoryDao
+    abstract fun appSettingsDao(): AppSettingsDao
 
     companion object {
         @Volatile
@@ -67,7 +92,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "resto_db"
                 )
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(RestoMigrations.MIGRATION_4_5)
+                    // نسخه‌های قدیمی‌تر از ۴ هرگز مهاجرت واقعی نداشتند و داده‌شان قابل نجات نیست.
+                    .fallbackToDestructiveMigrationFrom(1, 2, 3)
+                    .addCallback(AccountingSeed.callback)
                     .build()
                 INSTANCE = instance
                 instance

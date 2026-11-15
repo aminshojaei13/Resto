@@ -17,6 +17,12 @@ import com.braveboy.resto.data.repository.CustomerRepository
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.SalesOrderRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.service.SaleLineRequest
+import com.braveboy.resto.data.service.SalePreview
+import com.braveboy.resto.data.service.SaleRequest
+import com.braveboy.resto.data.service.SaleResult
+import com.braveboy.resto.data.service.SaleService
+import com.braveboy.resto.domain.money.MoneyAdapter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -34,7 +40,8 @@ class PosViewModel(
     private val productRepository: ProductRepository,
     private val cartRepository: CartRepository,
     private val salesOrderRepository: SalesOrderRepository,
-    private val customerRepository: CustomerRepository
+    private val customerRepository: CustomerRepository,
+    private val saleService: SaleService
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -48,6 +55,16 @@ class PosViewModel(
 
     private val _isCheckingOut = MutableStateFlow(false)
     val isCheckingOut: StateFlow<Boolean> = _isCheckingOut.asStateFlow()
+
+    /** پیش‌نمایش فاکتور از موتور مالی؛ سبد، شیت تسویه و رسید همه از همین می‌خوانند. */
+    private val _salePreview = MutableStateFlow<SalePreview?>(null)
+    val salePreview: StateFlow<SalePreview?> = _salePreview.asStateFlow()
+
+    private val _checkoutBlockedReason = MutableStateFlow<String?>(null)
+    val checkoutBlockedReason: StateFlow<String?> = _checkoutBlockedReason.asStateFlow()
+
+    private val _lastSale = MutableStateFlow<SaleResult.Success?>(null)
+    val lastSale: StateFlow<SaleResult.Success?> = _lastSale.asStateFlow()
 
     private val _defaultTaxRate = MutableStateFlow(0.0)
 
@@ -325,24 +342,42 @@ class PosViewModel(
                     FulfillmentStatus.PENDING
                 }
 
-                val order = salesOrderRepository.processCheckout(
-                    orgId = state.activeOrgId,
-                    storeId = state.activeStoreId,
-                    warehouseId = state.activeWarehouseId,
-                    customer = effectiveCustomer,
-                    cartItems = items,
-                    paymentMethod = paymentMethod,
-                    notes = notes,
-                    source = channel.code,
-                    fulfillmentStatus = fulfillmentStatus
-                )
+                // ۱) لایه‌ها مصرف و فاکتور با بهای قفل‌شده ثبت می‌شود (اتمیک).
+                when (val result = saleService.sale(buildSaleRequest(items, effectiveCustomer.name, notes))) {
+                    is SaleResult.Rejected -> {
+                        _snackbarMessage.value = result.message
+                        return@launch
+                    }
+                    is SaleResult.Failed -> {
+                        _snackbarMessage.value = result.message
+                        return@launch
+                    }
+                    is SaleResult.Success -> {
+                        _lastSale.value = result
+                        _salePreview.value = result.preview
 
-                _lastCompletedOrder.value = order
-                _isCheckoutModalOpen.value = false
-                _selectedCustomer.value = null
-                _customGuestName.value = ""
-                _selectedChannel.value = SalesChannel.WALK_IN
-                _snackbarMessage.value = "سفارش ${order.orderNumber} با موفقیت ثبت شد!"
+                        // ۲) سفارش برای فهرست فروش و همگام‌سازی؛ موجودی دیگر اینجا کسر نمی‌شود.
+                        val order = salesOrderRepository.processCheckout(
+                            orgId = state.activeOrgId,
+                            storeId = state.activeStoreId,
+                            warehouseId = state.activeWarehouseId,
+                            customer = effectiveCustomer,
+                            cartItems = items,
+                            paymentMethod = paymentMethod,
+                            notes = notes,
+                            source = channel.code,
+                            fulfillmentStatus = fulfillmentStatus,
+                            applyStockChanges = false
+                        )
+
+                        _lastCompletedOrder.value = order
+                        _isCheckoutModalOpen.value = false
+                        _selectedCustomer.value = null
+                        _customGuestName.value = ""
+                        _selectedChannel.value = SalesChannel.WALK_IN
+                        _snackbarMessage.value = "فاکتور ${order.orderNumber} صادر شد"
+                    }
+                }
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در تسویه حساب: ${e.localizedMessage}"
             } finally {
@@ -351,8 +386,66 @@ class PosViewModel(
         }
     }
 
+    /** پیش‌نمایش فاکتورِ سبد فعلی: تخصیص لایه + مبالغ از InvoiceCalculator. */
+    private suspend fun refreshSalePreview(items: List<CartItem>) {
+        if (items.isEmpty()) {
+            _salePreview.value = null
+            _checkoutBlockedReason.value = null
+            return
+        }
+        when (val result = saleService.preview(buildSaleRequest(items, null, ""))) {
+            is SaleResult.Success -> {
+                _salePreview.value = result.preview
+                _checkoutBlockedReason.value = null
+            }
+            is SaleResult.Rejected -> {
+                _salePreview.value = null
+                _checkoutBlockedReason.value = result.message
+            }
+            is SaleResult.Failed -> {
+                _salePreview.value = null
+                _checkoutBlockedReason.value = result.message
+            }
+        }
+    }
+
+    private fun buildSaleRequest(
+        items: List<CartItem>,
+        customerName: String?,
+        notes: String
+    ): SaleRequest {
+        val state = tenantState.value
+        return SaleRequest(
+            orgId = state.activeOrgId,
+            storeId = state.activeStoreId,
+            warehouseId = state.activeWarehouseId,
+            customerName = customerName ?: customGuestName.value.takeIf { it.isNotBlank() },
+            lines = items.map { item ->
+                SaleLineRequest(
+                    productId = item.productId,
+                    productName = item.productName,
+                    sku = item.sku,
+                    qty = item.quantity,
+                    unitPriceToman = MoneyAdapter.toLong(item.price),
+                    discountBasisPoints = MoneyAdapter.percentToBasisPoints(item.discountPercent),
+                    taxRateBasisPoints = MoneyAdapter.percentToBasisPoints(item.taxRate)
+                )
+            },
+            taxMode = "LINE",
+            roundingStep = 1_000L,
+            note = notes.ifBlank { null }
+        )
+    }
+
+    init {
+        viewModelScope.launch {
+            cartItems.collect { items -> refreshSalePreview(items) }
+        }
+    }
+
     fun dismissReceipt() {
         _lastCompletedOrder.value = null
+        _lastSale.value = null
     }
 
     fun clearSnackbarMessage() {
@@ -364,7 +457,8 @@ class PosViewModel(
         private val productRepository: ProductRepository,
         private val cartRepository: CartRepository,
         private val salesOrderRepository: SalesOrderRepository,
-        private val customerRepository: CustomerRepository
+        private val customerRepository: CustomerRepository,
+        private val saleService: SaleService
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -373,7 +467,8 @@ class PosViewModel(
                 productRepository,
                 cartRepository,
                 salesOrderRepository,
-                customerRepository
+                customerRepository,
+                saleService
             ) as T
         }
     }

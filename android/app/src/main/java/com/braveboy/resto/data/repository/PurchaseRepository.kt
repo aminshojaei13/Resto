@@ -1,6 +1,10 @@
 package com.braveboy.resto.data.repository
 
+import androidx.room.withTransaction
+import com.braveboy.resto.data.local.db.AppDatabase
+import com.braveboy.resto.data.local.db.dao.ProductDao
 import com.braveboy.resto.data.local.db.dao.PurchaseDao
+import com.braveboy.resto.data.local.db.entity.ProductEntity
 import com.braveboy.resto.data.local.db.entity.toEntity
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
@@ -22,13 +26,21 @@ interface PurchaseRepository {
         supplierName: String,
         items: List<PurchaseItem>
     )
-    suspend fun receivePurchase(purchase: Purchase)
+    suspend fun receivePurchase(purchase: Purchase): PurchaseReceiveResult
     suspend fun payPurchase(purchaseId: String, amount: Double, method: String)
     suspend fun refreshPurchases(orgId: String)
 }
 
+sealed interface PurchaseReceiveResult {
+    data class Success(val itemsCount: Int, val warehouseId: String) : PurchaseReceiveResult
+    data object AlreadyReceived : PurchaseReceiveResult
+    data class Failed(val message: String) : PurchaseReceiveResult
+}
+
 class PurchaseRepositoryImpl(
     private val purchaseDao: PurchaseDao,
+    private val productDao: ProductDao,
+    private val database: AppDatabase,
     private val apiService: RestoApiService = NetworkModule.apiService
 ) : PurchaseRepository {
 
@@ -124,17 +136,70 @@ class PurchaseRepositoryImpl(
         }
     }
 
-    override suspend fun receivePurchase(purchase: Purchase) {
-        val updated = purchase.copy(status = "RECEIVED")
-        purchaseDao.insertPurchase(updated.toEntity())
+    /**
+     * تحویل کالا در یک تراکنش: هر قلم به موجودی همان انبار اضافه می‌شود و فقط اگر همهٔ قلم‌ها
+     * سالم به‌روزرسانی شدند وضعیت فاکتور RECEIVED می‌شود. اگر یکی ازاقلام مشکل داشته باشد
+     * هیچ تغییری ثبت نمی‌شود و پیام دقیق برمی‌گردد.
+     */
+    override suspend fun receivePurchase(purchase: Purchase): PurchaseReceiveResult {
+        val outcome = try {
+            database.withTransaction {
+                val stored = purchaseDao.getPurchaseByIdDirect(purchase.id)
+                    ?: return@withTransaction PurchaseReceiveResult.Failed("فاکتور خرید در پایگاه داده پیدا نشد")
 
-        try {
-            withTimeoutOrNull(2000L) {
-                apiService.receivePurchase(purchase.id)
+                if (stored.status.equals("RECEIVED", ignoreCase = true)) {
+                    return@withTransaction PurchaseReceiveResult.AlreadyReceived
+                }
+
+                val items = stored.items.ifEmpty { purchase.items }
+                if (items.isEmpty()) {
+                    return@withTransaction PurchaseReceiveResult.Failed(
+                        "این فاکتور هیچ قلم کالایی ندارد؛ موجودی افزایش نکرد"
+                    )
+                }
+
+                val invalidQty = items.firstOrNull { it.quantity <= 0 }
+                if (invalidQty != null) {
+                    return@withTransaction PurchaseReceiveResult.Failed(
+                        "تعداد «${invalidQty.productName.ifBlank { invalidQty.productId }}» نامعتبر است"
+                    )
+                }
+
+                val updatedProducts = mutableListOf<ProductEntity>()
+                for (item in items) {
+                    val product = productDao.getProductByIdDirect(item.productId)
+                        ?: return@withTransaction PurchaseReceiveResult.Failed(
+                            "کالای «${item.productName.ifBlank { item.productId }}» در انبار تعریف نشده است؛ موجودی افزایش نکرد"
+                        )
+
+                    val stock = product.stockQuantityByWarehouse.toMutableMap()
+                    stock[purchase.warehouseId] = (stock[purchase.warehouseId] ?: 0) + item.quantity
+                    updatedProducts += product.copy(
+                        stockQuantityByWarehouse = stock,
+                        isSynced = false
+                    )
+                }
+
+                productDao.insertProducts(updatedProducts)
+                purchaseDao.insertPurchase(
+                    stored.copy(status = "RECEIVED", items = items, isSynced = false)
+                )
+                PurchaseReceiveResult.Success(itemsCount = items.size, warehouseId = purchase.warehouseId)
             }
-        } catch (_: Exception) {
-            // Offline fallback
+        } catch (error: Exception) {
+            PurchaseReceiveResult.Failed(
+                "تحویل کالا ثبت نشد: ${error.localizedMessage ?: "خطای نامشخص"}"
+            )
         }
+
+        if (outcome is PurchaseReceiveResult.Success) {
+            try {
+                withTimeoutOrNull(2000L) { apiService.receivePurchase(purchase.id) }
+            } catch (_: Exception) {
+                // Offline fallback — SyncManager later pushes RECEIVED state
+            }
+        }
+        return outcome
     }
 
     override suspend fun payPurchase(purchaseId: String, amount: Double, method: String) {

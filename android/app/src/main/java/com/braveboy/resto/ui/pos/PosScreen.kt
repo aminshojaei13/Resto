@@ -106,6 +106,8 @@ fun PosScreen(
     val customers by viewModel.customers.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+    val salePreview by viewModel.salePreview.collectAsState()
+    val lastSale by viewModel.lastSale.collectAsState()
 
     var isMobileCartSheetOpen by remember { mutableStateOf(false) }
     var isCustomerPickerOpen by remember { mutableStateOf(false) }
@@ -274,6 +276,7 @@ fun PosScreen(
                     ) {
                         CartPanel(
                             cartItems = cartItems,
+                            layerSplits = salePreview?.splits.orEmpty(),
                             selectedCustomer = selectedCustomer,
                             selectedChannel = selectedChannel,
                             customGuestName = customGuestName,
@@ -307,6 +310,7 @@ fun PosScreen(
             ) {
                 CartPanel(
                     cartItems = cartItems,
+                    layerSplits = salePreview?.splits.orEmpty(),
                     selectedCustomer = selectedCustomer,
                     selectedChannel = selectedChannel,
                     customGuestName = customGuestName,
@@ -383,7 +387,8 @@ fun PosScreen(
                     )
                 },
                 onDismiss = { viewModel.closeCheckoutModal() },
-                currencyUnit = currencyUnit
+                currencyUnit = currencyUnit,
+                preview = salePreview
             )
         }
 
@@ -393,7 +398,10 @@ fun PosScreen(
                 order = order,
                 customerPhone = selectedCustomer?.phone ?: "",
                 onDismiss = { viewModel.dismissReceipt() },
-                currencyUnit = currencyUnit
+                currencyUnit = currencyUnit,
+                invoiceNumber = lastSale?.number,
+                saleCogs = lastSale?.preview?.cogsTotal,
+                saleProfit = lastSale?.preview?.profit
             )
         }
 

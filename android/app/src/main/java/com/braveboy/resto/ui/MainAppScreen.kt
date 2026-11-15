@@ -180,14 +180,16 @@ fun MainAppScreen(
             appContainer.productRepository,
             appContainer.cartRepository,
             appContainer.salesOrderRepository,
-            appContainer.customerRepository
+            appContainer.customerRepository,
+            appContainer.saleService
         )
     )
 
     val inventoryViewModel: InventoryViewModel = viewModel(
         factory = InventoryViewModel.Factory(
             appContainer.tenantRepository,
-            appContainer.productRepository
+            appContainer.productRepository,
+            appContainer.stockInService
         )
     )
 
@@ -245,7 +247,8 @@ fun MainAppScreen(
             appContainer.ledgerRepository,
             appContainer.productRepository,
             appContainer.supplierRepository,
-            appContainer.salesOrderRepository
+            appContainer.salesOrderRepository,
+            appContainer.accountingReportRepository
         )
     )
 
@@ -256,7 +259,8 @@ fun MainAppScreen(
             appContainer.productRepository,
             appContainer.expenseRepository,
             appContainer.purchaseRepository,
-            appContainer.customerRepository
+            appContainer.customerRepository,
+            appContainer.accountingReportRepository
         )
     )
 

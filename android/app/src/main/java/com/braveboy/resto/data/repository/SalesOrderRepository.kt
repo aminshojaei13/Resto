@@ -43,7 +43,9 @@ interface SalesOrderRepository {
         idempotencyKey: String = UUID.randomUUID().toString(),
         source: String = "POS",
         paymentStatus: PaymentStatus = PaymentStatus.PAID,
-        fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.COMPLETED
+        fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.COMPLETED,
+        /** false یعنی موجودی/دفتر کل قبلاً جای دیگری ثبت شده است (SaleService). */
+        applyStockChanges: Boolean = true
     ): SalesOrder
 
     suspend fun updateOrderStatus(
@@ -124,7 +126,8 @@ class SalesOrderRepositoryImpl(
         idempotencyKey: String,
         source: String,
         paymentStatus: PaymentStatus,
-        fulfillmentStatus: FulfillmentStatus
+        fulfillmentStatus: FulfillmentStatus,
+        applyStockChanges: Boolean
     ): SalesOrder {
         val validCartItems = cartItems.filter { it.productId.isNotBlank() }
         require(validCartItems.isNotEmpty()) { "Cart contains no valid products for checkout" }
@@ -221,7 +224,7 @@ class SalesOrderRepositoryImpl(
         salesOrderDao.insertSalesOrder(order.toEntity(isSynced = isSynced))
 
         // Decrement product stock in warehouse
-        for ((_, _, _, productId, _, _, _, _, _, _, quantity) in cartItems) {
+        if (applyStockChanges) for ((_, _, _, productId, _, _, _, _, _, _, quantity) in cartItems) {
             val productEntity = productDao.getProductByIdDirect(productId) ?: continue
             val product = productEntity.toDomain()
             val currentStockMap = product.stockQuantityByWarehouse.toMutableMap()

@@ -10,6 +10,8 @@ import com.braveboy.resto.data.model.Supplier
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.PurchaseRepository
+import com.braveboy.resto.util.PersianFormatter
+import com.braveboy.resto.data.repository.PurchaseReceiveResult
 import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.TenantRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -156,9 +158,21 @@ class PurchasesViewModel(
         viewModelScope.launch {
             _isSaving.value = true
             try {
-                purchaseRepository.receivePurchase(purchase)
-                _snackbarMessage.value = "کالاها تحویل انبار شدند و موجودی افزایش یافت!"
-                _selectedPurchaseDetail.value = null
+                when (val result = purchaseRepository.receivePurchase(purchase)) {
+                    is PurchaseReceiveResult.Success -> {
+                        _snackbarMessage.value =
+                            "${PersianFormatter.toPersianDigits(result.itemsCount)} قلم کالا تحویل انبار شد و موجودی به‌روزرسانی شد"
+                        _selectedPurchaseDetail.value = null
+                    }
+
+                    PurchaseReceiveResult.AlreadyReceived -> {
+                        _snackbarMessage.value = "این فاکتور قبلاً تحویل انبار شده است؛ موجودی دوباره افزایش نیافت"
+                    }
+
+                    is PurchaseReceiveResult.Failed -> {
+                        _snackbarMessage.value = result.message
+                    }
+                }
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در تحویل کالا: ${e.localizedMessage}"
             } finally {

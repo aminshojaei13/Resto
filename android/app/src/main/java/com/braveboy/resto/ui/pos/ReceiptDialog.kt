@@ -71,7 +71,10 @@ fun ReceiptDialog(
     customerPhone: String = "",
     storeName: String = "فروشگاه",
     storePhone: String = "۰۲۱-۸۸۸۸۹۹۹۹",
-    currencyUnit: String = stringResource(R.string.currency_unit)
+    currencyUnit: String = stringResource(R.string.currency_unit),
+    invoiceNumber: Long? = null,
+    saleCogs: Long? = null,
+    saleProfit: Long? = null
 ) {
     val dateStr = formatShamsiDate(order.createdAt, isPersian = true)
     val context = LocalContext.current
@@ -505,6 +508,39 @@ fun ReceiptDialog(
                             ) {
                                 Text("مالیات بر ارزش افزوده:", style = MaterialTheme.typography.bodyMedium, maxLines = 1, softWrap = false)
                                 Text("${formatTomans(order.taxAmount)} $currencyUnit", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                        }
+
+                        if (saleProfit != null || saleCogs != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("بهای تمام‌شده:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text("${formatTomans((saleCogs ?: 0L).toDouble())} $currencyUnit", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("سود این فاکتور:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text("${formatTomans((saleProfit ?: 0L).toDouble())} $currencyUnit", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = RestoTheme.colors.success, maxLines = 1)
+                            }
+                        }
+
+                        if (invoiceNumber != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("شمارهٔ فاکتور:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(toPersianDigits(invoiceNumber), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
 

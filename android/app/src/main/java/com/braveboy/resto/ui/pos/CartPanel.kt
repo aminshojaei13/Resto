@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -38,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +49,7 @@ import com.braveboy.resto.R
 import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.SalesChannel
+import com.braveboy.resto.domain.inventory.Allocation
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
 
@@ -63,6 +66,7 @@ fun CartPanel(
     onClearCart: () -> Unit,
     onSelectCustomerClick: () -> Unit,
     onCheckoutClick: () -> Unit,
+    layerSplits: Map<String, List<Allocation>> = emptyMap(),
     currencyUnit: String = stringResource(R.string.currency_unit)
 ) {
     val subtotal = cartItems.sumOf { it.subtotal }
@@ -231,6 +235,7 @@ fun CartPanel(
                     items(cartItems, key = { it.id }) { item ->
                         CartItemRow(
                             item = item,
+                            layerSplits = layerSplits[item.productId].orEmpty(),
                             currencyUnit = currencyUnit,
                             onQuantityChange = { delta -> onUpdateQuantity(item, delta) },
                             onRemove = { onRemoveItem(item.id) },
@@ -366,6 +371,7 @@ fun CartItemRow(
     onQuantityChange: (Int) -> Unit,
     onRemove: () -> Unit,
     onApplyDiscount: (Double) -> Unit,
+    layerSplits: List<Allocation> = emptyList(),
     currencyUnit: String = stringResource(R.string.currency_unit)
 ) {
     Card(
@@ -423,6 +429,33 @@ fun CartItemRow(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+
+            if (layerSplits.size > 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    layerSplits.forEach { split ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${toPersianDigits(split.qty)} × ${com.braveboy.resto.util.PersianFormatter.formatTomans(item.price)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "بهای ${com.braveboy.resto.util.PersianFormatter.formatTomans(split.unitCost.toDouble())}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

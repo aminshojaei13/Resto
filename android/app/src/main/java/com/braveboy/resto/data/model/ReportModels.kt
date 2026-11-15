@@ -24,7 +24,10 @@ data class ComprehensiveReportData(
     val totalExpenses: Double = 0.0,
     val netProfit: Double = 0.0,
     val totalOrdersCount: Int = 0,
-    val averageOrderValue: Double = 0.0
+    val averageOrderValue: Double = 0.0,
+    /** بهای خرید حداقل یک قلم نامشخص بوده؛ سود فقط با بهای ثبت‌شده حساب شده است. */
+    val hasEstimatedCost: Boolean = false,
+    val unpricedItemsCount: Int = 0
 )
 
 data class SalesReportData(

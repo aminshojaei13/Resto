@@ -32,6 +32,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,8 +66,12 @@ import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.SalesChannel
+import com.braveboy.resto.data.service.SalePreview
+import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
+import com.braveboy.resto.util.PersianFormatter.toPersianDigits
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,7 +83,8 @@ fun CheckoutModal(
     currencyUnit: String = stringResource(R.string.currency_unit),
     isCheckingOut: Boolean = false,
     onDismiss: () -> Unit,
-    onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit
+    onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit,
+    preview: SalePreview? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -96,7 +102,8 @@ fun CheckoutModal(
             currencyUnit = currencyUnit,
             isCheckingOut = isCheckingOut,
             onDismiss = onDismiss,
-            onProcessCheckout = onProcessCheckout
+            onProcessCheckout = onProcessCheckout,
+            preview = preview
         )
     }
 }
@@ -110,14 +117,15 @@ fun CheckoutSheetContent(
     currencyUnit: String = stringResource(R.string.currency_unit),
     isCheckingOut: Boolean = false,
     onDismiss: () -> Unit,
-    onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit
+    onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit,
+    preview: SalePreview? = null
 ) {
     var selectedPaymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
     var selectedChannel by remember { mutableStateOf(initialSelectedChannel) }
     var cashTenderedText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
 
-    val totalAmount = cartItems.sumOf { it.total }
+    val totalAmount = preview?.totals?.total?.toDouble() ?: cartItems.sumOf { it.total }
     val cashTendered = PersianFormatter.parsePrice(cashTenderedText)
     val changeDue = (cashTendered - totalAmount).coerceAtLeast(0.0)
 
@@ -213,6 +221,119 @@ fun CheckoutSheetContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+        }
+
+        if (preview != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // نردبان مبلغ قابل پرداخت
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TotalsLine(
+                        label = "جمع اقلام",
+                        amount = preview.totals.subtotal,
+                        currencyUnit = currencyUnit
+                    )
+                    if (preview.totals.docDiscountAmount > 0) {
+                        TotalsLine(
+                            label = "تخفیف سند",
+                            amount = preview.totals.docDiscountAmount,
+                            currencyUnit = currencyUnit,
+                            isDeduction = true
+                        )
+                    }
+                    if (preview.totals.taxAmount > 0) {
+                        TotalsLine(
+                            label = "مالیات",
+                            amount = preview.totals.taxAmount,
+                            currencyUnit = currencyUnit
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    TotalsLine(
+                        label = "قابل پرداخت",
+                        amount = preview.totals.total,
+                        currencyUnit = currencyUnit,
+                        emphasize = true
+                    )
+                }
+            }
+
+            // کارت سود — جدا از مبلغ قابل پرداخت
+            val isProfit = preview.profit >= 0L
+            val netRevenue = preview.totals.subtotal - preview.totals.docDiscountAmount
+            val margin = MoneyAdapter.marginPercent(preview.profit, netRevenue)
+            val profitColor = if (isProfit) RestoTheme.colors.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
+
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isProfit) RestoTheme.colors.successContainer else MaterialTheme.colorScheme.errorContainer
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isProfit) "سود این فاکتور" else "زیان این فاکتور",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = profitColor
+                        )
+                        Text(
+                            text = "${if (isProfit) "+" else "−"}${PersianFormatter.formatTomans(kotlin.math.abs(preview.profit).toDouble())} $currencyUnit",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = profitColor
+                        )
+                    }
+
+                    Text(
+                        text = "بهای تمام‌شده: ${PersianFormatter.formatTomans(preview.cogsTotal.toDouble())} $currencyUnit",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = profitColor
+                    )
+
+                    if (margin != null) {
+                        Text(
+                            text = "حاشیهٔ سود: ${toPersianDigits((margin * 100).roundToInt())}٪",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = profitColor
+                        )
+                    }
+
+                    if (preview.hasEstimatedCost) {
+                        Text(
+                            text = "بهای ${toPersianDigits(preview.estimatedLinesCount)} ردیف تخمینی است؛ سود دقیق نیست",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }
@@ -484,5 +605,37 @@ fun CheckoutBottomSheetPreview() {
                 onProcessCheckout = { _, _, _ -> }
             )
         }
+    }
+}
+
+@Composable
+private fun TotalsLine(
+    label: String,
+    amount: Long,
+    currencyUnit: String,
+    emphasize: Boolean = false,
+    isDeduction: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = if (emphasize) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+            fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Normal,
+            color = if (emphasize) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = "${if (isDeduction) "− " else ""}${PersianFormatter.formatTomans(amount.toDouble())} $currencyUnit",
+            style = if (emphasize) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            color = when {
+                emphasize -> MaterialTheme.colorScheme.primary
+                isDeduction -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+        )
     }
 }

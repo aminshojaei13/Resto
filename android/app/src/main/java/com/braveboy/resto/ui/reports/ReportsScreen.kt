@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -402,6 +404,8 @@ private fun ComprehensiveReportView(
     currencyUnit: String
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        val isProfit = data.netProfit >= 0
+
         // Hero Net Profit Card
         Box(
             modifier = Modifier
@@ -443,22 +447,28 @@ private fun ComprehensiveReportView(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(RestoTheme.colors.successContainer)
+                            .background(
+                                if (isProfit) RestoTheme.colors.successContainer
+                                else MaterialTheme.colorScheme.errorContainer
+                            )
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                                 contentDescription = null,
-                                tint = RestoTheme.colors.success,
-                                modifier = Modifier.size(14.dp)
+                                tint = if (isProfit) RestoTheme.colors.success else MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .rotate(if (isProfit) 0f else 180f)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "سوددهی مثبت",
+                                text = if (isProfit) "سوددهی مثبت" else "زیان",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = RestoTheme.colors.onSuccessContainer
+                                color = if (isProfit) RestoTheme.colors.onSuccessContainer
+                                else MaterialTheme.colorScheme.onErrorContainer
                             )
                         }
                     }
@@ -586,6 +596,30 @@ private fun ComprehensiveReportView(
                         }
                     }
                 }
+            }
+        }
+
+        if (data.hasEstimatedCost) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "بهای خرید ${PersianFormatter.toPersianDigits(data.unpricedItemsCount)} قلم نامشخص است؛ سود فقط با بهای ثبت‌شده محاسبه شده و ممکن است بیشتر باشد.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
             }
         }
 

@@ -24,9 +24,13 @@ import com.braveboy.resto.data.repository.SupplierRepositoryImpl
 import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.data.local.datastore.SessionStore
 import com.braveboy.resto.data.remote.NetworkModule
+import com.braveboy.resto.data.repository.AccountingReportRepository
+import com.braveboy.resto.data.repository.AccountingReportRepositoryImpl
 import com.braveboy.resto.data.repository.AuthRepository
 import com.braveboy.resto.data.repository.AuthRepositoryImpl
 import com.braveboy.resto.data.repository.TenantRepositoryImpl
+import com.braveboy.resto.data.service.SaleService
+import com.braveboy.resto.data.service.StockInService
 import com.braveboy.resto.data.sync.SyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +81,25 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    val stockInService: StockInService by lazy {
+        StockInService(
+            database = database,
+            productDao = database.productDao(),
+            layerDao = database.stockLayerDao(),
+            ledgerDao = database.ledgerDao()
+        )
+    }
+
+    val saleService: SaleService by lazy {
+        SaleService(
+            database = database,
+            productDao = database.productDao(),
+            layerDao = database.stockLayerDao(),
+            invoiceDao = database.salesInvoiceDao(),
+            ledgerDao = database.ledgerDao()
+        )
+    }
+
     val cartRepository: CartRepository by lazy {
         CartRepositoryImpl(
             cartDao = database.cartDao()
@@ -107,7 +130,9 @@ class AppContainer(private val context: Context) {
 
     val purchaseRepository: PurchaseRepository by lazy {
         PurchaseRepositoryImpl(
-            purchaseDao = database.purchaseDao()
+            purchaseDao = database.purchaseDao(),
+            productDao = database.productDao(),
+            database = database
         )
     }
 
@@ -121,11 +146,21 @@ class AppContainer(private val context: Context) {
         MessageRepositoryImpl()
     }
 
+    val accountingReportRepository: AccountingReportRepository by lazy {
+        AccountingReportRepositoryImpl(
+            salesInvoiceDao = database.salesInvoiceDao(),
+            stockLayerDao = database.stockLayerDao(),
+            purchaseItemDao = database.purchaseItemDao(),
+            expenseDao = database.expenseDao()
+        )
+    }
+
     val ledgerRepository: LedgerRepository by lazy {
         LedgerRepositoryImpl(
             ledgerDao = database.ledgerDao(),
             salesOrderDao = database.salesOrderDao(),
-            productDao = database.productDao()
+            productDao = database.productDao(),
+            expenseDao = database.expenseDao()
         )
     }
 

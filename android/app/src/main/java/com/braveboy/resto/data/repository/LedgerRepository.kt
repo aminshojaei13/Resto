@@ -1,9 +1,14 @@
 package com.braveboy.resto.data.repository
 
+import com.braveboy.resto.data.local.db.dao.ExpenseDao
 import com.braveboy.resto.data.local.db.dao.LedgerDao
 import com.braveboy.resto.data.local.db.dao.ProductDao
 import com.braveboy.resto.data.local.db.dao.SalesOrderDao
+import com.braveboy.resto.data.local.db.entity.SalesOrderEntity
 import com.braveboy.resto.data.local.db.entity.toEntity
+import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.report.CostLine
+import com.braveboy.resto.domain.report.ProfitMath
 import com.braveboy.resto.data.model.LedgerCategory
 import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
@@ -23,7 +28,8 @@ interface LedgerRepository {
 class LedgerRepositoryImpl(
     private val ledgerDao: LedgerDao,
     private val salesOrderDao: SalesOrderDao,
-    private val productDao: ProductDao
+    private val productDao: ProductDao,
+    private val expenseDao: ExpenseDao
 ) : LedgerRepository {
 
     override fun getLedgerEntriesByStore(orgId: String, storeId: String): Flow<List<LedgerEntry>> {
@@ -49,15 +55,14 @@ class LedgerRepositoryImpl(
             salesOrderDao.getAllOrdersByOrg(orgId)
         }
 
-        val ledgerFlow = if (storeId != null) {
-            ledgerDao.getLedgerEntriesByStore(orgId, storeId)
-        } else {
-            ledgerDao.getLedgerEntriesByOrg(orgId)
-        }
-
         val productsFlow = productDao.getProductsByOrg(orgId)
 
-        return combine(ordersFlow, ledgerFlow, productsFlow) { orders, ledger, products ->
+        // منبع هزینه‌ها جدول هزینه‌هاست — همان منبعی که گزارش استفاده می‌کند.
+        val expensesFlow = expenseDao.getExpensesByOrg(orgId).map { list ->
+            if (storeId.isNullOrBlank()) list else list.filter { it.storeId == storeId }
+        }
+
+        return combine(ordersFlow, productsFlow, expensesFlow) { orders, products, expenses ->
             val cal = Calendar.getInstance()
             cal.set(Calendar.HOUR_OF_DAY, 0)
             cal.set(Calendar.MINUTE, 0)
@@ -70,6 +75,16 @@ class LedgerRepositoryImpl(
 
             cal.add(Calendar.MONTH, -1)
             val startOfLastMonth = cal.timeInMillis
+
+            val costByProductId = products.associate { it.id to MoneyAdapter.toLong(it.costPrice) }
+            val cogsOf: (List<SalesOrderEntity>) -> Long = { list ->
+                ProfitMath.cogs(
+                    lines = list.flatMap { order ->
+                        order.items.map { CostLine(productId = it.productId, quantity = it.quantity) }
+                    },
+                    costByProductId = costByProductId
+                ).cogsToman
+            }
 
             val totalRevenue = orders.sumOf { it.totalAmount }
             val todayOrders = orders.filter { it.createdAt >= startOfToday }
@@ -100,14 +115,36 @@ class LedgerRepositoryImpl(
                 0.0
             }
 
-            val totalExpenses = ledger.filter { it.type == LedgerType.DEBIT }.sumOf { it.amount }
-            val netProfit = totalRevenue - totalExpenses
+            val totalExpenses = expenses.sumOf { it.amount }
 
-            val thisMonthExpenses = ledger.filter { it.createdAt >= startOfThisMonth && it.type == LedgerType.DEBIT }.sumOf { it.amount }
-            val lastMonthExpenses = ledger.filter { it.createdAt >= startOfLastMonth && it.createdAt < startOfThisMonth && it.type == LedgerType.DEBIT }.sumOf { it.amount }
+            // فرمول مشترک با گزارش: فروش − بهای تمام‌شده − هزینه‌های جاری
+            val netProfit = MoneyAdapter.toDouble(
+                ProfitMath.netProfit(
+                    revenue = MoneyAdapter.toLong(totalRevenue),
+                    cogs = cogsOf(orders),
+                    operatingExpenses = MoneyAdapter.toLong(totalExpenses)
+                )
+            )
 
-            val thisMonthNetProfit = thisMonthRevenue - thisMonthExpenses
-            val lastMonthNetProfit = lastMonthRevenue - lastMonthExpenses
+            val thisMonthExpenses = expenses.filter { it.createdAt >= startOfThisMonth }.sumOf { it.amount }
+            val lastMonthExpenses = expenses
+                .filter { it.createdAt >= startOfLastMonth && it.createdAt < startOfThisMonth }
+                .sumOf { it.amount }
+
+            val thisMonthNetProfit = MoneyAdapter.toDouble(
+                ProfitMath.netProfit(
+                    revenue = MoneyAdapter.toLong(thisMonthRevenue),
+                    cogs = cogsOf(thisMonthOrders),
+                    operatingExpenses = MoneyAdapter.toLong(thisMonthExpenses)
+                )
+            )
+            val lastMonthNetProfit = MoneyAdapter.toDouble(
+                ProfitMath.netProfit(
+                    revenue = MoneyAdapter.toLong(lastMonthRevenue),
+                    cogs = cogsOf(lastMonthOrders),
+                    operatingExpenses = MoneyAdapter.toLong(lastMonthExpenses)
+                )
+            )
 
             val netProfitTrendPercent = if (lastMonthNetProfit > 0) {
                 ((thisMonthNetProfit - lastMonthNetProfit) / lastMonthNetProfit) * 100

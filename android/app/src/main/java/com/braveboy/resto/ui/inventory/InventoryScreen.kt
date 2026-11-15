@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,9 +62,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.braveboy.resto.R
+import com.braveboy.resto.data.local.db.entity.StockLayerEntity
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.model.Warehouse
+import com.braveboy.resto.domain.inventory.Layer
+import com.braveboy.resto.domain.inventory.LayerAllocator
+import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.ui.components.RestoChip
 import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoDropdownField
@@ -94,18 +99,22 @@ fun InventoryScreen(
     val selectedProductForEdit by viewModel.selectedProductForEdit.collectAsState()
     val selectedProductForDelete by viewModel.selectedProductForDelete.collectAsState()
     val isAddProductDialogOpen by viewModel.isAddProductDialogOpen.collectAsState()
+    val selectedProductForStockIn by viewModel.selectedProductForStockIn.collectAsState()
+    val oldPricePrompt by viewModel.oldPricePrompt.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
 
     val availableUnits by viewModel.availableUnits.collectAsState()
     val availableCategories by viewModel.availableCategories.collectAsState()
+    val openLayersByProduct by viewModel.openLayersByProduct.collectAsState()
 
     InventoryScreenContent(
         tenantState = tenantState,
         searchQuery = searchQuery,
         selectedCategory = selectedCategory,
         products = products,
+        openLayersByProduct = openLayersByProduct,
         warehouses = warehouses,
         selectedProductForAdjustment = selectedProductForAdjustment,
         selectedProductForEdit = selectedProductForEdit,
@@ -134,6 +143,15 @@ fun InventoryScreen(
         onCloseDeleteProduct = { viewModel.closeDeleteProduct() },
         onOpenStockAdjustment = { viewModel.openStockAdjustment(it) },
         onCloseStockAdjustment = { viewModel.closeStockAdjustment() },
+        selectedProductForStockIn = selectedProductForStockIn,
+        oldPricePrompt = oldPricePrompt,
+        onOpenStockIn = { viewModel.openStockIn(it) },
+        onCloseStockIn = { viewModel.closeStockIn() },
+        onSubmitStockIn = { warehouseId, qty, unitCost, salePrice, updatePrice ->
+            viewModel.submitStockIn(warehouseId, qty, unitCost, salePrice, updatePrice)
+        },
+        onApplyPriceToPreviousStock = { viewModel.applyPriceToPreviousStock() },
+        onDismissOldPricePrompt = { viewModel.keepOldPriceForPreviousStock() },
         onAddProduct = { name, sku, barcode, price, costPrice, category, unit, description, initialStock, warehouseId, imageUrl ->
             viewModel.addProduct(
                 name = name,
@@ -165,6 +183,7 @@ fun InventoryScreenContent(
     searchQuery: String,
     selectedCategory: String?,
     products: List<Product>,
+    openLayersByProduct: Map<String, List<StockLayerEntity>> = emptyMap(),
     warehouses: List<Warehouse>,
     selectedProductForAdjustment: Product?,
     selectedProductForEdit: Product?,
@@ -208,7 +227,20 @@ fun InventoryScreenContent(
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onSubmitStockAdjustment: (productId: String, warehouseId: String, delta: Int, reason: String) -> Unit = { _, _, _, _ -> },
     onUpdateProduct: (Product) -> Unit = {},
-    onDeleteProduct: (Product) -> Unit = {}
+    onDeleteProduct: (Product) -> Unit = {},
+    selectedProductForStockIn: Product? = null,
+    oldPricePrompt: InventoryViewModel.OldPricePrompt? = null,
+    onOpenStockIn: (Product) -> Unit = {},
+    onCloseStockIn: () -> Unit = {},
+    onSubmitStockIn: (
+        warehouseId: String,
+        qty: Int,
+        unitCostToman: Long,
+        salePriceToman: Long,
+        updateProductSalePrice: Boolean
+    ) -> Unit = { _, _, _, _, _ -> },
+    onApplyPriceToPreviousStock: () -> Unit = {},
+    onDismissOldPricePrompt: () -> Unit = {}
 ) {
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -367,10 +399,12 @@ fun InventoryScreenContent(
                     items(products, key = { it.id }) { product ->
                         InventoryItemCard(
                             product = product,
+                            layers = openLayersByProduct[product.id].orEmpty(),
                             currencyUnit = currencyUnit,
                             onEditProductClick = { onOpenEditProduct(product) },
                             onDeleteProductClick = { onOpenDeleteProduct(product) },
-                            onAdjustStockClick = { onOpenStockAdjustment(product) }
+                            onAdjustStockClick = { onOpenStockAdjustment(product) },
+                            onStockInClick = { onOpenStockIn(product) }
                         )
                     }
                 }
@@ -407,6 +441,40 @@ fun InventoryScreenContent(
             confirmLoading = isSaving,
             onSubmitAdjustment = onSubmitStockAdjustment,
             onDismiss = onCloseStockAdjustment
+        )
+    }
+
+    // Stock In Sheet — ثبت کالا
+    selectedProductForStockIn?.let { product ->
+        StockInSheet(
+            product = product,
+            warehouses = warehouses,
+            activeWarehouseId = tenantState.activeWarehouseId,
+            currencyUnit = currencyUnit,
+            isSaving = isSaving,
+            onDismiss = onCloseStockIn,
+            onSubmit = { input ->
+                onSubmitStockIn(
+                    input.warehouseId,
+                    input.qty,
+                    input.unitCostToman,
+                    input.salePriceToman,
+                    input.updateProductSalePrice
+                )
+            }
+        )
+    }
+
+    // پرسش قیمت موجودی قبلی
+    oldPricePrompt?.let { prompt ->
+        OldPriceDialog(
+            productName = prompt.productName,
+            oldStockQty = prompt.oldStockQty,
+            oldSalePrice = prompt.oldSalePrice,
+            newSalePrice = prompt.newSalePrice,
+            currencyUnit = currencyUnit,
+            onApplyToAll = onApplyPriceToPreviousStock,
+            onKeepOldPrice = onDismissOldPricePrompt
         )
     }
 
@@ -449,12 +517,26 @@ fun InventoryScreenContent(
 @Composable
 fun InventoryItemCard(
     product: Product,
+    layers: List<StockLayerEntity> = emptyList(),
     currencyUnit: String,
     onEditProductClick: () -> Unit,
     onDeleteProductClick: () -> Unit,
-    onAdjustStockClick: () -> Unit
+    onAdjustStockClick: () -> Unit,
+    onStockInClick: () -> Unit = {}
 ) {
     val totalStock = product.getTotalStock()
+    val totalValue = LayerAllocator.totalValue(
+        layers.map {
+            Layer(
+                id = it.id,
+                receivedAt = it.receivedAt,
+                remaining = it.qtyRemaining,
+                unitCost = it.unitCost,
+                salePrice = it.listSalePrice
+            )
+        }
+    )
+    val avgCost = if (totalStock > 0) Money.roundDiv(totalValue, totalStock.toLong()) else 0L
     val isOutOfStock = totalStock == 0
     val isLowStock = totalStock in 1..9
 
@@ -591,25 +673,128 @@ fun InventoryItemCard(
                         )
                     }
 
-                    Box(
+                }
+            }
+
+            // لایه‌های قیمتی — تفکیک موجودی بر اساس بهای خرید هر بسته
+            if (layers.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Text(
+                    text = "بسته‌های موجود — ${PersianFormatter.toPersianDigits(layers.size)} بسته",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                layers.forEach { layer ->
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                            .clickable { onAdjustStockClick() }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.change_stock),
+                            text = layerLabel(layer),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${PersianFormatter.toPersianDigits(layer.qtyRemaining)} عدد",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        Text(
+                            text = "بهای ${PersianFormatter.formatTomans(layer.unitCost.toDouble())}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(RestoTheme.colors.warningContainer)
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ارزش انبار · میانگین بهای ${PersianFormatter.formatTomans(avgCost.toDouble())}",
+                        fontSize = 11.sp,
+                        color = RestoTheme.colors.onWarningContainer
+                    )
+                    Text(
+                        text = "${PersianFormatter.formatTomans(totalValue.toDouble())} $currencyUnit",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = RestoTheme.colors.onWarningContainer
+                    )
+                }
+            }
+
+            // Actions: ثبت کالا (لایه جدید) و تغییر موجودی — تمام عرض تا سرریز نشوند
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable { onStockInClick() }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "ثبت کالا",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .clickable { onAdjustStockClick() }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.change_stock),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
     }
+}
+
+/** برچسب فارسی هر لایه: نوع ورود + تاریخ شمسی (برای لایهٔ قدیمی فقط نوع). */
+private fun layerLabel(layer: StockLayerEntity): String {
+    val date = if (layer.receivedAt > 0L) PersianFormatter.formatShamsiDate(layer.receivedAt) else null
+    val base = when (layer.sourceType) {
+        "PURCHASE" -> "خرید"
+        "INITIAL" -> "موجودی اولیه"
+        "ADJUST_UP" -> "ورود کالا"
+        "LEGACY" -> "موجودی قبلی"
+        else -> layer.note?.takeIf { it.isNotBlank() } ?: "ورود"
+    }
+    return if (date != null) "$base · $date" else base
 }
 
 @Composable

@@ -1,5 +1,10 @@
 package com.braveboy.resto.ui.reports
 
+import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.report.CostLine
+import com.braveboy.resto.domain.report.ProfitReport
+import com.braveboy.resto.domain.report.ProfitMath
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -19,6 +24,7 @@ import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.SalesReportData
 import com.braveboy.resto.data.model.TenantState
+import com.braveboy.resto.data.repository.AccountingReportRepository
 import com.braveboy.resto.data.repository.CustomerRepository
 import com.braveboy.resto.data.repository.ExpenseRepository
 import com.braveboy.resto.data.repository.ProductRepository
@@ -34,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -45,7 +52,8 @@ class ReportsViewModel(
     private val productRepository: ProductRepository,
     private val expenseRepository: ExpenseRepository,
     private val purchaseRepository: PurchaseRepository,
-    private val customerRepository: CustomerRepository
+    private val customerRepository: CustomerRepository,
+    private val accountingReportRepository: AccountingReportRepository
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -153,6 +161,27 @@ class ReportsViewModel(
         }
     }
 
+    /** بازهٔ میلادی [from, to] برای گزارش مدل جدید. */
+    private fun rangeFor(timeFrame: ReportTimeFrame): Pair<Long, Long> {
+        val now = System.currentTimeMillis()
+        val cal = Calendar.getInstance()
+        val start = when (timeFrame) {
+            ReportTimeFrame.TODAY -> cal.apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            ReportTimeFrame.LAST_7_DAYS -> now - 7L * 24 * 60 * 60 * 1000
+            ReportTimeFrame.THIS_MONTH -> cal.apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            ReportTimeFrame.LAST_3_MONTHS -> now - 90L * 24 * 60 * 60 * 1000
+            ReportTimeFrame.ALL_TIME -> 0L
+        }
+        return start to now
+    }
+
     // Filtered Report Data
     val filteredOrders: StateFlow<List<SalesOrder>> = combine(salesOrders, _selectedTimeFrame) { list, frame ->
         list.filter { isTimestampInTimeFrame(it.createdAt, frame) }
@@ -166,37 +195,71 @@ class ReportsViewModel(
         list.filter { isTimestampInTimeFrame(it.createdAt, frame) }
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
+    /** سود روی مدل جدید (`sales_invoices` + `expenses.occurredOn`) — منبع اصلی گزارش. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val liveProfitReport: StateFlow<ProfitReport?> = combine(tenantState, _selectedTimeFrame) { state, frame ->
+        state.activeOrgId to rangeFor(frame)
+    }.flatMapLatest { (orgId, range) ->
+        flow {
+            emit(
+                if (orgId.isBlank()) null
+                else accountingReportRepository.profit(orgId, range.first, range.second)
+            )
+        }
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = null)
+
     val comprehensiveData: StateFlow<ComprehensiveReportData> = combine(
         filteredOrders,
         filteredExpenses,
-        products
-    ) { ordersList, expensesList, productList ->
+        products,
+        liveProfitReport
+    ) { ordersList, expensesList, productList, live ->
         val totalRevenue = ordersList.sumOf { it.totalAmount }
-        var totalCogs = 0.0
-
-        for (order in ordersList) {
-            for (item in order.items) {
-                val matchedProd = productList.find { it.id == item.productId }
-                val costPrice = matchedProd?.costPrice ?: (item.unitPrice * 0.7)
-                totalCogs += (costPrice * item.quantity)
-            }
+        val costByProductId = productList.associate { it.id to MoneyAdapter.toLong(it.costPrice) }
+        val soldLines = ordersList.flatMap { order ->
+            order.items.map { CostLine(productId = it.productId, quantity = it.quantity) }
         }
+        val cogsResult = ProfitMath.cogs(soldLines, costByProductId)
+        val totalCogs = MoneyAdapter.toDouble(cogsResult.cogsToman)
 
-        val grossProfit = (totalRevenue - totalCogs).coerceAtLeast(0.0)
         val totalExpensesAmount = expensesList.sumOf { it.amount }
-        val netProfit = totalRevenue - totalCogs - totalExpensesAmount
+        val revenueToman = MoneyAdapter.toLong(totalRevenue)
+        val expensesToman = MoneyAdapter.toLong(totalExpensesAmount)
+
+        // سود منفی منفی می‌ماند؛ کف صفر گذاشته نمی‌شود.
+        val grossProfit = MoneyAdapter.toDouble(ProfitMath.grossProfit(revenueToman, cogsResult.cogsToman))
+        val netProfit = MoneyAdapter.toDouble(
+            ProfitMath.netProfit(revenueToman, cogsResult.cogsToman, expensesToman)
+        )
         val ordersCount = ordersList.size
         val avgOrderValue = if (ordersCount > 0) totalRevenue / ordersCount else 0.0
 
-        ComprehensiveReportData(
+        val legacy = ComprehensiveReportData(
             totalRevenue = totalRevenue,
             totalCogs = totalCogs,
             grossProfit = grossProfit,
             totalExpenses = totalExpensesAmount,
             netProfit = netProfit,
             totalOrdersCount = ordersCount,
-            averageOrderValue = avgOrderValue
+            averageOrderValue = avgOrderValue,
+            hasEstimatedCost = !cogsResult.isComplete,
+            unpricedItemsCount = cogsResult.unpricedLines
         )
+
+        // اگر فروش روی مدل جدید ثبت شده باشد، همان منبع حقیقت است؛ وگرنه دادهٔ قدیمی.
+        if (live != null && (live.grossSales > 0L || live.cogs > 0L)) {
+            ComprehensiveReportData(
+                totalRevenue = MoneyAdapter.toDouble(live.grossSales),
+                totalCogs = MoneyAdapter.toDouble(live.cogs),
+                grossProfit = MoneyAdapter.toDouble(live.grossProfit),
+                totalExpenses = MoneyAdapter.toDouble(live.expenses),
+                netProfit = MoneyAdapter.toDouble(live.netProfit),
+                totalOrdersCount = ordersCount,
+                averageOrderValue = if (ordersCount > 0) MoneyAdapter.toDouble(live.grossSales) / ordersCount else 0.0
+            )
+        } else {
+            legacy
+        }
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = ComprehensiveReportData())
 
     val salesData: StateFlow<SalesReportData> = combine(filteredOrders, _selectedTimeFrame) { ordersList, _ ->
@@ -530,7 +593,8 @@ class ReportsViewModel(
         private val productRepository: ProductRepository,
         private val expenseRepository: ExpenseRepository,
         private val purchaseRepository: PurchaseRepository,
-        private val customerRepository: CustomerRepository
+        private val customerRepository: CustomerRepository,
+        private val accountingReportRepository: AccountingReportRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -540,7 +604,8 @@ class ReportsViewModel(
                 productRepository,
                 expenseRepository,
                 purchaseRepository,
-                customerRepository
+                customerRepository,
+                accountingReportRepository
             ) as T
         }
     }

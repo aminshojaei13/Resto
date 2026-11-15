@@ -1,5 +1,6 @@
 package com.braveboy.resto.data.local.db.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.braveboy.resto.data.model.CartItem
@@ -294,7 +295,11 @@ data class ExpenseEntity(
     val notes: String,
     val userId: String?,
     val createdAt: Long,
-    val isSynced: Boolean = true
+    val isSynced: Boolean = true,
+    /** تاریخ وقوع (میلی‌ثانیه) — مرجع گزارش‌ها؛ `date` رشتگی دیگر مرجع نیست. */
+    @ColumnInfo(defaultValue = "0") val occurredOn: Long = 0L,
+    val categoryId: String? = null,
+    @ColumnInfo(defaultValue = "0") val taxAmount: Long = 0L
 ) {
     fun toDomain() = Expense(
         id = id,
