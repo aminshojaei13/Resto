@@ -21,6 +21,9 @@ import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
 import androidx.compose.foundation.layout.imePadding
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RestoBottomSheet(
@@ -45,6 +48,8 @@ fun RestoBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = RestoSpacing.lg, vertical = RestoSpacing.sm)
+                .verticalScroll(rememberScrollState())
+                .imePadding()
         ) {
             if (title != null) {
                 Text(

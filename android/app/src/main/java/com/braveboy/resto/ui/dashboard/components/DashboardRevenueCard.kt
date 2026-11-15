@@ -47,7 +47,7 @@ fun DashboardRevenueCard(
                 text = stringResource(R.string.total_revenue_title),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
             )
 
             // Amount and trend row
@@ -60,7 +60,7 @@ fun DashboardRevenueCard(
                     text = revenueValue,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
 
                 val arrow = if (isPositiveTrend) "↑" else "↓"

@@ -709,8 +709,9 @@ fun InventoryItemCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "بهای ${PersianFormatter.formatTomans(layer.unitCost.toDouble())}",
+                            text = "قیمت${PersianFormatter.formatTomans(layer.unitCost.toDouble())} ",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -727,7 +728,7 @@ fun InventoryItemCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "ارزش انبار · میانگین بهای ${PersianFormatter.formatTomans(avgCost.toDouble())}",
+                        text = "ارزش انبار · میانگین خرید ${PersianFormatter.formatTomans(avgCost.toDouble())}",
                         fontSize = 11.sp,
                         color = RestoTheme.colors.onWarningContainer
                     )
@@ -755,7 +756,7 @@ fun InventoryItemCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "ثبت کالا",
+                        text = "مدیریت کالا",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary
@@ -767,7 +768,11 @@ fun InventoryItemCard(
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(12.dp)
+                        )
                         .clickable { onAdjustStockClick() }
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
@@ -786,7 +791,8 @@ fun InventoryItemCard(
 
 /** برچسب فارسی هر لایه: نوع ورود + تاریخ شمسی (برای لایهٔ قدیمی فقط نوع). */
 private fun layerLabel(layer: StockLayerEntity): String {
-    val date = if (layer.receivedAt > 0L) PersianFormatter.formatShamsiDate(layer.receivedAt) else null
+    val date =
+        if (layer.receivedAt > 0L) PersianFormatter.formatShamsiDate(layer.receivedAt) else null
     val base = when (layer.sourceType) {
         "PURCHASE" -> "خرید"
         "INITIAL" -> "موجودی اولیه"
@@ -817,8 +823,16 @@ fun EditProductDialog(
     var sku by remember { mutableStateOf(product.sku) }
     var barcode by remember { mutableStateOf(product.barcode) }
     var description by remember { mutableStateOf(product.description) }
-    var priceStr by remember { mutableStateOf(if (product.price > 0) product.price.toLong().toString() else "") }
-    var costPriceStr by remember { mutableStateOf(if (product.costPrice > 0) product.costPrice.toLong().toString() else "") }
+    var priceStr by remember {
+        mutableStateOf(
+            if (product.price > 0) product.price.toLong().toString() else ""
+        )
+    }
+    var costPriceStr by remember {
+        mutableStateOf(
+            if (product.costPrice > 0) product.costPrice.toLong().toString() else ""
+        )
+    }
     var category by remember { mutableStateOf(product.category) }
     var unit by remember { mutableStateOf(product.unit) }
     var imageUrl by remember { mutableStateOf(product.imageUrl) }
@@ -913,7 +927,7 @@ fun EditProductDialog(
                         Icon(
                             imageVector = Icons.Rounded.AddAPhoto,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -962,8 +976,12 @@ fun EditProductDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
                 RestoTextField(
                     value = priceStr,
-                    onValueChange = { priceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                    onValueChange = {
+                        priceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                        true
+                    ),
                     label = "${stringResource(R.string.selling_price_label)} ($currencyUnit)",
                     errorText = if (showErrors) errors.priceError else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
@@ -971,8 +989,12 @@ fun EditProductDialog(
                 )
                 RestoTextField(
                     value = costPriceStr,
-                    onValueChange = { costPriceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                    onValueChange = {
+                        costPriceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                        true
+                    ),
                     label = "${stringResource(R.string.cost_price_label)} ($currencyUnit)",
                     errorText = if (showErrors) errors.costPriceError else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
@@ -1092,7 +1114,13 @@ fun AddProductDialog(
     onDeleteCategory: (String) -> Unit = {}
 ) {
     var name by remember { mutableStateOf("") }
-    var sku by remember { mutableStateOf("PRD-${System.currentTimeMillis().toString().takeLast(5)}") }
+    var sku by remember {
+        mutableStateOf(
+            "PRD-${
+                System.currentTimeMillis().toString().takeLast(5)
+            }"
+        )
+    }
     var barcode by remember { mutableStateOf("") }
     var priceStr by remember { mutableStateOf("") }
     var costPriceStr by remember { mutableStateOf("") }
@@ -1202,6 +1230,7 @@ fun AddProductDialog(
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.AddAPhoto,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             contentDescription = null,
                             modifier = Modifier.size(24.dp)
                         )
@@ -1251,8 +1280,12 @@ fun AddProductDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
                 RestoTextField(
                     value = priceStr,
-                    onValueChange = { priceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                    onValueChange = {
+                        priceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                        true
+                    ),
                     label = "${stringResource(R.string.selling_price_label)} ($currencyUnit)",
                     errorText = if (showErrors) errors.priceError else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
@@ -1260,8 +1293,12 @@ fun AddProductDialog(
                 )
                 RestoTextField(
                     value = costPriceStr,
-                    onValueChange = { costPriceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                    onValueChange = {
+                        costPriceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                        true
+                    ),
                     label = "${stringResource(R.string.cost_price_label)} ($currencyUnit)",
                     errorText = if (showErrors) errors.costPriceError else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
@@ -1272,7 +1309,9 @@ fun AddProductDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
                 RestoTextField(
                     value = initialStockStr,
-                    onValueChange = { initialStockStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
+                    onValueChange = {
+                        initialStockStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
                     label = stringResource(R.string.initial_stock_label),
                     errorText = if (showErrors) errors.stockError else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),

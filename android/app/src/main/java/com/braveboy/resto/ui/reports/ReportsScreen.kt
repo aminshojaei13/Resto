@@ -541,7 +541,7 @@ private fun ComprehensiveReportView(
                 title = "سود ناخالص",
                 value = "${PersianFormatter.formatTomans(data.grossProfit)} $currencyUnit",
                 icon = Icons.Rounded.PieChart,
-                iconBgColor = MaterialTheme.colorScheme.primaryContainer,
+                iconBgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f),
                 iconTint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
@@ -638,7 +638,7 @@ private fun ComprehensiveReportView(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "بهای خرید ${PersianFormatter.toPersianDigits(data.unpricedItemsCount)} قلم نامشخص است؛ سود فقط با بهای ثبت‌شده محاسبه شده و ممکن است بیشتر باشد.",
+                    text = "قیمت خرید ${PersianFormatter.toPersianDigits(data.unpricedItemsCount)} قلم نامشخص است؛ سود فقط با قیمت خرید ثبت‌شده محاسبه شده و ممکن است بیشتر باشد.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer
                 )

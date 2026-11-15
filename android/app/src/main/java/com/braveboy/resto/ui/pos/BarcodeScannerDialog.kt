@@ -1,5 +1,9 @@
 package com.braveboy.resto.ui.pos
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.window.DialogProperties
 import kotlin.OptIn
 import android.Manifest
 import androidx.camera.core.CameraSelector
@@ -77,7 +81,10 @@ fun BarcodeScannerDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = AlertDialogDefaults.containerColor,
@@ -85,11 +92,13 @@ fun BarcodeScannerDialog(
             modifier = Modifier
                 .padding(12.dp)
                 .fillMaxWidth()
+                .imePadding()
         ) {
             Column(
                 modifier = Modifier
                     .padding(20.dp)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // Header

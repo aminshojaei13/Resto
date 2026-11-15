@@ -73,7 +73,8 @@ fun RestoDropdownField(
                 modifier = Modifier
                     .menuAnchor(type = MenuAnchorType.PrimaryNotEditable, enabled = true)
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp),
+                    .heightIn(min = 56.dp)
+                    .scrollOnFocus(),
                 isError = errorText != null,
                 singleLine = true,
                 shape = RestoShapes.medium,

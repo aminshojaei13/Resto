@@ -1,5 +1,9 @@
 package com.braveboy.resto.ui.pos
 
+import com.braveboy.resto.ui.components.scrollOnFocus
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -133,6 +137,8 @@ fun CheckoutSheetContent(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
+            .verticalScroll(rememberScrollState())
+            .imePadding()
     ) {
         // Header Bar
         Row(
@@ -200,8 +206,8 @@ fun CheckoutSheetContent(
 
                 val customerBannerText = when {
                     selectedCustomer != null -> "مشتری: ${selectedCustomer.name}"
-                    customGuestName.isNotBlank() -> "مشتری مهمان: $customGuestName (${selectedChannel.titleFa})"
-                    else -> "کانال فروش: ${selectedChannel.titleFa}"
+                    customGuestName.isNotBlank() -> "مشتری: $customGuestName"
+                    else -> "مشتری: حضوری (بی نام)"
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -313,7 +319,7 @@ fun CheckoutSheetContent(
                     }
 
                     Text(
-                        text = "بهای تمام‌شده: ${PersianFormatter.formatTomans(preview.cogsTotal.toDouble())} $currencyUnit",
+                        text = "خرید تمام‌شده: ${PersianFormatter.formatTomans(preview.cogsTotal.toDouble())} $currencyUnit",
                         style = MaterialTheme.typography.bodySmall,
                         color = profitColor
                     )
@@ -329,41 +335,12 @@ fun CheckoutSheetContent(
 
                     if (preview.hasEstimatedCost) {
                         Text(
-                            text = "بهای ${toPersianDigits(preview.estimatedLinesCount)} ردیف تخمینی است؛ سود دقیق نیست",
+                            text = "خرید ${toPersianDigits(preview.estimatedLinesCount)} ردیف تخمینی است؛ سود دقیق نیست",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Sales Channel Selection Row
-        Text(
-            text = stringResource(R.string.sales_channel_label),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(SalesChannel.entries.size) { idx ->
-                val ch = SalesChannel.entries[idx]
-                FilterChip(
-                    selected = selectedChannel == ch,
-                    onClick = { selectedChannel = ch },
-                    label = {
-                        Text(
-                            text = ch.titleFa,
-                            fontWeight = if (selectedChannel == ch) FontWeight.Bold else FontWeight.Normal
-                        )
-                    }
-                )
             }
         }
 
@@ -437,7 +414,9 @@ fun CheckoutSheetContent(
                     visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
                     label = { Text(stringResource(R.string.cash_tendered_label, currencyUnit)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .scrollOnFocus(),
                     singleLine = true
                 )
 
@@ -467,7 +446,9 @@ fun CheckoutSheetContent(
             value = notesText,
             onValueChange = { notesText = it },
             label = { Text(stringResource(R.string.invoice_notes_placeholder)) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .scrollOnFocus(),
             maxLines = 1
         )
 

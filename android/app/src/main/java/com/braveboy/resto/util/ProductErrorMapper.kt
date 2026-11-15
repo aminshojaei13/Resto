@@ -35,8 +35,12 @@ object ProductErrorMapper {
             else -> null
         }
 
-        val costVal = if (costPriceStr.trim().isEmpty()) 0.0 else PersianFormatter.parsePrice(costPriceStr)
-        val costErr = if (costPriceStr.trim().isNotEmpty() && costVal < 0) "قیمت خرید نامعتبر است" else null
+        val costVal = PersianFormatter.parsePrice(costPriceStr)
+        val costErr = when {
+            costPriceStr.trim().isEmpty() -> "قیمت خرید الزامی است"
+            costVal <= 0 -> "قیمت خرید باید بزرگتر از صفر باشد"
+            else -> null
+        }
 
         val catErr = if (category.trim().isEmpty()) "دسته‌بندی الزامی است" else null
         val unitErr = if (unit.trim().isEmpty()) "واحد سنجش الزامی است" else null
@@ -62,7 +66,8 @@ object ProductErrorMapper {
             "name_required" -> "نام کالا نمی‌تواند خالی باشد"
             "sku_required" -> "کد SKU الزامی است"
             "price_invalid" -> "قیمت فروش باید بزرگتر از صفر باشد"
-            "cost_invalid" -> "قیمت خرید نامعتبر است"
+            "cost_required" -> "قیمت خرید الزامی است"
+            "cost_invalid" -> "قیمت خرید باید بزرگتر از صفر باشد"
             "category_required" -> "دسته‌بندی الزامی است"
             "unit_required" -> "واحد سنجش الزامی است"
             "stock_invalid" -> "موجودی اولیه نامعتبر است"

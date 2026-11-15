@@ -53,4 +53,31 @@ class PosAndInventoryUnitTest {
         assertEquals(1080.0, totalAmount, 0.01)
         assertEquals(20.0, changeDue, 0.01)
     }
+
+    @Test
+    fun productErrorMapper_requiresCostPrice() {
+        val emptyCostErrors = com.braveboy.resto.util.ProductErrorMapper.validate(
+            name = "تست کالا",
+            sku = "SKU-001",
+            priceStr = "100000",
+            costPriceStr = "",
+            category = "عمومی",
+            unit = "عدد",
+            stockStr = "10"
+        )
+        assertTrue(emptyCostErrors.hasError)
+        assertEquals("قیمت خرید الزامی است", emptyCostErrors.costPriceError)
+
+        val validCostErrors = com.braveboy.resto.util.ProductErrorMapper.validate(
+            name = "تست کالا",
+            sku = "SKU-001",
+            priceStr = "100000",
+            costPriceStr = "80000",
+            category = "عمومی",
+            unit = "عدد",
+            stockStr = "10"
+        )
+        org.junit.Assert.assertFalse(validCostErrors.hasError)
+        org.junit.Assert.assertNull(validCostErrors.costPriceError)
+    }
 }

@@ -17,31 +17,42 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCartCheckout
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.braveboy.resto.ui.components.scrollOnFocus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -57,14 +68,17 @@ import com.braveboy.resto.util.PersianFormatter.toPersianDigits
 fun CartPanel(
     modifier: Modifier = Modifier,
     cartItems: List<CartItem>,
-    selectedCustomer: Customer?,
     selectedChannel: SalesChannel = SalesChannel.WALK_IN,
-    customGuestName: String = "",
+    onSelectChannel: (SalesChannel) -> Unit = {},
+    customerPhone: String = "",
+    onCustomerPhoneChange: (String) -> Unit = {},
+    customerName: String = "",
+    onCustomerNameChange: (String) -> Unit = {},
+    matchedCustomer: Customer? = null,
     onUpdateQuantity: (CartItem, Int) -> Unit,
     onApplyDiscount: (String, Double) -> Unit,
     onRemoveItem: (String) -> Unit,
     onClearCart: () -> Unit,
-    onSelectCustomerClick: () -> Unit,
     onCheckoutClick: () -> Unit,
     layerSplits: Map<String, List<Allocation>> = emptyMap(),
     currencyUnit: String = stringResource(R.string.currency_unit)
@@ -134,67 +148,6 @@ fun CartPanel(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-
-            // Customer selector chip
-            Card(
-                onClick = onSelectCustomerClick,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PersonAdd,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        val headerText = when {
-                            selectedCustomer != null -> selectedCustomer.name
-                            customGuestName.isNotBlank() -> "$customGuestName (${selectedChannel.titleFa})"
-                            else -> selectedChannel.titleFa
-                        }
-                        Text(
-                            text = headerText,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (selectedCustomer != null) {
-                            Text(
-                                text = stringResource(
-                                    R.string.customer_points_label,
-                                    toPersianDigits(selectedCustomer.loyaltyPoints),
-                                    selectedCustomer.phone.ifBlank { selectedCustomer.email }
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.select_channel_or_customer_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider()
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -248,6 +201,19 @@ fun CartPanel(
 
             Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider()
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Customer Phone & Name Section (Above Summary Totals)
+            CartPanelCustomerSection(
+                selectedChannel = selectedChannel,
+                onSelectChannel = onSelectChannel,
+                customerPhone = customerPhone,
+                onCustomerPhoneChange = onCustomerPhoneChange,
+                customerName = customerName,
+                onCustomerNameChange = onCustomerNameChange,
+                matchedCustomer = matchedCustomer
+            )
+
             Spacer(modifier = Modifier.height(12.dp))
 
             // Summary Totals
@@ -447,7 +413,7 @@ fun CartItemRow(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "بهای ${com.braveboy.resto.util.PersianFormatter.formatTomans(split.unitCost.toDouble())}",
+                                text = "خرید ${com.braveboy.resto.util.PersianFormatter.formatTomans(split.unitCost.toDouble())}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -574,20 +540,199 @@ fun CartPanelPreview() {
                     taxRate = 0.09
                 )
             ),
-            selectedCustomer = Customer(
+            customerPhone = "09123456789",
+            customerName = "",
+            matchedCustomer = Customer(
                 id = "cust1",
                 orgId = "org1",
                 name = "علی محمدی",
                 phone = "09123456789",
                 loyaltyPoints = 150
             ),
-            selectedChannel = SalesChannel.WALK_IN,
             onUpdateQuantity = { _, _ -> },
             onApplyDiscount = { _, _ -> },
             onRemoveItem = {},
             onClearCart = {},
-            onSelectCustomerClick = {},
             onCheckoutClick = {}
         )
+    }
+}
+
+@Composable
+fun CartPanelCustomerSection(
+    selectedChannel: SalesChannel = SalesChannel.WALK_IN,
+    onSelectChannel: (SalesChannel) -> Unit = {},
+    customerPhone: String,
+    onCustomerPhoneChange: (String) -> Unit,
+    customerName: String,
+    onCustomerNameChange: (String) -> Unit,
+    matchedCustomer: Customer?
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Sales Channel Chip Selection
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "کانال سفارش",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(SalesChannel.entries.size) { idx ->
+                    val ch = SalesChannel.entries[idx]
+                    FilterChip(
+                        selected = selectedChannel == ch,
+                        onClick = { onSelectChannel(ch) },
+                        label = {
+                            Text(
+                                text = ch.titleFa,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (selectedChannel == ch) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "اطلاعات مشتری",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            OutlinedTextField(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .scrollOnFocus(),
+                value = customerPhone,
+                onValueChange = onCustomerPhoneChange,
+                label = { Text("شماره همراه مشتری") },
+                leadingIcon = {
+                    Icon(imageVector = Icons.Rounded.Phone, contentDescription = null)
+                },
+                trailingIcon = {
+                    if (customerPhone.isNotEmpty()) {
+                        IconButton(onClick = { onCustomerPhoneChange("") }) {
+                            Icon(imageVector = Icons.Rounded.Clear, contentDescription = null)
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true
+            )
+
+            if (matchedCustomer != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(RestoTheme.colors.successContainer)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = RestoTheme.colors.success,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "مشتری شناخته‌شده: ${matchedCustomer.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = RestoTheme.colors.onSuccessContainer
+                    )
+                }
+            } else if (customerPhone.isNotBlank()) {
+                OutlinedTextField(
+                    value = customerName,
+                    onValueChange = onCustomerNameChange,
+                    label = { Text("نام مشتری (اختیاری - پیش‌فرض: بی نام)") },
+                    leadingIcon = {
+                        Icon(imageVector = Icons.Rounded.Badge, contentDescription = null)
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .scrollOnFocus()
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Customer Section Matched Preview", showBackground = true, widthDp = 360)
+@Composable
+fun CartPanelCustomerMatchedPreview() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            CartPanelCustomerSection(
+                customerPhone = "09123456789",
+                onCustomerPhoneChange = {},
+                customerName = "",
+                onCustomerNameChange = {},
+                matchedCustomer = Customer(
+                    id = "cust1",
+                    orgId = "org1",
+                    name = "علی محمدی",
+                    phone = "09123456789"
+                )
+            )
+        }
+    }
+}
+
+@Preview(name = "Customer Section New Preview", showBackground = true, widthDp = 360)
+@Composable
+fun CartPanelCustomerNewPreview() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            CartPanelCustomerSection(
+                customerPhone = "09998887766",
+                onCustomerPhoneChange = {},
+                customerName = "رضا رضایی",
+                onCustomerNameChange = {},
+                matchedCustomer = null
+            )
+        }
     }
 }

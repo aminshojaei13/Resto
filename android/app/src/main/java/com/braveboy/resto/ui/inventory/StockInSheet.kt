@@ -118,7 +118,7 @@ fun StockInSheet(
     RestoBottomSheet(
         onDismissRequest = onDismiss,
         title = "ثبت کالا",
-        subtitle = "ورود به موجودی با بهای خرید و قیمت فروش"
+        subtitle = "ورود به موجودی با قیمت خرید و قیمت فروش"
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
@@ -193,7 +193,7 @@ fun StockInSheet(
                 }
             }
 
-            // تعداد و بهای خرید
+            // تعداد و قیمت خرید
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RestoTextField(
                     value = qtyText,
@@ -211,17 +211,17 @@ fun StockInSheet(
                     onValueChange = {
                         unitCostText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
                     },
-                    label = "بهای خرید هر واحد",
+                    label = "قیمت خرید هر واحد",
                     helperText = currencyUnit,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = !isUnitCostValid,
-                    errorText = if (!isUnitCostValid) "بدون بهای خرید ثبت نمی‌شود" else null,
+                    errorText = if (!isUnitCostValid) "بدون قیمت خرید ثبت نمی‌شود" else null,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            // بهای واقعی هر واحد
+            // قیمت خرید واقعی هر واحد
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -230,7 +230,7 @@ fun StockInSheet(
             ) {
                 Column {
                     Text(
-                        text = "بهای واقعی هر واحد",
+                        text = "قیمت خرید واقعی هر واحد",
                         fontSize = 12.sp,
                         color = RestoTheme.colors.onSuccessContainer
                     )

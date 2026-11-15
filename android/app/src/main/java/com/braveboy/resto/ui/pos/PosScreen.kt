@@ -102,7 +102,6 @@ fun PosScreen(
     val lastCompletedOrder by viewModel.lastCompletedOrder.collectAsState()
     val selectedVariantProduct by viewModel.selectedVariantProduct.collectAsState()
     val isBarcodeScannerOpen by viewModel.isBarcodeScannerOpen.collectAsState()
-    val customerSearchQuery by viewModel.customerSearchQuery.collectAsState()
     val customers by viewModel.customers.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
@@ -110,14 +109,31 @@ fun PosScreen(
     val lastSale by viewModel.lastSale.collectAsState()
 
     var isMobileCartSheetOpen by remember { mutableStateOf(false) }
-    var isCustomerPickerOpen by remember { mutableStateOf(false) }
-    var wasMobileCartOpenBeforePicker by remember { mutableStateOf(false) }
+    var customerPhone by remember { mutableStateOf("") }
+    var customerName by remember { mutableStateOf("") }
 
-    fun closeCustomerPicker() {
-        isCustomerPickerOpen = false
-        if (wasMobileCartOpenBeforePicker) {
-            isMobileCartSheetOpen = true
-            wasMobileCartOpenBeforePicker = false
+    val matchedCustomer = remember(customerPhone, customers) {
+        val phoneClean = customerPhone.trim()
+        if (phoneClean.length >= 4) {
+            customers.find { it.phone.trim() == phoneClean }
+        } else {
+            null
+        }
+    }
+
+    fun handleCheckoutClick() {
+        val phoneClean = customerPhone.trim()
+        if (matchedCustomer != null) {
+            viewModel.selectCustomer(matchedCustomer)
+            viewModel.openCheckoutModal()
+        } else if (phoneClean.isNotBlank()) {
+            val nameClean = customerName.trim().ifBlank { "بی نام" }
+            viewModel.createQuickCustomer(name = nameClean, phone = phoneClean, address = "") {
+                viewModel.openCheckoutModal()
+            }
+        } else {
+            viewModel.selectCustomer(null)
+            viewModel.openCheckoutModal()
         }
     }
 
@@ -277,10 +293,13 @@ fun PosScreen(
                         CartPanel(
                             cartItems = cartItems,
                             layerSplits = salePreview?.splits.orEmpty(),
-                            selectedCustomer = selectedCustomer,
                             selectedChannel = selectedChannel,
-                            customGuestName = customGuestName,
-                            onSelectCustomerClick = { isCustomerPickerOpen = true },
+                            onSelectChannel = { viewModel.selectSalesChannel(it) },
+                            customerPhone = customerPhone,
+                            onCustomerPhoneChange = { customerPhone = it },
+                            customerName = customerName,
+                            onCustomerNameChange = { customerName = it },
+                            matchedCustomer = matchedCustomer,
                             onUpdateQuantity = { item, delta ->
                                 viewModel.updateCartQuantity(
                                     item,
@@ -295,7 +314,7 @@ fun PosScreen(
                             },
                             onRemoveItem = { viewModel.removeFromCart(it) },
                             onClearCart = { viewModel.clearCart() },
-                            onCheckoutClick = { viewModel.openCheckoutModal() },
+                            onCheckoutClick = { handleCheckoutClick() },
                             currencyUnit = currencyUnit
                         )
                     }
@@ -311,14 +330,13 @@ fun PosScreen(
                 CartPanel(
                     cartItems = cartItems,
                     layerSplits = salePreview?.splits.orEmpty(),
-                    selectedCustomer = selectedCustomer,
                     selectedChannel = selectedChannel,
-                    customGuestName = customGuestName,
-                    onSelectCustomerClick = {
-                        wasMobileCartOpenBeforePicker = true
-                        isCustomerPickerOpen = true
-                        isMobileCartSheetOpen = false
-                    },
+                    onSelectChannel = { viewModel.selectSalesChannel(it) },
+                    customerPhone = customerPhone,
+                    onCustomerPhoneChange = { customerPhone = it },
+                    customerName = customerName,
+                    onCustomerNameChange = { customerName = it },
+                    matchedCustomer = matchedCustomer,
                     onUpdateQuantity = { item, delta -> viewModel.updateCartQuantity(item, delta) },
                     onApplyDiscount = { itemId, pct ->
                         viewModel.applyCartItemDiscount(
@@ -330,35 +348,11 @@ fun PosScreen(
                     onClearCart = { viewModel.clearCart() },
                     onCheckoutClick = {
                         isMobileCartSheetOpen = false
-                        viewModel.openCheckoutModal()
+                        handleCheckoutClick()
                     },
                     currencyUnit = currencyUnit
                 )
             }
-        }
-
-        // Simplified Customer Picker Modal
-        if (isCustomerPickerOpen) {
-            CustomerPickerModal(
-                customers = customers,
-                selectedCustomer = selectedCustomer,
-                selectedChannel = selectedChannel,
-                customGuestName = customGuestName,
-                searchQuery = customerSearchQuery,
-                onSearchQueryChange = { viewModel.setCustomerSearchQuery(it) },
-                onSelectChannel = { viewModel.selectSalesChannel(it) },
-                onCustomGuestNameChange = { viewModel.setCustomGuestName(it) },
-                onSelectCustomer = {
-                    viewModel.selectCustomer(it)
-                    closeCustomerPicker()
-                },
-                onCreateQuickCustomer = { name, phone, address ->
-                    viewModel.createQuickCustomer(name, phone, address) {
-                        closeCustomerPicker()
-                    }
-                },
-                onDismiss = { closeCustomerPicker() }
-            )
         }
 
         // Product Variants Dialog
@@ -396,8 +390,12 @@ fun PosScreen(
         lastCompletedOrder?.let { order ->
             ReceiptDialog(
                 order = order,
-                customerPhone = selectedCustomer?.phone ?: "",
-                onDismiss = { viewModel.dismissReceipt() },
+                customerPhone = selectedCustomer?.phone ?: customerPhone,
+                onDismiss = {
+                    customerPhone = ""
+                    customerName = ""
+                    viewModel.dismissReceipt()
+                },
                 currencyUnit = currencyUnit,
                 invoiceNumber = lastSale?.number,
                 saleCogs = lastSale?.preview?.cogsTotal,

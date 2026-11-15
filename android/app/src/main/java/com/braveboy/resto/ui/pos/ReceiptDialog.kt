@@ -518,7 +518,7 @@ fun ReceiptDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("بهای تمام‌شده:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text("خرید تمام‌شده:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 Text("${formatTomans((saleCogs ?: 0L).toDouble())} $currencyUnit", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                             Spacer(modifier = Modifier.height(4.dp))
