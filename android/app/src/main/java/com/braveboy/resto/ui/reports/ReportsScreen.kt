@@ -97,6 +97,9 @@ fun ReportsScreen(
 
     val comprehensiveData by viewModel.comprehensiveData.collectAsState()
     val salesData by viewModel.salesData.collectAsState()
+    val productReport by viewModel.productReport.collectAsState()
+    val stockReport by viewModel.stockReport.collectAsState()
+    val products by viewModel.products.collectAsState()
     val inventoryData by viewModel.inventoryData.collectAsState()
     val expensesData by viewModel.expensesData.collectAsState()
     val purchasesData by viewModel.purchasesData.collectAsState()
@@ -131,6 +134,9 @@ fun ReportsScreen(
             selectedTimeFrame = selectedTimeFrame,
             comprehensiveData = comprehensiveData,
             salesData = salesData,
+            productReport = productReport,
+            productNames = products.associate { it.id to it.name },
+            stockReport = stockReport,
             inventoryData = inventoryData,
             expensesData = expensesData,
             purchasesData = purchasesData,
@@ -164,6 +170,9 @@ fun ReportsScreenContent(
     purchasesData: PurchasesReportData,
     customersData: CustomersReportData,
     currencyUnit: String,
+    productReport: List<com.braveboy.resto.domain.report.ProductReportRow> = emptyList(),
+    productNames: Map<String, String> = emptyMap(),
+    stockReport: List<com.braveboy.resto.domain.report.StockReportRow> = emptyList(),
     onSelectTab: (ReportTab) -> Unit = {},
     onSelectTimeFrame: (ReportTimeFrame) -> Unit = {},
     onExportPdf: () -> Unit = {},
@@ -343,7 +352,9 @@ fun ReportsScreenContent(
                         ComprehensiveReportView(
                             data = comprehensiveData,
                             salesData = salesData,
-                            currencyUnit = currencyUnit
+                            currencyUnit = currencyUnit,
+                            productReport = productReport,
+                            productNames = productNames
                         )
                     }
                 }
@@ -363,6 +374,15 @@ fun ReportsScreenContent(
                             data = inventoryData,
                             currencyUnit = currencyUnit
                         )
+                    }
+                    if (stockReport.isNotEmpty()) {
+                        item {
+                            StockCoverView(
+                                rows = stockReport,
+                                productNames = productNames,
+                                currencyUnit = currencyUnit
+                            )
+                        }
                     }
                 }
 
@@ -401,7 +421,9 @@ fun ReportsScreenContent(
 private fun ComprehensiveReportView(
     data: ComprehensiveReportData,
     salesData: SalesReportData = SalesReportData(),
-    currencyUnit: String
+    currencyUnit: String,
+    productReport: List<com.braveboy.resto.domain.report.ProductReportRow> = emptyList(),
+    productNames: Map<String, String> = emptyMap()
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val isProfit = data.netProfit >= 0
@@ -666,6 +688,50 @@ private fun ComprehensiveReportView(
                 isHighlight = true,
                 isFinalResult = true
             )
+        }
+
+        // سود هر کالا — از مدل جدید (sales_invoices/sales_lines)
+        if (productReport.isNotEmpty()) {
+            Text(
+                text = "سود هر کالا در این بازه",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            RestoCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    productReport.take(10).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = productNames[row.productId] ?: row.productId,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${PersianFormatter.toPersianDigits(row.qtySold)} عدد",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${PersianFormatter.formatTomans(row.profit.toDouble())} $currencyUnit",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (row.profit >= 0) RestoTheme.colors.success else MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1264,6 +1330,68 @@ fun ReportsCombinedPreview() {
                 customersData = CustomersReportData(),
                 currencyUnit = "تومان"
             )
+        }
+    }
+}
+
+@Composable
+private fun StockCoverView(
+    rows: List<com.braveboy.resto.domain.report.StockReportRow>,
+    productNames: Map<String, String>,
+    currencyUnit: String
+) {
+    val low = rows.filter { it.coverDays != null && it.coverDays < 4.0 }.take(5)
+    val dead = rows.filter { it.isDead }.take(3)
+    if (low.isEmpty() && dead.isEmpty()) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "برنامه‌ریزی خرید",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        RestoCard {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                low.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = productNames[row.productId] ?: row.productId,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "موجودی ${PersianFormatter.toPersianDigits(row.stock)} · " +
+                                "پیشنهاد خرید ${PersianFormatter.toPersianDigits(row.suggestedQty)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RestoTheme.colors.warning
+                        )
+                    }
+                }
+                dead.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = productNames[row.productId] ?: row.productId,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "۶۰ روز بدون فروش · ${PersianFormatter.formatTomans(row.stockValue.toDouble())} $currencyUnit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
         }
     }
 }

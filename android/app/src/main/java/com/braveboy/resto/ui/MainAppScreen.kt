@@ -212,7 +212,8 @@ fun MainAppScreen(
             appContainer.tenantRepository,
             appContainer.purchaseRepository,
             appContainer.supplierRepository,
-            appContainer.productRepository
+            appContainer.productRepository,
+            appContainer.purchaseService
         )
     )
 

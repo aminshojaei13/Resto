@@ -2,6 +2,8 @@ package com.braveboy.resto.ui.reports
 
 import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.domain.report.CostLine
+import com.braveboy.resto.domain.report.ProductReportRow
+import com.braveboy.resto.domain.report.StockReportRow
 import com.braveboy.resto.domain.report.ProfitReport
 import com.braveboy.resto.domain.report.ProfitMath
 
@@ -261,6 +263,31 @@ class ReportsViewModel(
             legacy
         }
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = ComprehensiveReportData())
+
+    /** گزارش موجودی و سفارش (پوشش روز، پیشنهاد خرید، کالای راکد). */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val stockReport: StateFlow<List<StockReportRow>> = tenantState.flatMapLatest { state ->
+        flow {
+            emit(
+                if (state.activeOrgId.isBlank()) emptyList()
+                else accountingReportRepository.stock(System.currentTimeMillis(), 7)
+            )
+        }
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
+
+    /** سود هر کالا در بازهٔ انتخابی — روی مدل جدید. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val productReport: StateFlow<List<ProductReportRow>> =
+        combine(tenantState, _selectedTimeFrame) { state, frame ->
+            state.activeOrgId to rangeFor(frame)
+        }.flatMapLatest { (orgId, range) ->
+            flow {
+                emit(
+                    if (orgId.isBlank()) emptyList()
+                    else accountingReportRepository.products(range.first, range.second)
+                )
+            }
+        }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     val salesData: StateFlow<SalesReportData> = combine(filteredOrders, _selectedTimeFrame) { ordersList, _ ->
         val totalRevenue = ordersList.sumOf { it.totalAmount }

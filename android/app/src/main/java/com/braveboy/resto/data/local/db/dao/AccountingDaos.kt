@@ -102,6 +102,11 @@ interface StockLayerDao {
     @Query("SELECT * FROM stock_moves WHERE productId = :productId ORDER BY occurredAt DESC")
     fun movesForProduct(productId: String): Flow<List<StockMoveEntity>>
 
+    /** زیان ضایعات/کسری یک بازه: ارزش بهای لایه‌های کسرشده. */
+    @Query("SELECT COALESCE(SUM(unitCost * qty),0) FROM stock_moves " +
+        "WHERE type = 'OUT' AND refType = 'ADJUST' AND occurredAt BETWEEN :from AND :to")
+    suspend fun lossBetween(from: Long, to: Long): Long
+
     @Query(
         "SELECT p.id AS productId, " +
             "COALESCE(SUM(sl.qtyRemaining),0) AS stock, " +

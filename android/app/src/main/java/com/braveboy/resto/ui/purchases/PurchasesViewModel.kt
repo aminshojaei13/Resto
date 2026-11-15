@@ -9,6 +9,11 @@ import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Supplier
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.ProductRepository
+import com.braveboy.resto.data.service.PurchaseLineRequest
+import com.braveboy.resto.data.service.PurchaseRequest
+import com.braveboy.resto.data.service.PurchaseResult
+import com.braveboy.resto.data.service.PurchaseService
+import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.data.repository.PurchaseRepository
 import com.braveboy.resto.util.PersianFormatter
 import com.braveboy.resto.data.repository.PurchaseReceiveResult
@@ -29,7 +34,8 @@ class PurchasesViewModel(
     private val tenantRepository: TenantRepository,
     private val purchaseRepository: PurchaseRepository,
     private val supplierRepository: SupplierRepository,
-    private val productRepository: ProductRepository
+    private val productRepository: ProductRepository,
+    private val purchaseService: PurchaseService
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -136,16 +142,29 @@ class PurchasesViewModel(
             try {
                 val state = tenantState.value
                 val finalSupplierName = supplierName.ifBlank { "فروشنده بی‌نام" }
-                purchaseRepository.createPurchase(
-                    orgId = state.activeOrgId,
-                    storeId = state.activeStoreId,
-                    warehouseId = warehouseId,
-                    supplierId = supplierId,
-                    supplierName = finalSupplierName,
-                    items = items
+                val result = purchaseService.create(
+                    PurchaseRequest(
+                        orgId = state.activeOrgId,
+                        storeId = state.activeStoreId,
+                        warehouseId = warehouseId,
+                        supplierId = supplierId,
+                        supplierName = finalSupplierName,
+                        lines = items.map {
+                            PurchaseLineRequest(
+                                productId = it.productId,
+                                qty = it.quantity,
+                                unitCostToman = MoneyAdapter.toLong(it.unitCost)
+                            )
+                        }
+                    )
                 )
-                _snackbarMessage.value = "فاکتور خرید با موفقیت ثبت شد"
-                _isCreatePurchaseDialogOpen.value = false
+                when (result) {
+                    is PurchaseResult.Success -> {
+                        _snackbarMessage.value = "فاکتور خرید ثبت شد و موجودی انبار افزایش یافت"
+                        _isCreatePurchaseDialogOpen.value = false
+                    }
+                    is PurchaseResult.Rejected -> _snackbarMessage.value = result.message
+                }
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در ثبت فاکتور خرید: ${e.localizedMessage}"
             } finally {
@@ -204,7 +223,8 @@ class PurchasesViewModel(
         private val tenantRepository: TenantRepository,
         private val purchaseRepository: PurchaseRepository,
         private val supplierRepository: SupplierRepository,
-        private val productRepository: ProductRepository
+        private val productRepository: ProductRepository,
+        private val purchaseService: PurchaseService
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -212,7 +232,8 @@ class PurchasesViewModel(
                 tenantRepository,
                 purchaseRepository,
                 supplierRepository,
-                productRepository
+                productRepository,
+                purchaseService
             ) as T
         }
     }

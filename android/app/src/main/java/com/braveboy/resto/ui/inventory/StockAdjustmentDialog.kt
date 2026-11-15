@@ -53,22 +53,22 @@ fun StockAdjustmentDialog(
     }
     var warehouseDropdownExpanded by remember { mutableStateOf(false) }
 
-    var isAddingStock by remember { mutableStateOf(true) }
     var quantityText by remember { mutableStateOf("1") }
 
     val reasons = listOf(
-        "خرید و ورود کالا به انبار",
-        "اصلاح موجودی بر اساس انبارگردانی",
         "ضایعات، شکستگی و آسیب‌دیدگی",
-        "مرجوعی از سمت مشتری",
-        "انتقال داخلی بین انبارها"
+        "کسری شمارش انبار",
+        "مصرف داخلی",
+        "گم شدن",
+        "اصلاح خطا"
     )
 
     var selectedReason by remember { mutableStateOf(reasons.first()) }
     var reasonDropdownExpanded by remember { mutableStateOf(false) }
 
     val qtyValue = quantityText.toIntOrNull() ?: 0
-    val delta = if (isAddingStock) qtyValue else -qtyValue
+    // این دیالوگ فقط کسر موجودی است؛ افزایش فقط از «ثبت کالا» با قیمت انجام می‌شود.
+    val delta = -qtyValue
 
     RestoDialog(
         title = stringResource(R.string.adjust_stock_title),
@@ -158,25 +158,11 @@ fun StockAdjustmentDialog(
                 }
             }
 
-            // Delta Direction Toggle (+ Add / - Reduce)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm)
-            ) {
-                RestoButton(
-                    text = stringResource(R.string.add_stock),
-                    onClick = { isAddingStock = true },
-                    variant = if (isAddingStock) RestoButtonVariant.Primary else RestoButtonVariant.Outlined,
-                    modifier = Modifier.weight(1f)
-                )
-
-                RestoButton(
-                    text = stringResource(R.string.reduce_stock),
-                    onClick = { isAddingStock = false },
-                    variant = if (!isAddingStock) RestoButtonVariant.Destructive else RestoButtonVariant.Outlined,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            Text(
+                text = "برای افزایش موجودی از «ثبت کالا» با ثبت قیمت خرید و فروش استفاده کنید.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Quantity Input
             RestoTextField(

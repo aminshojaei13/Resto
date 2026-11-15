@@ -11,6 +11,7 @@ import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.service.StockInRequest
 import com.braveboy.resto.data.service.StockInResult
+import com.braveboy.resto.data.service.StockDownResult
 import com.braveboy.resto.data.service.StockInService
 import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.util.PersianFormatter
@@ -251,12 +252,32 @@ class InventoryViewModel(
                     imageUrl = imageUrl.trim()
                 )
                 val targetWarehouseId = warehouseId.ifBlank { state.activeWarehouseId }
+                // کالا بدون موجودی ساخته می‌شود؛ موجودی اولیه فقط از مسیر لایه‌ساز (StockIn) ثبت می‌شود.
                 productRepository.addProduct(
                     product = newProduct,
-                    initialStock = initialStock,
+                    initialStock = 0,
                     warehouseId = targetWarehouseId,
                     storeId = state.activeStoreId
                 )
+                if (initialStock > 0) {
+                    val result = stockInService.stockIn(
+                        StockInRequest(
+                            orgId = state.activeOrgId,
+                            storeId = state.activeStoreId,
+                            productId = newProduct.id,
+                            warehouseId = targetWarehouseId,
+                            qty = initialStock,
+                            unitCostToman = MoneyAdapter.toLong(costPrice).coerceAtLeast(1L),
+                            salePriceToman = MoneyAdapter.toLong(price).coerceAtLeast(1L),
+                            updateProductSalePrice = true,
+                            note = "موجودی اولیه"
+                        )
+                    )
+                    if (result is StockInResult.Rejected) {
+                        _snackbarMessage.value = result.message
+                        return@launch
+                    }
+                }
                 _snackbarMessage.value = "کالای '${newProduct.name}' با موفقیت ثبت شد"
                 _isAddProductDialogOpen.value = false
             } catch (e: Exception) {
@@ -339,15 +360,26 @@ class InventoryViewModel(
             _isSaving.value = true
             try {
                 val state = tenantState.value
-                productRepository.adjustStock(
-                    productId = productId,
-                    warehouseId = warehouseId,
-                    delta = delta,
-                    reason = reason,
-                    orgId = state.activeOrgId,
-                    storeId = state.activeStoreId
-                )
-                _snackbarMessage.value = "موجودی با موفقیت بروزرسانی شد"
+                if (delta >= 0) {
+                    // افزایش موجودی فقط با ثبت قیمت و از مسیر «ثبت کالا» مجاز است.
+                    _snackbarMessage.value = "برای افزایش موجودی از «ثبت کالا» استفاده کنید"
+                    return@launch
+                }
+                when (
+                    val result = stockInService.adjustDown(
+                        orgId = state.activeOrgId,
+                        storeId = state.activeStoreId,
+                        productId = productId,
+                        warehouseId = warehouseId,
+                        qty = -delta,
+                        reason = reason
+                    )
+                ) {
+                    is StockDownResult.Success ->
+                        _snackbarMessage.value =
+                            "${PersianFormatter.toPersianDigits(result.qty)} عدد از موجودی کسر شد"
+                    is StockDownResult.Rejected -> _snackbarMessage.value = result.message
+                }
                 _selectedProductForAdjustment.value = null
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در تغییر موجودی: ${e.localizedMessage}"

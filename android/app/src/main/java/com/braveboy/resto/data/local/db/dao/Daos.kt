@@ -177,6 +177,10 @@ interface PurchaseDao {
 
     @Query("UPDATE purchases SET isSynced = 1 WHERE id = :id")
     suspend fun markPurchaseSynced(id: String)
+
+    /** جمع خریدهای دریافت‌شدهٔ یک بازه (برای دید نقدی گزارش). */
+    @Query("SELECT COALESCE(SUM(totalAmount),0) FROM purchases WHERE status = 'RECEIVED' AND createdAt BETWEEN :from AND :to")
+    suspend fun totalBetween(from: Long, to: Long): Double
 }
 
 @Dao

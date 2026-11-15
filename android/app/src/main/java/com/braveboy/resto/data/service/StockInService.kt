@@ -12,6 +12,9 @@ import com.braveboy.resto.data.local.db.entity.toEntity
 import com.braveboy.resto.data.model.LedgerCategory
 import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
+import com.braveboy.resto.domain.inventory.InsufficientStockException
+import com.braveboy.resto.domain.inventory.Layer
+import com.braveboy.resto.domain.inventory.LayerAllocator
 import com.braveboy.resto.domain.inventory.StockInCommand
 import com.braveboy.resto.domain.inventory.StockInValidator
 import com.braveboy.resto.domain.money.MoneyAdapter
@@ -33,6 +36,11 @@ data class StockInRequest(
     val note: String? = null,
     val receivedAt: Long = System.currentTimeMillis()
 )
+
+sealed interface StockDownResult {
+    data class Success(val qty: Int, val lossValue: Long) : StockDownResult
+    data class Rejected(val message: String) : StockDownResult
+}
 
 sealed interface StockInResult {
     data class Success(
@@ -183,6 +191,101 @@ class StockInService(
     /** لایه‌های بازِ همهٔ کالاها، گروه‌بندی‌شده بر اساس کالا — برای نمایش تفکیک قیمت روی کارت. */
     fun openLayersByProduct(): Flow<Map<String, List<StockLayerEntity>>> =
         layerDao.allOpenLayers().map { layers -> layers.groupBy { it.productId } }
+
+    /**
+     * کسر موجودی (ضایعات/کسری/مصرف داخلی) — فقط از لایه‌ها با FIFO.
+     * افزایش موجودی از این مسیر ممکن نیست؛ افزایش فقط با قیمت و از «ثبت کالا» انجام می‌شود.
+     */
+    suspend fun adjustDown(
+        orgId: String,
+        storeId: String,
+        productId: String,
+        warehouseId: String,
+        qty: Int,
+        reason: String,
+        occurredAt: Long = System.currentTimeMillis()
+    ): StockDownResult {
+        if (qty <= 0) return StockDownResult.Rejected("تعداد کسر باید بیشتر از صفر باشد")
+        return try {
+            database.withTransaction {
+                val product = productDao.getProductByIdDirect(productId)
+                    ?: return@withTransaction StockDownResult.Rejected("کالا پیدا نشد")
+
+                val open = layerDao.openLayers(productId)
+                    .filter { it.warehouseId == warehouseId || warehouseId.isBlank() }
+
+                val allocations = try {
+                    LayerAllocator.allocate(
+                        layers = open.map {
+                            Layer(
+                                id = it.id,
+                                receivedAt = it.receivedAt,
+                                remaining = it.qtyRemaining,
+                                unitCost = it.unitCost,
+                                salePrice = it.listSalePrice
+                            )
+                        },
+                        qty = qty,
+                        productId = productId
+                    )
+                } catch (error: InsufficientStockException) {
+                    return@withTransaction StockDownResult.Rejected(
+                        "موجودی «${product.name}» کافی نیست: ${error.available} عدد در انبار است"
+                    )
+                }
+
+                val now = System.currentTimeMillis()
+                var lossValue = 0L
+                allocations.forEach { allocation ->
+                    val consumed = layerDao.consume(allocation.layerId, allocation.qty)
+                    check(consumed == 1) { "کسر هم‌زمان موجودی" }
+                    lossValue += allocation.qty.toLong() * allocation.unitCost
+                    layerDao.insertMoves(
+                        listOf(
+                            StockMoveEntity(
+                                id = UUID.randomUUID().toString(),
+                                layerId = allocation.layerId,
+                                productId = productId,
+                                type = "OUT",
+                                qty = allocation.qty,
+                                unitCost = allocation.unitCost,
+                                unitSalePrice = null,
+                                refType = "ADJUST",
+                                refId = null,
+                                occurredAt = occurredAt,
+                                createdAt = now,
+                                reason = reason
+                            )
+                        )
+                    )
+                }
+
+                val remaining = layerDao.openLayers(productId)
+                    .filter { it.warehouseId == warehouseId || warehouseId.isBlank() }
+                    .sumOf { it.qtyRemaining }
+                val stock = product.stockQuantityByWarehouse.toMutableMap()
+                stock[warehouseId] = remaining
+                productDao.insertProduct(product.copy(stockQuantityByWarehouse = stock, isSynced = false))
+
+                ledgerDao.insertLedgerEntry(
+                    LedgerEntry(
+                        orgId = orgId,
+                        storeId = storeId,
+                        entryNumber = "ADJ-${now.toString().takeLast(6)}",
+                        type = LedgerType.DEBIT,
+                        category = LedgerCategory.INVENTORY_ADJUSTMENT,
+                        amount = lossValue.toDouble(),
+                        description = "کسر $qty ${product.unit} از ${product.name}: $reason",
+                        referenceId = productId
+                    ).toEntity()
+                )
+
+                StockDownResult.Success(qty = qty, lossValue = lossValue)
+            }
+        } catch (error: Exception) {
+            StockDownResult.Rejected("کسر موجودی انجام نشد: ${error.localizedMessage ?: "خطای نامشخص"}")
+        }
+    }
 
     /** «قیمت فروش موجودی قبلی هم بالا برود؟» → همهٔ لایه‌های باز این کالا. */
     suspend fun applySalePriceToOpenLayers(productId: String, price: Long): Int {

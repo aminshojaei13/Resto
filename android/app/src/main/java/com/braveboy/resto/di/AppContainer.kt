@@ -29,6 +29,7 @@ import com.braveboy.resto.data.repository.AccountingReportRepositoryImpl
 import com.braveboy.resto.data.repository.AuthRepository
 import com.braveboy.resto.data.repository.AuthRepositoryImpl
 import com.braveboy.resto.data.repository.TenantRepositoryImpl
+import com.braveboy.resto.data.service.PurchaseService
 import com.braveboy.resto.data.service.SaleService
 import com.braveboy.resto.data.service.StockInService
 import com.braveboy.resto.data.sync.SyncManager
@@ -151,7 +152,19 @@ class AppContainer(private val context: Context) {
             salesInvoiceDao = database.salesInvoiceDao(),
             stockLayerDao = database.stockLayerDao(),
             purchaseItemDao = database.purchaseItemDao(),
+            purchaseDao = database.purchaseDao(),
             expenseDao = database.expenseDao()
+        )
+    }
+
+    val purchaseService: PurchaseService by lazy {
+        PurchaseService(
+            database = database,
+            productDao = database.productDao(),
+            layerDao = database.stockLayerDao(),
+            purchaseDao = database.purchaseDao(),
+            purchaseItemDao = database.purchaseItemDao(),
+            ledgerDao = database.ledgerDao()
         )
     }
 
