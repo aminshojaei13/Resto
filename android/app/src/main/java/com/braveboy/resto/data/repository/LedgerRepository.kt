@@ -32,15 +32,33 @@ class LedgerRepositoryImpl(
     private val expenseDao: ExpenseDao
 ) : LedgerRepository {
 
+    private fun deduplicateLedgerEntries(entries: List<LedgerEntry>): List<LedgerEntry> {
+        val result = mutableListOf<LedgerEntry>()
+        for (entry in entries) {
+            val isDuplicate = result.any { existing ->
+                existing.category == entry.category &&
+                existing.type == entry.type &&
+                kotlin.math.abs(existing.amount - entry.amount) < 0.01 &&
+                kotlin.math.abs(existing.createdAt - entry.createdAt) < 60_000L
+            }
+            if (!isDuplicate) {
+                result.add(entry)
+            }
+        }
+        return result
+    }
+
     override fun getLedgerEntriesByStore(orgId: String, storeId: String): Flow<List<LedgerEntry>> {
         return ledgerDao.getLedgerEntriesByStore(orgId, storeId).map { entities ->
-            entities.map { it.toDomain() }
+            val list = entities.map { it.toDomain() }
+            deduplicateLedgerEntries(list)
         }
     }
 
     override fun getLedgerEntriesByOrg(orgId: String): Flow<List<LedgerEntry>> {
         return ledgerDao.getLedgerEntriesByOrg(orgId).map { entities ->
-            entities.map { it.toDomain() }
+            val list = entities.map { it.toDomain() }
+            deduplicateLedgerEntries(list)
         }
     }
 

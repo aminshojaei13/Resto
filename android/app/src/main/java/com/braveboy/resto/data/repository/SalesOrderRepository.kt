@@ -243,18 +243,20 @@ class SalesOrderRepositoryImpl(
             productDao.insertProduct(updatedProduct.toEntity())
         }
 
-        // Record Ledger Entry
-        val ledgerEntry = LedgerEntry(
-            orgId = orgId,
-            storeId = storeId,
-            entryNumber = "LEDG-${order.orderNumber}",
-            type = LedgerType.CREDIT,
-            category = LedgerCategory.SALES,
-            amount = order.totalAmount,
-            description = "Sales Order #${order.orderNumber} via ${paymentMethod.displayName}",
-            referenceId = order.id
-        )
-        ledgerDao.insertLedgerEntry(ledgerEntry.toEntity())
+        // Record Ledger Entry only if stock/ledger wasn't handled by SaleService
+        if (applyStockChanges) {
+            val ledgerEntry = LedgerEntry(
+                orgId = orgId,
+                storeId = storeId,
+                entryNumber = "LEDG-${order.orderNumber}",
+                type = LedgerType.CREDIT,
+                category = LedgerCategory.SALES,
+                amount = order.totalAmount,
+                description = "فاکتور فروش شماره ${order.orderNumber} · ${paymentMethod.displayNameFa}",
+                referenceId = order.id
+            )
+            ledgerDao.insertLedgerEntry(ledgerEntry.toEntity())
+        }
 
         // Update Customer loyalty/total purchases if customer present
         if (customer != null) {

@@ -190,7 +190,7 @@ class ReportsViewModel(
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     val filteredExpenses: StateFlow<List<Expense>> = combine(expenses, _selectedTimeFrame) { list, frame ->
-        list.filter { isTimestampInTimeFrame(it.createdAt, frame) }
+        list.filter { isTimestampInTimeFrame(if (it.occurredOn > 0L) it.occurredOn else it.createdAt, frame) }
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     val filteredPurchases: StateFlow<List<Purchase>> = combine(purchases, _selectedTimeFrame) { list, frame ->
@@ -248,16 +248,22 @@ class ReportsViewModel(
             unpricedItemsCount = cogsResult.unpricedLines
         )
 
-        // اگر فروش روی مدل جدید ثبت شده باشد، همان منبع حقیقت است؛ وگرنه دادهٔ قدیمی.
-        if (live != null && (live.grossSales > 0L || live.cogs > 0L)) {
+        val liveExpenseDbl = live?.expenses?.let { MoneyAdapter.toDouble(it) } ?: 0.0
+        val effectiveExpenses = if (liveExpenseDbl > 0.0) liveExpenseDbl else totalExpensesAmount
+
+        // اگر فروش یا هزینه روی مدل جدید ثبت شده باشد، همان منبع حقیقت است؛ وگرنه دادهٔ قدیمی.
+        if (live != null && (live.grossSales > 0L || live.cogs > 0L || live.expenses > 0L)) {
+            val totalRev = MoneyAdapter.toDouble(live.grossSales)
+            val totalCost = MoneyAdapter.toDouble(live.cogs)
+            val grossProf = MoneyAdapter.toDouble(live.grossProfit)
             ComprehensiveReportData(
-                totalRevenue = MoneyAdapter.toDouble(live.grossSales),
-                totalCogs = MoneyAdapter.toDouble(live.cogs),
-                grossProfit = MoneyAdapter.toDouble(live.grossProfit),
-                totalExpenses = MoneyAdapter.toDouble(live.expenses),
-                netProfit = MoneyAdapter.toDouble(live.netProfit),
+                totalRevenue = totalRev,
+                totalCogs = totalCost,
+                grossProfit = grossProf,
+                totalExpenses = effectiveExpenses,
+                netProfit = grossProf - effectiveExpenses,
                 totalOrdersCount = ordersCount,
-                averageOrderValue = if (ordersCount > 0) MoneyAdapter.toDouble(live.grossSales) / ordersCount else 0.0
+                averageOrderValue = if (ordersCount > 0) totalRev / ordersCount else 0.0
             )
         } else {
             legacy

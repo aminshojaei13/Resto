@@ -23,6 +23,7 @@ import com.braveboy.resto.data.service.SaleRequest
 import com.braveboy.resto.data.service.SaleResult
 import com.braveboy.resto.data.service.SaleService
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -269,6 +270,36 @@ class PosViewModel(
     fun addToCart(product: Product, variant: ProductVariant? = null, qty: Int = 1) {
         viewModelScope.launch {
             val state = tenantState.value
+            val activeWhId = state.activeWarehouseId
+            val availableStock = product.getStockForWarehouse(activeWhId)
+
+            val existingItem = cartItems.value.find { it.productId == product.id && it.variantId == variant?.id }
+            val currentInCart = existingItem?.quantity ?: 0
+            val requestedTotal = currentInCart + qty
+
+            if (availableStock <= 0) {
+                _snackbarMessage.value = "موجودی کالای '${product.name}' صفر است و امکان افزودن به سبد وجود ندارد"
+                return@launch
+            }
+
+            if (requestedTotal > availableStock) {
+                val canAdd = availableStock - currentInCart
+                if (canAdd > 0) {
+                    cartRepository.addToCart(
+                        orgId = state.activeOrgId,
+                        storeId = state.activeStoreId,
+                        product = product,
+                        variant = variant,
+                        quantity = canAdd,
+                        taxRate = _defaultTaxRate.value
+                    )
+                    _snackbarMessage.value = "موجودی کافی نیست؛ فقط ${PersianFormatter.toPersianDigits(canAdd)} عدد دیگر اضافه شد (کل موجودی: ${PersianFormatter.toPersianDigits(availableStock)} عدد)"
+                } else {
+                    _snackbarMessage.value = "امکان افزودن بیش از ${PersianFormatter.toPersianDigits(availableStock)} عدد (کل موجودی انبار) وجود ندارد"
+                }
+                return@launch
+            }
+
             cartRepository.addToCart(
                 orgId = state.activeOrgId,
                 storeId = state.activeStoreId,
@@ -277,13 +308,23 @@ class PosViewModel(
                 quantity = qty,
                 taxRate = _defaultTaxRate.value
             )
-            _snackbarMessage.value = "کالای '${product.name}' به سبد افزود شد"
+            _snackbarMessage.value = "کالای '${product.name}' به سبد افزوده شد"
         }
     }
 
     fun updateCartQuantity(cartItem: CartItem, delta: Int) {
         viewModelScope.launch {
+            val state = tenantState.value
             val newQty = cartItem.quantity + delta
+            if (delta > 0) {
+                val product = products.value.find { it.id == cartItem.productId }
+                    ?: productRepository.getProductById(cartItem.productId).firstOrNull()
+                val availableStock = product?.getStockForWarehouse(state.activeWarehouseId) ?: Int.MAX_VALUE
+                if (newQty > availableStock) {
+                    _snackbarMessage.value = "امکان افزایش وجود ندارد؛ حداکثر موجودی انبار ${PersianFormatter.toPersianDigits(availableStock)} عدد است"
+                    return@launch
+                }
+            }
             cartRepository.updateQuantity(cartItem.id, newQty)
         }
     }

@@ -2,11 +2,11 @@ package com.braveboy.resto.data.model
 
 import java.util.UUID
 
-enum class PaymentMethod(val displayName: String) {
-    CASH("Cash"),
-    CARD("Card / POS Terminal"),
-    MOBILE_PAYMENT("Mobile / QR Payment"),
-    STORE_CREDIT("Store Credit / Account")
+enum class PaymentMethod(val displayName: String, val displayNameFa: String) {
+    CASH("Cash", "نقدی"),
+    CARD("Card / POS Terminal", "کارتخوان"),
+    MOBILE_PAYMENT("Mobile / QR Payment", "موبایل / QR"),
+    STORE_CREDIT("Store Credit / Account", "نسیه / حساب دفتری")
 }
 
 enum class SalesChannel(
@@ -217,7 +217,8 @@ data class Expense(
     val date: String = "",
     val notes: String = "",
     val userId: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val occurredOn: Long = createdAt
 )
 
 data class OrderItem(

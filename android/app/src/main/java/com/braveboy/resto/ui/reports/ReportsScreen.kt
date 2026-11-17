@@ -500,7 +500,7 @@ private fun ComprehensiveReportView(
                     text = "${PersianFormatter.formatTomans(data.netProfit)} $currencyUnit",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f))
@@ -518,7 +518,7 @@ private fun ComprehensiveReportView(
                         text = "میانگین فاکتور: ${PersianFormatter.formatTomans(data.averageOrderValue)} $currencyUnit",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
@@ -718,7 +718,7 @@ private fun ComprehensiveReportView(
                                 maxLines = 1
                             )
                             Text(
-                                text = "${PersianFormatter.toPersianDigits(row.qtySold)} عدد",
+                                text = "${PersianFormatter.toPersianDigits(row.qtySold)} عدد ",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -787,7 +787,7 @@ private fun SpaciousFinancialCard(
                     style = if (isFinalResult) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = when {
-                        isFinalResult -> MaterialTheme.colorScheme.primary
+                        isFinalResult -> MaterialTheme.colorScheme.onPrimary
                         isNegative -> MaterialTheme.colorScheme.error
                         tagColor != null -> tagColor
                         else -> MaterialTheme.colorScheme.onSurface
@@ -837,7 +837,7 @@ private fun SalesReportView(
                 title = "تعداد فاکتورها",
                 value = PersianFormatter.toPersianDigits(data.totalOrdersCount),
                 icon = Icons.Rounded.AccountBalanceWallet,
-                iconBgColor = MaterialTheme.colorScheme.primaryContainer,
+                iconBgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2F),
                 iconTint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
@@ -969,7 +969,7 @@ private fun InventoryReportView(
                 title = "ارزش دارایی انبار",
                 value = "${PersianFormatter.formatTomans(data.totalInventoryValue)} $currencyUnit",
                 icon = Icons.Rounded.Inventory2,
-                iconBgColor = MaterialTheme.colorScheme.primaryContainer,
+                iconBgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2F),
                 iconTint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )
@@ -1108,7 +1108,7 @@ private fun PurchasesReportView(
             title = "مجموع خریدهای انبار",
             value = "${PersianFormatter.formatTomans(data.totalPurchasesValue)} $currencyUnit",
             icon = Icons.Rounded.Inventory2,
-            iconBgColor = MaterialTheme.colorScheme.primaryContainer,
+            iconBgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2F),
             iconTint = MaterialTheme.colorScheme.primary
         )
 
@@ -1175,7 +1175,7 @@ private fun CustomersReportView(
                 title = "حجم خرید مشتریان",
                 value = "${PersianFormatter.formatTomans(data.totalCustomerSpentValue)} $currencyUnit",
                 icon = Icons.Rounded.AccountBalanceWallet,
-                iconBgColor = MaterialTheme.colorScheme.primaryContainer,
+                iconBgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2F),
                 iconTint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f)
             )

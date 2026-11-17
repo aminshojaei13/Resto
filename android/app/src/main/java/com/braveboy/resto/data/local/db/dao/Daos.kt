@@ -209,8 +209,8 @@ interface ExpenseDao {
     @Query("UPDATE expenses SET isSynced = 1 WHERE id = :id")
     suspend fun markExpenseSynced(id: String)
 
-    /** جمع هزینه‌های یک بازه بر مبنای تاریخ وقوع (occurredOn) — بدون مالیات. */
-    @Query("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE orgId = :orgId AND occurredOn BETWEEN :from AND :to")
+    /** جمع هزینه‌های یک بازه بر مبنای تاریخ وقوع (occurredOn) یا createdAt — بدون مالیات. */
+    @Query("SELECT COALESCE(SUM(amount),0) FROM expenses WHERE orgId = :orgId AND (occurredOn BETWEEN :from AND :to OR (occurredOn = 0 AND createdAt BETWEEN :from AND :to))")
     suspend fun totalBetween(orgId: String, from: Long, to: Long): Double
 }
 

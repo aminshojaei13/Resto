@@ -51,10 +51,9 @@ fun DashboardRevenueCard(
             )
 
             // Amount and trend row
-            Row(
+            Column (
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     text = revenueValue,

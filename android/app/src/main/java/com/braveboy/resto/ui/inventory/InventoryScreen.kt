@@ -257,8 +257,8 @@ fun InventoryScreenContent(
     val lowStockCount = products.count { it.getTotalStock() in 1..9 }
     val outOfStockCount = products.count { it.getTotalStock() == 0 }
 
-    val categories = remember(products) {
-        products.map { it.category }.distinct().sorted()
+    val categories = remember(availableCategories, products) {
+        (availableCategories + products.map { it.category }).filter { it.isNotBlank() }.distinct().sorted()
     }
 
     Scaffold(

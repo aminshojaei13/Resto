@@ -311,7 +311,8 @@ data class ExpenseEntity(
         date = date,
         notes = notes,
         userId = userId,
-        createdAt = createdAt
+        createdAt = createdAt,
+        occurredOn = if (occurredOn > 0L) occurredOn else createdAt
     )
 }
 
@@ -326,7 +327,8 @@ fun Expense.toEntity(isSynced: Boolean = true) = ExpenseEntity(
     notes = notes,
     userId = userId,
     createdAt = createdAt,
-    isSynced = isSynced
+    isSynced = isSynced,
+    occurredOn = if (occurredOn > 0L) occurredOn else (if (createdAt > 0L) createdAt else System.currentTimeMillis())
 )
 
 @Entity(tableName = "sales_orders")

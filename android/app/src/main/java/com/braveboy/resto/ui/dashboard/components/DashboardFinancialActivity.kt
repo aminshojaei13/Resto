@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -263,8 +264,26 @@ fun ModernLedgerCardItem(
 
                     Spacer(modifier = Modifier.height(2.dp))
 
+                    val displayDescription = remember(entry.description, entry.entryNumber) {
+                        var desc = entry.description.trim()
+                        if (desc.startsWith("Sales Order #", ignoreCase = true)) {
+                            val parts = desc.substring("Sales Order #".length).split(" via ", " Via ")
+                            val orderNum = parts.getOrNull(0)?.trim().orEmpty()
+                            val methodStr = parts.getOrNull(1)?.trim().orEmpty()
+                            val methodFa = when {
+                                methodStr.contains("Card", ignoreCase = true) -> "کارتخوان"
+                                methodStr.contains("Cash", ignoreCase = true) -> "نقدی"
+                                methodStr.contains("Mobile", ignoreCase = true) -> "موبایل / QR"
+                                methodStr.contains("Credit", ignoreCase = true) -> "نسیه"
+                                else -> methodStr
+                            }
+                            desc = "فاکتور فروش شماره $orderNum${if (methodFa.isNotBlank()) " · $methodFa" else ""}"
+                        }
+                        if (desc.isBlank()) PersianFormatter.toPersianDigits(entry.entryNumber) else PersianFormatter.toPersianDigits(desc)
+                    }
+
                     Text(
-                        text = entry.description.ifBlank { PersianFormatter.toPersianDigits(entry.entryNumber) },
+                        text = displayDescription,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

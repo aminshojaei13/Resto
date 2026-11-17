@@ -134,7 +134,16 @@ class InventoryViewModel(
         initialValue = emptyList()
     )
 
-    val availableUnits: StateFlow<List<String>> = combine(products, _customUnits, _deletedUnits) { productList, custom, deleted ->
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allProducts: StateFlow<List<Product>> = tenantState.flatMapLatest { state ->
+        productRepository.getProducts(state.activeOrgId)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val availableUnits: StateFlow<List<String>> = combine(allProducts, _customUnits, _deletedUnits) { productList, custom, deleted ->
         ((defaultUnits + custom + productList.map { it.unit }.filter { it.isNotBlank() })
             .filter { !deleted.contains(it) })
             .distinct()
@@ -145,7 +154,7 @@ class InventoryViewModel(
         initialValue = defaultUnits
     )
 
-    val availableCategories: StateFlow<List<String>> = combine(products, _customCategories, _deletedCategories) { productList, custom, deleted ->
+    val availableCategories: StateFlow<List<String>> = combine(allProducts, _customCategories, _deletedCategories) { productList, custom, deleted ->
         ((defaultCategories + custom + productList.map { it.category }.filter { it.isNotBlank() })
             .filter { !deleted.contains(it) })
             .distinct()
