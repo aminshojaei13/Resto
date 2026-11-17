@@ -85,6 +85,15 @@ class PosViewModel(
 
                     viewModelScope.launch {
                         try {
+                            if (_customInvoiceNumber.value.isBlank()) {
+                                val count = (salesOrderRepository.getAllOrdersByOrg(state.activeOrgId).firstOrNull()?.size ?: 0) + 1001
+                                _customInvoiceNumber.value = count.toString()
+                            }
+                        } catch (_: Exception) {}
+                    }
+
+                    viewModelScope.launch {
+                        try {
                             customerRepository.refreshCustomers(state.activeOrgId)
                         } catch (_: Exception) {}
                     }
@@ -175,6 +184,9 @@ class PosViewModel(
     private val _customGuestName = MutableStateFlow("")
     val customGuestName: StateFlow<String> = _customGuestName.asStateFlow()
 
+    private val _customInvoiceNumber = MutableStateFlow("")
+    val customInvoiceNumber: StateFlow<String> = _customInvoiceNumber.asStateFlow()
+
     private val _selectedVariantProduct = MutableStateFlow<Product?>(null)
     val selectedVariantProduct: StateFlow<Product?> = _selectedVariantProduct.asStateFlow()
 
@@ -208,6 +220,16 @@ class PosViewModel(
 
     fun setCustomGuestName(name: String) {
         _customGuestName.value = name
+    }
+
+    fun setCustomInvoiceNumber(number: String) {
+        _customInvoiceNumber.value = number
+    }
+
+    suspend fun getSuggestedInvoiceNumber(): String {
+        val state = tenantState.value
+        val count = (salesOrderRepository.getAllOrdersByOrg(state.activeOrgId).firstOrNull()?.size ?: 0) + 1001
+        return count.toString()
     }
 
     fun createQuickCustomer(name: String, phone: String, address: String, onSuccess: () -> Unit) {
@@ -367,13 +389,15 @@ class PosViewModel(
                             notes = notes,
                             source = channel.code,
                             fulfillmentStatus = fulfillmentStatus,
-                            applyStockChanges = false
+                            applyStockChanges = false,
+                            customOrderNumber = _customInvoiceNumber.value.ifBlank { null }
                         )
 
                         _lastCompletedOrder.value = order
                         _isCheckoutModalOpen.value = false
                         _selectedCustomer.value = null
                         _customGuestName.value = ""
+                        _customInvoiceNumber.value = ""
                         _selectedChannel.value = SalesChannel.WALK_IN
                         _snackbarMessage.value = "فاکتور ${order.orderNumber} صادر شد"
                     }

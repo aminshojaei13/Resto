@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.SalesChannel
@@ -97,6 +100,7 @@ fun PosScreen(
     val selectedCustomer by viewModel.selectedCustomer.collectAsState()
     val selectedChannel by viewModel.selectedChannel.collectAsState()
     val customGuestName by viewModel.customGuestName.collectAsState()
+    val customInvoiceNumber by viewModel.customInvoiceNumber.collectAsState()
     val isCheckoutModalOpen by viewModel.isCheckoutModalOpen.collectAsState()
     val isCheckingOut by viewModel.isCheckingOut.collectAsState()
     val lastCompletedOrder by viewModel.lastCompletedOrder.collectAsState()
@@ -137,8 +141,15 @@ fun PosScreen(
         }
     }
 
+    val coroutineScope = rememberCoroutineScope()
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(tenantState.activeOrgId, cartItems.isNotEmpty()) {
+        if (customInvoiceNumber.isBlank() && cartItems.isNotEmpty()) {
+            viewModel.setCustomInvoiceNumber(viewModel.getSuggestedInvoiceNumber())
+        }
+    }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
@@ -300,6 +311,8 @@ fun PosScreen(
                             customerName = customerName,
                             onCustomerNameChange = { customerName = it },
                             matchedCustomer = matchedCustomer,
+                            invoiceNumber = customInvoiceNumber,
+                            onInvoiceNumberChange = { viewModel.setCustomInvoiceNumber(it) },
                             onUpdateQuantity = { item, delta ->
                                 viewModel.updateCartQuantity(
                                     item,
@@ -325,7 +338,8 @@ fun PosScreen(
         // Mobile Bottom Sheet Cart
         if (!isExpandedWidth && isMobileCartSheetOpen) {
             ModalBottomSheet(
-                onDismissRequest = { isMobileCartSheetOpen = false }
+                onDismissRequest = { isMobileCartSheetOpen = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ) {
                 CartPanel(
                     cartItems = cartItems,
@@ -337,6 +351,8 @@ fun PosScreen(
                     customerName = customerName,
                     onCustomerNameChange = { customerName = it },
                     matchedCustomer = matchedCustomer,
+                    invoiceNumber = customInvoiceNumber,
+                    onInvoiceNumberChange = { viewModel.setCustomInvoiceNumber(it) },
                     onUpdateQuantity = { item, delta -> viewModel.updateCartQuantity(item, delta) },
                     onApplyDiscount = { itemId, pct ->
                         viewModel.applyCartItemDiscount(
@@ -372,6 +388,7 @@ fun PosScreen(
                 selectedCustomer = selectedCustomer,
                 selectedChannel = selectedChannel,
                 customGuestName = customGuestName,
+                invoiceNumber = customInvoiceNumber,
                 isCheckingOut = isCheckingOut,
                 onProcessCheckout = { method, notes, channel ->
                     viewModel.processCheckout(
@@ -395,6 +412,9 @@ fun PosScreen(
                     customerPhone = ""
                     customerName = ""
                     viewModel.dismissReceipt()
+                    coroutineScope.launch {
+                        viewModel.setCustomInvoiceNumber(viewModel.getSuggestedInvoiceNumber())
+                    }
                 },
                 currencyUnit = currencyUnit,
                 invoiceNumber = lastSale?.number,

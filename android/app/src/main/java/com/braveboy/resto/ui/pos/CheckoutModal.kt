@@ -84,6 +84,7 @@ fun CheckoutModal(
     selectedCustomer: Customer?,
     selectedChannel: SalesChannel = SalesChannel.WALK_IN,
     customGuestName: String = "",
+    invoiceNumber: String = "",
     currencyUnit: String = stringResource(R.string.currency_unit),
     isCheckingOut: Boolean = false,
     onDismiss: () -> Unit,
@@ -103,6 +104,7 @@ fun CheckoutModal(
             selectedCustomer = selectedCustomer,
             initialSelectedChannel = selectedChannel,
             customGuestName = customGuestName,
+            invoiceNumber = invoiceNumber,
             currencyUnit = currencyUnit,
             isCheckingOut = isCheckingOut,
             onDismiss = onDismiss,
@@ -118,6 +120,7 @@ fun CheckoutSheetContent(
     selectedCustomer: Customer?,
     initialSelectedChannel: SalesChannel = SalesChannel.WALK_IN,
     customGuestName: String = "",
+    invoiceNumber: String = "",
     currencyUnit: String = stringResource(R.string.currency_unit),
     isCheckingOut: Boolean = false,
     onDismiss: () -> Unit,
@@ -211,6 +214,15 @@ fun CheckoutSheetContent(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
+                if (invoiceNumber.isNotBlank()) {
+                    Text(
+                        text = "فاکتور: ${PersianFormatter.toPersianDigits(invoiceNumber)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.Person,

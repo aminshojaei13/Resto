@@ -45,7 +45,8 @@ interface SalesOrderRepository {
         paymentStatus: PaymentStatus = PaymentStatus.PAID,
         fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.COMPLETED,
         /** false یعنی موجودی/دفتر کل قبلاً جای دیگری ثبت شده است (SaleService). */
-        applyStockChanges: Boolean = true
+        applyStockChanges: Boolean = true,
+        customOrderNumber: String? = null
     ): SalesOrder
 
     suspend fun updateOrderStatus(
@@ -127,7 +128,8 @@ class SalesOrderRepositoryImpl(
         source: String,
         paymentStatus: PaymentStatus,
         fulfillmentStatus: FulfillmentStatus,
-        applyStockChanges: Boolean
+        applyStockChanges: Boolean,
+        customOrderNumber: String?
     ): SalesOrder {
         val validCartItems = cartItems.filter { it.productId.isNotBlank() }
         require(validCartItems.isNotEmpty()) { "Cart contains no valid products for checkout" }
@@ -178,7 +180,12 @@ class SalesOrderRepositoryImpl(
         }
 
         val orderCount = salesOrderDao.getOrderCountForOrg(orgId) + 1001
-        val orderNumber = remoteOrder?.orderNumber ?: "ORD-${System.currentTimeMillis().toString().takeLast(4)}-$orderCount"
+        val defaultOrderNumber = "ORD-${System.currentTimeMillis().toString().takeLast(4)}-$orderCount"
+        val orderNumber = when {
+            !customOrderNumber.isNullOrBlank() -> customOrderNumber.trim()
+            remoteOrder?.orderNumber != null -> remoteOrder.orderNumber
+            else -> defaultOrderNumber
+        }
 
         val orderItems = cartItems.map { cartItem ->
             OrderItem(

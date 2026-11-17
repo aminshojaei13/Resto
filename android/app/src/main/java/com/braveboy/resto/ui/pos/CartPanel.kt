@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,10 +30,12 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCartCheckout
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -75,6 +80,8 @@ fun CartPanel(
     customerName: String = "",
     onCustomerNameChange: (String) -> Unit = {},
     matchedCustomer: Customer? = null,
+    invoiceNumber: String = "",
+    onInvoiceNumberChange: (String) -> Unit = {},
     onUpdateQuantity: (CartItem, Int) -> Unit,
     onApplyDiscount: (String, Double) -> Unit,
     onRemoveItem: (String) -> Unit,
@@ -94,238 +101,239 @@ fun CartPanel(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 1.dp
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
-                .padding(16.dp)
-                .fillMaxHeight()
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+                .imePadding(),
+            contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.ShoppingBag,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.cart_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = CircleShape
-                            )
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = toPersianDigits(totalItemCount),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-
-                if (cartItems.isNotEmpty()) {
-                    TextButton(onClick = onClearCart) {
-                        Text(
-                            text = stringResource(R.string.clear_all),
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Cart Items List
-            if (cartItems.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Rounded.ShoppingBag,
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.cart_empty),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = stringResource(R.string.cart_empty_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        )
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    items(cartItems, key = { it.id }) { item ->
-                        CartItemRow(
-                            item = item,
-                            layerSplits = layerSplits[item.productId].orEmpty(),
-                            currencyUnit = currencyUnit,
-                            onQuantityChange = { delta -> onUpdateQuantity(item, delta) },
-                            onRemove = { onRemoveItem(item.id) },
-                            onApplyDiscount = { percent -> onApplyDiscount(item.id, percent) }
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Customer Phone & Name Section (Above Summary Totals)
-            CartPanelCustomerSection(
-                selectedChannel = selectedChannel,
-                onSelectChannel = onSelectChannel,
-                customerPhone = customerPhone,
-                onCustomerPhoneChange = onCustomerPhoneChange,
-                customerName = customerName,
-                onCustomerNameChange = onCustomerNameChange,
-                matchedCustomer = matchedCustomer
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Summary Totals
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = MaterialTheme.shapes.large
-                    )
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(R.string.subtotal_items),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(subtotal)} $currencyUnit",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-
-                if (discountTotal > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = stringResource(R.string.discount),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
-                        Text(
-                            text = "-${com.braveboy.resto.util.PersianFormatter.formatTomans(discountTotal)} $currencyUnit",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
-                    }
-                }
-
-                if (taxTotal > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = stringResource(R.string.tax_plain),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(taxTotal)} $currencyUnit",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider()
-                Spacer(modifier = Modifier.height(8.dp))
-
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.grand_total),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ShoppingBag,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.cart_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = CircleShape
+                                )
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = toPersianDigits(totalItemCount),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = invoiceNumber,
+                        onValueChange = onInvoiceNumberChange,
+                        label = { Text("شماره فاکتور", style = MaterialTheme.typography.labelSmall) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .width(140.dp)
+                            .scrollOnFocus()
                     )
-                    Text(
-                        text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(grandTotal)} $currencyUnit",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider()
+            }
+
+            // Cart Items List
+            if (cartItems.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.ShoppingBag,
+                                contentDescription = null,
+                                modifier = Modifier.size(56.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.cart_empty),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = stringResource(R.string.cart_empty_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(cartItems, key = { it.id }) { item ->
+                    CartItemRow(
+                        item = item,
+                        layerSplits = layerSplits[item.productId].orEmpty(),
+                        currencyUnit = currencyUnit,
+                        onQuantityChange = { delta -> onUpdateQuantity(item, delta) },
+                        onRemove = { onRemoveItem(item.id) },
+                        onApplyDiscount = { percent -> onApplyDiscount(item.id, percent) }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            // Customer Phone & Name Section (Above Summary Totals)
+            item {
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(4.dp))
+                CartPanelCustomerSection(
+                    selectedChannel = selectedChannel,
+                    onSelectChannel = onSelectChannel,
+                    customerPhone = customerPhone,
+                    onCustomerPhoneChange = onCustomerPhoneChange,
+                    customerName = customerName,
+                    onCustomerNameChange = onCustomerNameChange,
+                    matchedCustomer = matchedCustomer
+                )
+            }
+
+            // Summary Totals
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = MaterialTheme.shapes.large
+                        )
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = stringResource(R.string.subtotal_items),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(subtotal)} $currencyUnit",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+
+                    if (discountTotal > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.discount),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                            Text(
+                                text = "-${com.braveboy.resto.util.PersianFormatter.formatTomans(discountTotal)} $currencyUnit",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                    }
+
+                    if (taxTotal > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tax_plain),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(taxTotal)} $currencyUnit",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.grand_total),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(grandTotal)} $currencyUnit",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
 
             // Checkout Button
-            Button(
-                onClick = onCheckoutClick,
-                enabled = cartItems.isNotEmpty(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
-                shape = MaterialTheme.shapes.medium,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(imageVector = Icons.Rounded.ShoppingCartCheckout, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(
-                        R.string.checkout_and_invoice,
-                        com.braveboy.resto.util.PersianFormatter.formatTomans(grandTotal),
-                        currencyUnit
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            item {
+                Button(
+                    onClick = onCheckoutClick,
+                    enabled = cartItems.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Icon(imageVector = Icons.Rounded.ShoppingCartCheckout, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.checkout_and_invoice,
+                            com.braveboy.resto.util.PersianFormatter.formatTomans(grandTotal),
+                            currencyUnit
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -549,6 +557,7 @@ fun CartPanelPreview() {
                 phone = "09123456789",
                 loyaltyPoints = 150
             ),
+            invoiceNumber = "1025",
             onUpdateQuantity = { _, _ -> },
             onApplyDiscount = { _, _ -> },
             onRemoveItem = {},
@@ -733,6 +742,131 @@ fun CartPanelCustomerNewPreview() {
                 onCustomerNameChange = {},
                 matchedCustomer = null
             )
+        }
+    }
+}
+
+@Preview(name = "Option 1 - Header Placement Preview", showBackground = true, widthDp = 360)
+@Composable
+fun InvoiceOption1HeaderPreview() {
+    RestoTheme {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.ShoppingBag,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "سبد خرید",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedTextField(
+                    value = "1025",
+                    onValueChange = {},
+                    label = { Text("شماره فاکتور (پیش‌فرض: ۱۰۲۵)", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    modifier = Modifier.width(180.dp)
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Option 2 - Dedicated Card Preview", showBackground = true, widthDp = 360)
+@Composable
+fun InvoiceOption2CardPreview() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tag,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    OutlinedTextField(
+                        value = "1025",
+                        onValueChange = {},
+                        label = { Text("شماره فاکتور (پیش‌فرض: ۱۰۲۵)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Option 3 - Inside Summary Card Preview", showBackground = true, widthDp = 360)
+@Composable
+fun InvoiceOption3SummaryPreview() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "شماره فاکتور:",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = "1025",
+                            onValueChange = {},
+                            label = { Text("پیش‌فرض: ۱۰۲۵", style = MaterialTheme.typography.labelSmall) },
+                            singleLine = true,
+                            modifier = Modifier.width(170.dp)
+                        )
+                    }
+
+                    HorizontalDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("مبلغ کل:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("۷۰۹,۵۹۰ تومان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
         }
     }
 }
