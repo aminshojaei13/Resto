@@ -335,6 +335,12 @@ class PosViewModel(
         }
     }
 
+    fun updateCartItemPricing(cartItem: CartItem, price: Double, discountPercent: Double, taxRate: Double) {
+        viewModelScope.launch {
+            cartRepository.updateItemPricing(cartItem.id, price, discountPercent, taxRate)
+        }
+    }
+
     fun removeFromCart(cartItemId: String) {
         viewModelScope.launch {
             cartRepository.removeFromCart(cartItemId)

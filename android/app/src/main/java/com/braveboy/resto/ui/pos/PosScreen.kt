@@ -328,6 +328,9 @@ fun PosScreen(
                             onRemoveItem = { viewModel.removeFromCart(it) },
                             onClearCart = { viewModel.clearCart() },
                             onCheckoutClick = { handleCheckoutClick() },
+                            onEditItemPricing = { item, newPrice, discountPercent, taxRate ->
+                                viewModel.updateCartItemPricing(item, newPrice, discountPercent, taxRate)
+                            },
                             currencyUnit = currencyUnit
                         )
                     }
@@ -365,6 +368,9 @@ fun PosScreen(
                     onCheckoutClick = {
                         isMobileCartSheetOpen = false
                         handleCheckoutClick()
+                    },
+                    onEditItemPricing = { item, newPrice, discountPercent, taxRate ->
+                        viewModel.updateCartItemPricing(item, newPrice, discountPercent, taxRate)
                     },
                     currencyUnit = currencyUnit
                 )

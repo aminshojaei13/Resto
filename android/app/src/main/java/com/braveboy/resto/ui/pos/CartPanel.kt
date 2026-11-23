@@ -37,9 +37,11 @@ import androidx.compose.material.icons.rounded.ShoppingCartCheckout
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +53,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import com.braveboy.resto.ui.components.RestoDialog
+import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.components.scrollOnFocus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +71,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
@@ -87,6 +98,7 @@ fun CartPanel(
     onRemoveItem: (String) -> Unit,
     onClearCart: () -> Unit,
     onCheckoutClick: () -> Unit,
+    onEditItemPricing: (CartItem, Double, Double, Double) -> Unit = { _, _, _, _ -> },
     layerSplits: Map<String, List<Allocation>> = emptyMap(),
     currencyUnit: String = stringResource(R.string.currency_unit)
 ) {
@@ -95,6 +107,8 @@ fun CartPanel(
     val taxTotal = cartItems.sumOf { it.taxAmount }
     val grandTotal = cartItems.sumOf { it.total }
     val totalItemCount = cartItems.sumOf { it.quantity }
+
+    var editingCartItem by remember { mutableStateOf<CartItem?>(null) }
 
     Surface(
         modifier = modifier.fillMaxHeight(),
@@ -202,7 +216,8 @@ fun CartPanel(
                         currencyUnit = currencyUnit,
                         onQuantityChange = { delta -> onUpdateQuantity(item, delta) },
                         onRemove = { onRemoveItem(item.id) },
-                        onApplyDiscount = { percent -> onApplyDiscount(item.id, percent) }
+                        onApplyDiscount = { percent -> onApplyDiscount(item.id, percent) },
+                        onEditClick = { editingCartItem = item }
                     )
                 }
             }
@@ -337,6 +352,18 @@ fun CartPanel(
             }
         }
     }
+
+    editingCartItem?.let { item ->
+        EditCartItemDialog(
+            item = item,
+            currencyUnit = currencyUnit,
+            onDismiss = { editingCartItem = null },
+            onSubmit = { newPrice, discountPercent, taxRate ->
+                onEditItemPricing(item, newPrice, discountPercent, taxRate)
+                editingCartItem = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -345,6 +372,7 @@ fun CartItemRow(
     onQuantityChange: (Int) -> Unit,
     onRemove: () -> Unit,
     onApplyDiscount: (Double) -> Unit,
+    onEditClick: () -> Unit = {},
     layerSplits: List<Allocation> = emptyList(),
     currencyUnit: String = stringResource(R.string.currency_unit)
 ) {
@@ -382,12 +410,35 @@ fun CartItemRow(
                             maxLines = 1
                         )
                     }
-                    Text(
-                        text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(item.price)} $currencyUnit",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onEditClick() }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "ویرایش قیمت و تخفیف",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(item.price)} $currencyUnit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                        if (item.discountPercent > 0) {
+                            Text(
+                                text = "(${toPersianDigits(item.discountPercent.toInt())}٪ تخفیف)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RestoTheme.colors.success
+                            )
+                        }
+                    }
                 }
 
                 IconButton(
@@ -870,3 +921,332 @@ fun InvoiceOption3SummaryPreview() {
         }
     }
 }
+
+private fun String.onlyDigits(): String = buildString {
+    for (ch in this@onlyDigits) {
+        when (ch) {
+            in '0'..'9' -> append(ch)
+            in '۰'..'۹' -> append('0' + (ch - '۰'))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditCartItemDialog(
+    item: CartItem,
+    listPrice: Double = item.price,
+    currencyUnit: String = "تومان",
+    onDismiss: () -> Unit,
+    onSubmit: (newPrice: Double, discountPercent: Double, taxRate: Double) -> Unit
+) {
+    var priceText by remember { mutableStateOf(com.braveboy.resto.util.PersianFormatter.formatPriceInput(item.price.toLong().toString(), true)) }
+    var discountText by remember { mutableStateOf(if (item.discountPercent > 0) item.discountPercent.toInt().toString() else "0") }
+    var taxRateText by remember { mutableStateOf(if (item.taxRate > 0) (item.taxRate * 100).toInt().toString() else "10") }
+
+    val newPrice = priceText.onlyDigits().toDoubleOrNull() ?: item.price
+    val discountPercent = discountText.onlyDigits().toDoubleOrNull() ?: 0.0
+    val taxRatePercent = taxRateText.onlyDigits().toDoubleOrNull() ?: 0.0
+    val taxRateFraction = taxRatePercent / 100.0
+
+    RestoDialog(
+        title = "ویرایش قلم فاکتور",
+        confirmText = "ثبت و اعمال تغییرات",
+        onConfirm = {
+            onSubmit(newPrice, discountPercent, taxRateFraction)
+        },
+        onDismissRequest = onDismiss
+    ) {
+        EditCartItemDialogContent(
+            item = item,
+            listPrice = listPrice,
+            currencyUnit = currencyUnit,
+            priceText = priceText,
+            onPriceTextChange = { priceText = it },
+            discountText = discountText,
+            onDiscountTextChange = { discountText = it },
+            taxRateText = taxRateText,
+            onTaxRateTextChange = { taxRateText = it }
+        )
+    }
+}
+
+@Composable
+fun EditCartItemDialogContent(
+    item: CartItem,
+    listPrice: Double = item.price,
+    currencyUnit: String = "تومان",
+    priceText: String,
+    onPriceTextChange: (String) -> Unit,
+    discountText: String,
+    onDiscountTextChange: (String) -> Unit,
+    taxRateText: String,
+    onTaxRateTextChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val newPrice = priceText.onlyDigits().toDoubleOrNull() ?: item.price
+    val discountPercent = discountText.onlyDigits().toDoubleOrNull() ?: 0.0
+    val taxRatePercent = taxRateText.onlyDigits().toDoubleOrNull() ?: 0.0
+    val taxRateFraction = taxRatePercent / 100.0
+
+    val subtotal = newPrice * item.quantity
+    val discountAmount = subtotal * (discountPercent / 100.0)
+    val taxableAmount = (subtotal - discountAmount).coerceAtLeast(0.0)
+    val taxAmount = taxableAmount * taxRateFraction
+    val finalTotal = taxableAmount + taxAmount
+
+    val priceDiff = newPrice - listPrice
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+
+        // Product Title
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+                .padding(12.dp)
+        ) {
+            Column {
+                Text(
+                    text = item.productName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (item.variantName != null) {
+                    Text(
+                        text = item.variantName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        // Price Field
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            RestoTextField(
+                value = priceText,
+                onValueChange = { onPriceTextChange(com.braveboy.resto.util.PersianFormatter.formatPriceInput(it.onlyDigits(), true)) },
+                label = "قیمت فروش هر واحد",
+                helperText = currencyUnit,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+
+            if (priceDiff != 0.0) {
+                val isDiscounted = priceDiff < 0
+                Text(
+                    text = if (isDiscounted)
+                        "تفاوت: ${com.braveboy.resto.util.PersianFormatter.formatTomans(-priceDiff)} $currencyUnit تخفیف نسبت به لیست (${com.braveboy.resto.util.PersianFormatter.formatTomans(listPrice)})"
+                    else
+                        "تفاوت: ${com.braveboy.resto.util.PersianFormatter.formatTomans(priceDiff)} $currencyUnit افزایش نسبت به لیست (${com.braveboy.resto.util.PersianFormatter.formatTomans(listPrice)})",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDiscounted) RestoTheme.colors.success else MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        // Discount Chips & Input
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "تخفیف این ردیف (درصد)",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val presetDiscounts = listOf(0, 5, 10, 15, 20)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presetDiscounts.forEach { pct ->
+                    val isSelected = discountText.onlyDigits().toIntOrNull() == pct
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            .border(
+                                1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onDiscountTextChange(pct.toString()) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${toPersianDigits(pct)}٪",
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            RestoTextField(
+                value = discountText,
+                onValueChange = { onDiscountTextChange(it.onlyDigits()) },
+                label = "درصد تخفیف دلخواه",
+                helperText = "٪",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        }
+
+        // Tax Rate Chips & Input
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "نرخ مالیات بر ارزش افزوده",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val isExempt = taxRatePercent == 0.0
+                val isStandardTax = taxRatePercent == 10.0
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isExempt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, if (isExempt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .clickable { onTaxRateTextChange("0") }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "معاف از مالیات (۰٪)",
+                        fontSize = 12.sp,
+                        fontWeight = if (isExempt) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isExempt) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isStandardTax) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, if (isStandardTax) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .clickable { onTaxRateTextChange("10") }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "ارزش افزوده (۱۰٪)",
+                        fontSize = 12.sp,
+                        fontWeight = if (isStandardTax) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isStandardTax) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        // Calculation Summary Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                .padding(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "محاسبه نهایی ردیف (تعداد: ${toPersianDigits(item.quantity)} عدد)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("مبلغ خام ردیف:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(subtotal)} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (discountAmount > 0) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("− تخفیف (${toPersianDigits(discountPercent.toInt())}٪):", fontSize = 11.sp, color = RestoTheme.colors.success)
+                        Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(discountAmount)} $currencyUnit-", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RestoTheme.colors.success)
+                    }
+                }
+                if (taxAmount > 0) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("+ مالیات (${toPersianDigits(taxRatePercent.toInt())}٪):", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(taxAmount)} $currencyUnit+", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("🎯 مبلغ نهایی این ردیف:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(finalTotal)} $currencyUnit", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Edit Cart Item Dialog Content Preview", showBackground = true, widthDp = 380)
+@Composable
+fun EditCartItemDialogContentPreview() {
+    RestoTheme {
+        Surface(
+            modifier = Modifier.padding(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "ویرایش قلم فاکتور",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                EditCartItemDialogContent(
+                    item = CartItem(
+                        id = "1",
+                        orgId = "org",
+                        storeId = "st",
+                        productId = "p1",
+                        productName = "کیک شکلاتی مخصوص",
+                        variantName = "اسلایس دونفره",
+                        sku = "CAK-001",
+                        barcode = "123",
+                        price = 135000.0,
+                        quantity = 2,
+                        discountPercent = 10.0,
+                        taxRate = 0.10
+                    ),
+                    listPrice = 150000.0,
+                    currencyUnit = "تومان",
+                    priceText = "۱۳۵,۰۰۰",
+                    onPriceTextChange = {},
+                    discountText = "10",
+                    onDiscountTextChange = {},
+                    taxRateText = "10",
+                    onTaxRateTextChange = {}
+                )
+            }
+        }
+    }
+}
+
+

@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -20,24 +24,26 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.Warehouse
+import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.domain.pricing.PricingEngine
 import com.braveboy.resto.domain.pricing.SalePriceMode
 import com.braveboy.resto.ui.components.RestoBottomSheet
@@ -69,8 +75,7 @@ private fun String.onlyDigits(): String = buildString {
 private fun String.toToman(): Long = onlyDigits().take(15).toLongOrNull() ?: 0L
 
 /**
- * شیت «ثبت کالا» — همان طراحی تأییدشدهٔ گام ۳: تعداد، بهای خرید، قیمت فروش،
- * بهای واقعی هر واحد و قیمت پیشنهادی، با قاعدهٔ «بدون قیمت، ثبت نمی‌شود».
+ * شیت «ثبت کالا» — با انتخاب درصد سود (مارک‌آپ) و کارت تفکیک فرمول محاسبه قیمت پیشنهادی.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,13 +87,48 @@ fun StockInSheet(
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (StockInInput) -> Unit,
-    markupBasisPoints: Int = 5_000,
+    markupBasisPoints: Int = 3_000,
     roundTo: Long = 1_000
 ) {
-    var qtyText by remember { mutableStateOf("۱") }
-    var unitCostText by remember { mutableStateOf("") }
+    RestoBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "مدیریت کالا",
+        subtitle = "ورود به موجودی با قیمت خرید و قیمت فروش"
+    ) {
+        StockInSheetContent(
+            product = product,
+            warehouses = warehouses,
+            activeWarehouseId = activeWarehouseId,
+            currencyUnit = currencyUnit,
+            isSaving = isSaving,
+            onDismiss = onDismiss,
+            onSubmit = onSubmit,
+            roundTo = roundTo
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StockInSheetContent(
+    product: Product,
+    warehouses: List<Warehouse>,
+    activeWarehouseId: String,
+    currencyUnit: String,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (StockInInput) -> Unit,
+    modifier: Modifier = Modifier,
+    roundTo: Long = 1_000
+) {
+    var qtyText by remember { mutableStateOf("۱۰") }
+    var unitCostText by remember { mutableStateOf("۱۰۲۰۰۰") }
     var salePriceText by remember { mutableStateOf("") }
     var updateSalePrice by remember { mutableStateOf(true) }
+
+    var selectedMarkupPercent by remember { mutableIntStateOf(30) }
+    var isCustomMarkup by remember { mutableStateOf(false) }
+    var customMarkupText by remember { mutableStateOf("30") }
 
     var selectedWarehouse by remember {
         mutableStateOf(warehouses.find { it.id == activeWarehouseId } ?: warehouses.firstOrNull())
@@ -99,12 +139,20 @@ fun StockInSheet(
     val unitCost = unitCostText.toToman()
     val salePrice = salePriceText.toToman()
 
-    val suggestedPrice = remember(unitCost, markupBasisPoints, roundTo) {
-        if (unitCost <= 0L) 0L else
+    val activeMarkupPercent = if (isCustomMarkup) {
+        customMarkupText.onlyDigits().toIntOrNull() ?: 0
+    } else {
+        selectedMarkupPercent
+    }
+
+    val activeMarkupBp = (activeMarkupPercent * 100).toLong()
+
+    val suggestedPrice = remember(unitCost, activeMarkupBp, roundTo) {
+        if (unitCost <= 0L || activeMarkupBp <= 0L) 0L else
             PricingEngine.suggestSalePrice(
                 landedUnitCost = unitCost,
                 mode = SalePriceMode.MARKUP_PERCENT,
-                markupValue = markupBasisPoints.toLong(),
+                markupValue = activeMarkupBp,
                 roundTo = roundTo
             )
     }
@@ -115,245 +163,450 @@ fun StockInSheet(
     val isSalePriceValid = salePrice > 0L
     val canSubmit = isQtyValid && isUnitCostValid && isSalePriceValid && selectedWarehouse != null && !isSaving
 
-    RestoBottomSheet(
-        onDismissRequest = onDismiss,
-        title = "ثبت کالا",
-        subtitle = "ورود به موجودی با قیمت خرید و قیمت فروش"
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
-            // کالا و انبار
+        // کالا و انبار
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = product.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .background(RestoTheme.colors.successContainer, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "موجودی ${PersianFormatter.toPersianDigits(currentStock)} ${product.unit}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RestoTheme.colors.onSuccessContainer
+                )
+            }
+        }
+
+        ExposedDropdownMenuBox(
+            expanded = warehouseExpanded,
+            onExpandedChange = { warehouseExpanded = it }
+        ) {
+            OutlinedTextField(
+                value = selectedWarehouse?.name ?: "انتخاب انبار",
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("انبار") },
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor()
+            )
+            ExposedDropdownMenu(
+                expanded = warehouseExpanded,
+                onDismissRequest = { warehouseExpanded = false }
+            ) {
+                warehouses.forEach { warehouse ->
+                    DropdownMenuItem(
+                        text = { Text(warehouse.name) },
+                        onClick = {
+                            selectedWarehouse = warehouse
+                            warehouseExpanded = false
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                    )
+                }
+            }
+        }
+
+        // تعداد و قیمت خرید
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            RestoTextField(
+                value = qtyText,
+                onValueChange = { qtyText = PersianFormatter.toPersianDigits(it.onlyDigits()) },
+                label = "تعداد",
+                helperText = product.unit,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = !isQtyValid,
+                errorText = if (!isQtyValid) "تعداد لازم است" else null,
+                modifier = Modifier.weight(1f)
+            )
+            RestoTextField(
+                value = unitCostText,
+                onValueChange = {
+                    unitCostText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
+                },
+                label = "قیمت خرید هر واحد",
+                helperText = currencyUnit,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = !isUnitCostValid,
+                errorText = if (!isUnitCostValid) "بدون قیمت خرید ثبت نمی‌شود" else null,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // قیمت خرید واقعی هر واحد
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(RestoTheme.colors.successContainer, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Column {
+                Text(
+                    text = "قیمت خرید واقعی هر واحد",
+                    fontSize = 12.sp,
+                    color = RestoTheme.colors.onSuccessContainer
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = RestoTheme.colors.onSuccessContainer
+                )
+                Text(
+                    text = "${PersianFormatter.toPersianDigits(qty)} × ${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit",
+                    fontSize = 11.sp,
+                    color = RestoTheme.colors.onSuccessContainer.copy(alpha = 0.75f)
+                )
+            }
+        }
+
+        // چیپ‌های درصد سود (مارک‌آپ)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = "درصد سود پیشنهادی (مارک‌آپ)",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            val presetMarkups = listOf(15, 20, 25, 30, 50)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                presetMarkups.forEach { percent ->
+                    val isSelected = selectedMarkupPercent == percent && !isCustomMarkup
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            .border(
+                                1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                isCustomMarkup = false
+                                selectedMarkupPercent = percent
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${PersianFormatter.toPersianDigits(percent)}٪",
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                val isCustomSelected = isCustomMarkup
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .weight(1.3f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (isCustomSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .border(
+                            1.dp,
+                            if (isCustomSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable {
+                            isCustomMarkup = true
+                        }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = product.name,
-                        fontSize = 14.sp,
+                        text = if (isCustomSelected && customMarkupText.isNotBlank()) "${PersianFormatter.toPersianDigits(customMarkupText)}٪" else "سفارشی...",
+                        fontSize = 12.sp,
+                        fontWeight = if (isCustomSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isCustomSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            if (isCustomMarkup) {
+                RestoTextField(
+                    value = customMarkupText,
+                    onValueChange = { customMarkupText = it.onlyDigits() },
+                    label = "درصد سود دلخواه",
+                    helperText = "٪",
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+        }
+
+        // کارت توضیحات و تفکیک فرمول محاسبه
+        if (unitCost > 0L && activeMarkupPercent > 0) {
+            val rawMarkupAmount = Money.percentOf(unitCost, activeMarkupPercent * 100)
+            val rawTotalPrice = unitCost + rawMarkupAmount
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerLow,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "فرمول محاسبه قیمت پیشنهادی (سود ${PersianFormatter.toPersianDigits(activeMarkupPercent)}٪)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("قیمت خرید پایه:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("+ سود (${PersianFormatter.toPersianDigits(activeMarkupPercent)}٪):", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${PersianFormatter.formatTomans(rawMarkupAmount.toDouble())} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("= حاصل محاسبه:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${PersianFormatter.formatTomans(rawTotalPrice.toDouble())} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("🎯 قیمت پیشنهادی گردشده (ضریب ۱٬۰۰۰):", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("${PersianFormatter.formatTomans(suggestedPrice.toDouble())} $currencyUnit", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+        }
+
+        // قیمت فروش و پیشنهاد
+        RestoTextField(
+            value = salePriceText,
+            onValueChange = {
+                salePriceText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
+            },
+            label = "قیمت فروش هر واحد",
+            helperText = currencyUnit,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            isError = !isSalePriceValid,
+            errorText = if (!isSalePriceValid) "قیمت فروش لازم است" else null
+        )
+
+        if (suggestedPrice > 0L) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "قیمت پیشنهادی برای فروش (سود ${PersianFormatter.toPersianDigits(activeMarkupPercent)}٪)",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${PersianFormatter.formatTomans(suggestedPrice.toDouble())} $currencyUnit",
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-
                 Box(
                     modifier = Modifier
-                        .background(RestoTheme.colors.successContainer, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                        .clickable {
+                            salePriceText = PersianFormatter.formatPriceInput(
+                                suggestedPrice.toString(),
+                                true
+                            )
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "موجودی ${PersianFormatter.toPersianDigits(currentStock)} ${product.unit}",
+                        text = "اعمال",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = RestoTheme.colors.onSuccessContainer
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
+        }
 
-            ExposedDropdownMenuBox(
-                expanded = warehouseExpanded,
-                onExpandedChange = { warehouseExpanded = it }
-            ) {
-                OutlinedTextField(
-                    value = selectedWarehouse?.name ?: "انتخاب انبار",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("انبار") },
-                    trailingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = null
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor()
-                )
-                ExposedDropdownMenu(
-                    expanded = warehouseExpanded,
-                    onDismissRequest = { warehouseExpanded = false }
-                ) {
-                    warehouses.forEach { warehouse ->
-                        DropdownMenuItem(
-                            text = { Text(warehouse.name) },
-                            onClick = {
-                                selectedWarehouse = warehouse
-                                warehouseExpanded = false
-                            },
-                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
-                        )
-                    }
-                }
-            }
-
-            // تعداد و قیمت خرید
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RestoTextField(
-                    value = qtyText,
-                    onValueChange = { qtyText = PersianFormatter.toPersianDigits(it.onlyDigits()) },
-                    label = "تعداد",
-                    helperText = product.unit,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = !isQtyValid,
-                    errorText = if (!isQtyValid) "تعداد لازم است" else null,
-                    modifier = Modifier.weight(1f)
-                )
-                RestoTextField(
-                    value = unitCostText,
-                    onValueChange = {
-                        unitCostText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
-                    },
-                    label = "قیمت خرید هر واحد",
-                    helperText = currencyUnit,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = !isUnitCostValid,
-                    errorText = if (!isUnitCostValid) "بدون قیمت خرید ثبت نمی‌شود" else null,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // قیمت خرید واقعی هر واحد
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(RestoTheme.colors.successContainer, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Column {
-                    Text(
-                        text = "قیمت خرید واقعی هر واحد",
-                        fontSize = 12.sp,
-                        color = RestoTheme.colors.onSuccessContainer
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = RestoTheme.colors.onSuccessContainer
-                    )
-                    Text(
-                        text = "${PersianFormatter.toPersianDigits(qty)} × ${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit",
-                        fontSize = 11.sp,
-                        color = RestoTheme.colors.onSuccessContainer.copy(alpha = 0.75f)
-                    )
-                }
-            }
-
-            // قیمت فروش و پیشنهاد
-            RestoTextField(
-                value = salePriceText,
-                onValueChange = {
-                    salePriceText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
-                },
-                label = "قیمت فروش هر واحد",
-                helperText = currencyUnit,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                isError = !isSalePriceValid,
-                errorText = if (!isSalePriceValid) "قیمت فروش لازم است" else null
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "قیمت فروش کالا هم به‌روز شود",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface
             )
+            Switch(checked = updateSalePrice, onCheckedChange = { updateSalePrice = it })
+        }
 
-            if (suggestedPrice > 0L) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                            RoundedCornerShape(12.dp)
-                        )
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(12.dp)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "قیمت پیشنهادی برای فروش",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${PersianFormatter.formatTomans(suggestedPrice.toDouble())} $currencyUnit",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
-                            .clickable {
-                                salePriceText = PersianFormatter.formatPriceInput(
-                                    suggestedPrice.toString(),
-                                    true
-                                )
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "اعمال",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
+        RestoButton(
+            text = "ثبت و افزودن به موجودی",
+            fullWidth = true,
+            enabled = canSubmit,
+            isLoading = isSaving,
+            onClick = {
+                val warehouse = selectedWarehouse ?: return@RestoButton
+                onSubmit(
+                    StockInInput(
+                        warehouseId = warehouse.id,
+                        qty = qty,
+                        unitCostToman = unitCost,
+                        salePriceToman = salePrice,
+                        updateProductSalePrice = updateSalePrice
+                    )
+                )
             }
+        )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        RestoButton(
+            text = "انصراف",
+            fullWidth = true,
+            variant = RestoButtonVariant.Secondary,
+            onClick = onDismiss
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
+
+@Preview(name = "Stock In Sheet Content Preview", showBackground = true, widthDp = 380)
+@Composable
+fun StockInSheetContentPreview() {
+    RestoTheme {
+        Surface(
+            modifier = Modifier.padding(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "قیمت فروش کالا هم به‌روز شود",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = "ثبت کالا",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
                 )
-                Switch(checked = updateSalePrice, onCheckedChange = { updateSalePrice = it })
-            }
-
-            RestoButton(
-                text = "ثبت و افزودن به موجودی",
-                fullWidth = true,
-                enabled = canSubmit,
-                isLoading = isSaving,
-                onClick = {
-                    val warehouse = selectedWarehouse ?: return@RestoButton
-                    onSubmit(
-                        StockInInput(
-                            warehouseId = warehouse.id,
-                            qty = qty,
-                            unitCostToman = unitCost,
-                            salePriceToman = salePrice,
-                            updateProductSalePrice = updateSalePrice
+                Text(
+                    text = "ورود به موجودی با قیمت خرید و قیمت فروش",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                StockInSheetContent(
+                    product = Product(
+                        id = "1",
+                        orgId = "org",
+                        sku = "PRD-001",
+                        barcode = "123456",
+                        name = "کیک شکلاتی مخصوص",
+                        description = "کیک شکلاتی",
+                        price = 150000.0,
+                        costPrice = 102000.0,
+                        category = "شیرینی",
+                        unit = "عدد",
+                        stockQuantityByWarehouse = mapOf("wh1" to 20)
+                    ),
+                    warehouses = listOf(
+                        Warehouse(
+                            id = "wh1",
+                            storeId = "st1",
+                            orgId = "org",
+                            name = "انبار مرکزی",
+                            code = "WH1",
+                            address = "تهران"
                         )
-                    )
-                }
-            )
-
-            RestoButton(
-                text = "انصراف",
-                fullWidth = true,
-                variant = RestoButtonVariant.Secondary,
-                onClick = onDismiss
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
+                    ),
+                    activeWarehouseId = "wh1",
+                    currencyUnit = "تومان",
+                    isSaving = false,
+                    onDismiss = {},
+                    onSubmit = {}
+                )
+            }
         }
     }
 }

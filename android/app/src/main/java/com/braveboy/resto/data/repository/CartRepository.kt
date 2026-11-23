@@ -21,6 +21,7 @@ interface CartRepository {
     )
     suspend fun updateQuantity(cartItemId: String, quantity: Int)
     suspend fun applyItemDiscount(cartItemId: String, discountPercent: Double)
+    suspend fun updateItemPricing(cartItemId: String, price: Double, discountPercent: Double, taxRate: Double)
     suspend fun removeFromCart(cartItemId: String)
     suspend fun clearCart(orgId: String, storeId: String)
 }
@@ -90,6 +91,21 @@ class CartRepositoryImpl(
     override suspend fun applyItemDiscount(cartItemId: String, discountPercent: Double) {
         val existing = cartDao.getCartItemById(cartItemId) ?: return
         val updated = existing.toDomain().copy(discountPercent = discountPercent.coerceIn(0.0, 100.0))
+        cartDao.insertOrUpdateCartItem(updated.toEntity())
+    }
+
+    override suspend fun updateItemPricing(
+        cartItemId: String,
+        price: Double,
+        discountPercent: Double,
+        taxRate: Double
+    ) {
+        val existing = cartDao.getCartItemById(cartItemId) ?: return
+        val updated = existing.toDomain().copy(
+            price = price.coerceAtLeast(0.0),
+            discountPercent = discountPercent.coerceIn(0.0, 100.0),
+            taxRate = taxRate.coerceIn(0.0, 1.0)
+        )
         cartDao.insertOrUpdateCartItem(updated.toEntity())
     }
 

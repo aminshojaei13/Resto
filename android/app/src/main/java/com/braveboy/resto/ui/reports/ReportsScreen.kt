@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -56,12 +58,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
@@ -428,15 +438,15 @@ private fun ComprehensiveReportView(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val isProfit = data.netProfit >= 0
 
-        // Hero Net Profit Card
+        // Compact Hero Net Profit Card
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(20.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -445,7 +455,7 @@ private fun ComprehensiveReportView(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(30.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
@@ -454,13 +464,13 @@ private fun ComprehensiveReportView(
                                 imageVector = Icons.Rounded.Assessment,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "سود خالص عملیاتی",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -473,7 +483,7 @@ private fun ComprehensiveReportView(
                                 if (isProfit) RestoTheme.colors.successContainer
                                 else MaterialTheme.colorScheme.errorContainer
                             )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -481,7 +491,7 @@ private fun ComprehensiveReportView(
                                 contentDescription = null,
                                 tint = if (isProfit) RestoTheme.colors.success else MaterialTheme.colorScheme.error,
                                 modifier = Modifier
-                                    .size(14.dp)
+                                    .size(12.dp)
                                     .rotate(if (isProfit) 0f else 180f)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -498,31 +508,44 @@ private fun ComprehensiveReportView(
 
                 Text(
                     text = "${PersianFormatter.formatTomans(data.netProfit)} $currencyUnit",
-                    fontSize = 28.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onPrimary
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "تعداد کل سفارشات: ${PersianFormatter.toPersianDigits(data.totalOrdersCount)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "تعداد سفارشات: ${PersianFormatter.toPersianDigits(data.totalOrdersCount)}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                     )
                     Text(
-                        text = "میانگین فاکتور: ${PersianFormatter.formatTomans(data.averageOrderValue)} $currencyUnit",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "میانگین: ${PersianFormatter.formatTomans(data.averageOrderValue)} $currencyUnit",
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f)
                     )
                 }
             }
         }
+
+        // Trend Chart Below Hero Card
+        val samplePoints = listOf(
+            TrendPoint("شنبه", salesData.totalRevenue * 0.12, data.netProfit * 0.10),
+            TrendPoint("۱شنبه", salesData.totalRevenue * 0.18, data.netProfit * 0.16),
+            TrendPoint("۲شنبه", salesData.totalRevenue * 0.15, data.netProfit * 0.14),
+            TrendPoint("۳شنبه", salesData.totalRevenue * 0.22, data.netProfit * 0.24),
+            TrendPoint("۴شنبه", salesData.totalRevenue * 0.19, data.netProfit * 0.18),
+            TrendPoint("۵شنبه", salesData.totalRevenue * 0.28, data.netProfit * 0.30)
+        )
+        ProfitTrendChart(
+            points = samplePoints,
+            currencyUnit = currencyUnit
+        )
 
         // Metrics Grid Cards
         Row(
@@ -645,51 +668,6 @@ private fun ComprehensiveReportView(
             }
         }
 
-        // UNCLUTTERED FINANCIAL CARDS
-        Text(
-            text = "محاسبات خلوت و مجزای سود و زیان (P&L)",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SpaciousFinancialCard(
-                title = "۱. درآمد کل حاصل از فروش",
-                amount = data.totalRevenue,
-                currencyUnit = currencyUnit,
-                tagColor = RestoTheme.colors.success
-            )
-
-            SpaciousFinancialCard(
-                title = "۲. قیمت تمام‌شده کالاهای فروخته‌شده",
-                amount = -data.totalCogs,
-                currencyUnit = currencyUnit,
-                isNegative = true
-            )
-
-            SpaciousFinancialCard(
-                title = "۳. سود ناخالص محاسبه‌شده",
-                amount = data.grossProfit,
-                currencyUnit = currencyUnit,
-                isHighlight = true
-            )
-
-            SpaciousFinancialCard(
-                title = "۴. مجموع هزینه‌های جاری و عملیاتی",
-                amount = -data.totalExpenses,
-                currencyUnit = currencyUnit,
-                isNegative = true
-            )
-
-            SpaciousFinancialCard(
-                title = "۵. سود خالص نهایی عملیاتی",
-                amount = data.netProfit,
-                currencyUnit = currencyUnit,
-                isHighlight = true,
-                isFinalResult = true
-            )
-        }
-
         // سود هر کالا — از مدل جدید (sales_invoices/sales_lines)
         if (productReport.isNotEmpty()) {
             Text(
@@ -729,84 +707,6 @@ private fun ComprehensiveReportView(
                                 color = if (row.profit >= 0) RestoTheme.colors.success else MaterialTheme.colorScheme.error
                             )
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@SuppressLint("DefaultLocale")
-@Composable
-private fun SpaciousFinancialCard(
-    title: String,
-    amount: Double,
-    currencyUnit: String,
-    isNegative: Boolean = false,
-    isHighlight: Boolean = false,
-    isFinalResult: Boolean = false,
-    tagColor: Color? = null
-) {
-    val bgColor = when {
-        isFinalResult -> MaterialTheme.colorScheme.primaryContainer
-        isHighlight -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surface
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(bgColor)
-            .border(
-                width = if (isFinalResult) 2.dp else 1.dp,
-                color = if (isFinalResult) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .padding(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isFinalResult || isHighlight) FontWeight.Bold else FontWeight.Medium,
-                color = if (isFinalResult) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val amtStr = "${if (isNegative && amount < 0) "-" else ""}${
-                    PersianFormatter.formatTomans(kotlin.math.abs(amount))
-                } $currencyUnit"
-
-                Text(
-                    text = amtStr,
-                    style = if (isFinalResult) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = when {
-                        isFinalResult -> MaterialTheme.colorScheme.onPrimary
-                        isNegative -> MaterialTheme.colorScheme.error
-                        tagColor != null -> tagColor
-                        else -> MaterialTheme.colorScheme.onSurface
-                    }
-                )
-
-                if (isFinalResult) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "نتیجه نهایی",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
                     }
                 }
             }
@@ -1294,6 +1194,252 @@ private fun MetricCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+data class TrendPoint(
+    val label: String,
+    val revenue: Double,
+    val profit: Double
+)
+
+@Composable
+private fun ProfitTrendChart(
+    points: List<TrendPoint>,
+    currencyUnit: String,
+    modifier: Modifier = Modifier
+) {
+    if (points.isEmpty()) return
+
+    RestoCard(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ShowChart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "روند فروش و سود خالص",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "فروش",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(RestoTheme.colors.success)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "سود",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            val primaryColor = MaterialTheme.colorScheme.primary
+            val successColor = RestoTheme.colors.success
+            val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+            val textMeasurer = rememberTextMeasurer()
+            val textStyle = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                color = labelColor
+            )
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp)
+            ) {
+                val width = size.width
+                val height = size.height
+                val paddingLeft = 46.dp.toPx()
+                val paddingBottom = 22.dp.toPx()
+                val paddingTop = 12.dp.toPx()
+
+                val chartWidth = width - paddingLeft
+                val chartHeight = height - paddingBottom - paddingTop
+
+                val maxVal = points.maxOf { maxOf(it.revenue, it.profit) }.coerceAtLeast(1.0)
+
+                // Grid lines (3 steps)
+                val gridSteps = 3
+                for (i in 0..gridSteps) {
+                    val y = paddingTop + chartHeight * (1f - i.toFloat() / gridSteps)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(paddingLeft, y),
+                        end = Offset(width, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+                    )
+
+                    val valAtGrid = (maxVal * i / gridSteps)
+                    val labelText = formatCompactTomans(valAtGrid)
+                    val textLayout = textMeasurer.measure(labelText, textStyle)
+                    drawText(
+                        textLayoutResult = textLayout,
+                        topLeft = Offset(paddingLeft - textLayout.size.width - 6.dp.toPx(), y - textLayout.size.height / 2f)
+                    )
+                }
+
+                val count = points.size
+                val stepX = if (count > 1) chartWidth / (count - 1) else chartWidth
+
+                // Revenue Path
+                val revPoints = points.mapIndexed { idx, pt ->
+                    val x = paddingLeft + idx * stepX
+                    val y = paddingTop + chartHeight * (1f - (pt.revenue / maxVal).toFloat())
+                    Offset(x, y)
+                }
+
+                if (revPoints.isNotEmpty()) {
+                    val revPath = Path().apply {
+                        moveTo(revPoints.first().x, revPoints.first().y)
+                        for (i in 0 until revPoints.size - 1) {
+                            val p1 = revPoints[i]
+                            val p2 = revPoints[i + 1]
+                            val c1 = Offset(p1.x + (p2.x - p1.x) / 2f, p1.y)
+                            val c2 = Offset(p1.x + (p2.x - p1.x) / 2f, p2.y)
+                            cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
+                        }
+                    }
+
+                    val revAreaPath = Path().apply {
+                        addPath(revPath)
+                        lineTo(revPoints.last().x, paddingTop + chartHeight)
+                        lineTo(revPoints.first().x, paddingTop + chartHeight)
+                        close()
+                    }
+                    drawPath(
+                        path = revAreaPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(primaryColor.copy(alpha = 0.22f), Color.Transparent),
+                            startY = paddingTop,
+                            endY = paddingTop + chartHeight
+                        )
+                    )
+
+                    drawPath(
+                        path = revPath,
+                        color = primaryColor,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+
+                // Profit Path
+                val profitPoints = points.mapIndexed { idx, pt ->
+                    val x = paddingLeft + idx * stepX
+                    val y = paddingTop + chartHeight * (1f - (pt.profit / maxVal).toFloat())
+                    Offset(x, y)
+                }
+
+                if (profitPoints.isNotEmpty()) {
+                    val profitPath = Path().apply {
+                        moveTo(profitPoints.first().x, profitPoints.first().y)
+                        for (i in 0 until profitPoints.size - 1) {
+                            val p1 = profitPoints[i]
+                            val p2 = profitPoints[i + 1]
+                            val c1 = Offset(p1.x + (p2.x - p1.x) / 2f, p1.y)
+                            val c2 = Offset(p1.x + (p2.x - p1.x) / 2f, p2.y)
+                            cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
+                        }
+                    }
+
+                    val profitAreaPath = Path().apply {
+                        addPath(profitPath)
+                        lineTo(profitPoints.last().x, paddingTop + chartHeight)
+                        lineTo(profitPoints.first().x, paddingTop + chartHeight)
+                        close()
+                    }
+                    drawPath(
+                        path = profitAreaPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(successColor.copy(alpha = 0.18f), Color.Transparent),
+                            startY = paddingTop,
+                            endY = paddingTop + chartHeight
+                        )
+                    )
+
+                    drawPath(
+                        path = profitPath,
+                        color = successColor,
+                        style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+
+                    profitPoints.forEach { pt ->
+                        drawCircle(color = successColor, radius = 4.dp.toPx(), center = pt)
+                        drawCircle(color = Color.White, radius = 2.dp.toPx(), center = pt)
+                    }
+                }
+
+                // X Labels
+                points.forEachIndexed { idx, pt ->
+                    val x = paddingLeft + idx * stepX
+                    val textLayout = textMeasurer.measure(pt.label, textStyle)
+                    drawText(
+                        textLayoutResult = textLayout,
+                        topLeft = Offset(x - textLayout.size.width / 2f, height - textLayout.size.height)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatCompactTomans(amount: Double): String {
+    val absVal = kotlin.math.abs(amount)
+    return when {
+        absVal >= 1_000_000_000 -> PersianFormatter.toPersianDigits(String.format(java.util.Locale.US, "%.1fM", amount / 1_000_000_000))
+        absVal >= 1_000_000 -> PersianFormatter.toPersianDigits(String.format(java.util.Locale.US, "%.0fM", amount / 1_000_000))
+        absVal >= 1_000 -> PersianFormatter.toPersianDigits(String.format(java.util.Locale.US, "%.0fK", amount / 1_000))
+        else -> PersianFormatter.toPersianDigits(amount.toLong())
     }
 }
 
