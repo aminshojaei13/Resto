@@ -304,7 +304,7 @@ fun ReportsScreenContent(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "اکسل",
+                            text = "CSV",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -319,6 +319,7 @@ fun ReportsScreenContent(
         // UNCLUTTERED SINGLE SEGMENTED TABS BAR
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            contentPadding = PaddingValues(horizontal = 4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(ReportTab.entries.size) { idx ->
@@ -1017,6 +1018,13 @@ private fun PurchasesReportView(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
+        if (data.purchases.isEmpty()) {
+            Text(
+                "در این بازه خریدی ثبت نشده است. بازه زمانی را تغییر دهید.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             data.purchases.take(10).forEach { p ->
                 Box(

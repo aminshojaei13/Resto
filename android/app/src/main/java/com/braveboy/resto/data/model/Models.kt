@@ -1,5 +1,6 @@
 package com.braveboy.resto.data.model
 
+import com.braveboy.resto.domain.tax.SaleTax
 import java.util.UUID
 
 enum class PaymentMethod(val displayName: String, val displayNameFa: String) {
@@ -153,10 +154,10 @@ data class CartItem(
     val imageUrl: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
-    val subtotal: Double get() = Math.round(price * quantity * 100.0) / 100.0
-    val discountAmount: Double get() = Math.round(subtotal * (discountPercent / 100.0) * 100.0) / 100.0
-    val taxableAmount: Double get() = Math.round((subtotal - discountAmount) * 100.0) / 100.0
-    val taxAmount: Double get() = Math.round(taxableAmount * taxRate * 100.0) / 100.0
+    val subtotal: Double get() = SaleTax.lineSubtotal(price, quantity)
+    val discountAmount: Double get() = SaleTax.lineDiscount(subtotal, discountPercent)
+    val taxableAmount: Double get() = SaleTax.lineTaxable(subtotal, discountAmount)
+    val taxAmount: Double get() = SaleTax.lineTax(taxableAmount, taxRate)
     val total: Double get() = Math.round((taxableAmount + taxAmount) * 100.0) / 100.0
 }
 

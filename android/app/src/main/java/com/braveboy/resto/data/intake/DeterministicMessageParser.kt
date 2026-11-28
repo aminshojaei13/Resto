@@ -2,6 +2,7 @@ package com.braveboy.resto.data.intake
 
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.domain.tax.SaleTax
 import java.util.UUID
 
 data class ParsedCustomer(
@@ -26,7 +27,11 @@ data class ParsedItem(
     val isMatched: Boolean = false,
     val confidence: Float = 0f,
     val ambiguityReason: String? = null
-)
+) {
+    /** قیمت واحد مؤثر: کاتالوگ اولویت دارد، وگرنه قیمت ذکرشده در پیامک. */
+    val unitPrice: Double
+        get() = if (catalogPrice > 0.0) catalogPrice else (statedPrice ?: 0.0)
+}
 
 data class ParsedOrderDraft(
     val id: String = UUID.randomUUID().toString(),
@@ -39,23 +44,24 @@ data class ParsedOrderDraft(
     val taxRate: Double = 0.0,
     val warehouseId: String = ""
 ) {
+    /** مبالغ خطی با همان قاعدهٔ CartItem محاسبه می‌شوند تا پیامک و POS یکسان باشند. */
+    private fun ParsedItem.lineSubtotal(): Double = SaleTax.lineSubtotal(unitPrice, quantity)
+
+    private fun ParsedItem.lineTaxable(): Double =
+        SaleTax.lineTaxable(lineSubtotal(), SaleTax.lineDiscount(lineSubtotal(), discountPercent))
+
     val subtotal: Double
-        get() = items.sumOf {
-            val unitP = if (it.catalogPrice > 0.0) it.catalogPrice else (it.statedPrice ?: 0.0)
-            unitP * it.quantity
-        }
+        get() = items.sumOf { it.lineSubtotal() }
 
     val discountAmount: Double
-        get() = items.sumOf {
-            val unitP = if (it.catalogPrice > 0.0) it.catalogPrice else (it.statedPrice ?: 0.0)
-            (unitP * it.quantity) * (it.discountPercent / 100.0)
-        }
+        get() = items.sumOf { SaleTax.lineDiscount(it.lineSubtotal(), it.discountPercent) }
 
     val taxableSubtotal: Double
-        get() = (subtotal - discountAmount).coerceAtLeast(0.0)
+        get() = items.sumOf { it.lineTaxable() }
 
+    /** مالیات به‌صورت جمع مالیات خطوط (نه روی کل سفارش) تا با CartItem.taxAmount برابر باشد. */
     val taxAmount: Double
-        get() = taxableSubtotal * (taxRate / 100.0)
+        get() = items.sumOf { SaleTax.lineTax(it.lineTaxable(), SaleTax.percentToFraction(taxRate)) }
 
     val grandTotal: Double
         get() = taxableSubtotal + taxAmount
@@ -228,6 +234,10 @@ object DeterministicMessageParser {
         // Headers like "سفارش:", "سفارش من:", "اقلام:", "اقلام سفارش:", "items:", "order:"
         val headerRegex = Regex("^(?:سفارش(?:\\s+من)?|اقلام(?:\\s+سفارش)?|لیست(?:\\s+اقلام|\\s+سفارش)?|سبد\\s+خرید|order|items|products)\\s*[:：\\-]\\s*$", RegexOption.IGNORE_CASE)
         if (headerRegex.matches(trimmed)) return true
+
+        // جملهٔ احوال‌پرسی که با دونقطه تمام می‌شود، مثل «وقت بخیر، سفارش جدید دارم:» (بدون رقم/کالا)
+        val greetingRegex = Regex("^(?:سلام|وقت\\s+بخیر|صبح\\s+بخیر|عصر\\s+بخیر|شب\\s+بخیر|خسته\\s+نباشید)[^\\d]*:\\s*$")
+        if (greetingRegex.matches(trimmed)) return true
 
         val prefixes = listOf(
             "مشتری", "نام", "نام خانوادگی", "نام و نام خانوادگی",

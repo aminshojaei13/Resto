@@ -1,5 +1,6 @@
 package com.braveboy.resto.ui.customer
 
+import com.braveboy.resto.domain.validation.PhoneValidator
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -111,9 +112,13 @@ class CustomerViewModel(
             _isSaving.value = true
             try {
                 val state = tenantState.value
-                val cleanPhone = phone.trim()
+                val cleanPhone = PhoneValidator.normalize(phone)
                 if (cleanPhone.isBlank()) {
                     _snackbarMessage.value = "شماره موبایل مشتری الزامی است"
+                    return@launch
+                }
+                if (!PhoneValidator.isValid(cleanPhone)) {
+                    _snackbarMessage.value = "شماره تماس معتبر نیست؛ مثال: ۰۹۱۲۱۲۳۴۵۶۷ یا تلفن ثابت با کد شهر"
                     return@launch
                 }
                 val existing = customerRepository.getCustomerByPhone(state.activeOrgId, cleanPhone)
@@ -145,9 +150,13 @@ class CustomerViewModel(
             _isSaving.value = true
             try {
                 val state = tenantState.value
-                val cleanPhone = customer.phone.trim()
+                val cleanPhone = PhoneValidator.normalize(customer.phone)
                 if (cleanPhone.isBlank()) {
                     _snackbarMessage.value = "شماره موبایل مشتری الزامی است"
+                    return@launch
+                }
+                if (!PhoneValidator.isValid(cleanPhone)) {
+                    _snackbarMessage.value = "شماره تماس معتبر نیست؛ مثال: ۰۹۱۲۱۲۳۴۵۶۷ یا تلفن ثابت با کد شهر"
                     return@launch
                 }
                 val existing = customerRepository.getCustomerByPhone(state.activeOrgId, cleanPhone)

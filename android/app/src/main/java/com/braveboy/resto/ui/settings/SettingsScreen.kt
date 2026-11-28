@@ -364,7 +364,7 @@ fun SettingsScreenContent(
                     Column {
                         RestoListItem(
                             title = "تغییر سازمان و شعبه فعال",
-                            subtitle = "شعبه جاری: ${tenantState.activeStoreId}",
+                            subtitle = "سازمان و شعبه‌ای را که می‌خواهید استفاده کنید انتخاب کنید",  // شناسه خام نمایش داده نمی‌شود (P3-10)
                             leadingIcon = Icons.Rounded.Storefront,
                             onClick = onOpenTenantSwitcher
                         )

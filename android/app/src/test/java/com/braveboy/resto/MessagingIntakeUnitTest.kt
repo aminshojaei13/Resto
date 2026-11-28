@@ -167,6 +167,18 @@ class MessagingIntakeUnitTest {
     }
 
     @Test
+    fun greetingLineIsNotParsedAsOrderItem() {
+        val draft = DeterministicMessageParser.parse(
+            rawText = "وقت بخیر، سفارش جدید دارم:\n2 عدد قهوه اسپرسو",
+            source = "MANUAL_PASTE",
+            catalog = sampleCatalog,
+            taxRate = 0.0
+        )
+        assertEquals(1, draft.items.size)
+        assertEquals("قهوه اسپرسو", draft.items.first().productName)
+    }
+
+    @Test
     fun testPendingImportManagerSanitizationAndSourceDetection() {
         val textWithControlChars = "Instagram order from user @tester: \u0000سلام کالا می‌خوام https://instagram.com/p/123"
         PendingImportManager.setPendingImport(textWithControlChars, "share_intent")

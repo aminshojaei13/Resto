@@ -1,5 +1,6 @@
 package com.braveboy.resto.ui.auth
 
+import com.braveboy.resto.domain.validation.EmailValidator
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -44,6 +45,11 @@ class LoginViewModel(
 
         if (email.isBlank()) {
             _uiState.value = state.copy(errorMessage = "لطفاً ایمیل خود را وارد کنید.")
+            return
+        }
+
+        if (!EmailValidator.isValid(email)) {
+            _uiState.value = state.copy(errorMessage = "ایمیل وارد شده معتبر نیست.")
             return
         }
 

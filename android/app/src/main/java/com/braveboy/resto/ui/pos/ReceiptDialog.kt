@@ -349,7 +349,8 @@ fun ReceiptDialog(
                         ) {
                             Column {
                                 Text(
-                                    text = "فاکتور: ${order.orderNumber}",
+                                    // یک شماره فاکتور: شماره سفارشی اگر ثبت شده باشد، وگرنه شماره سفارش (P3-01)
+                                    text = "شماره فاکتور: ${toPersianDigits((invoiceNumber ?: order.orderNumber).toString())}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -532,17 +533,6 @@ fun ReceiptDialog(
                             }
                         }
 
-                        if (invoiceNumber != null) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("شمارهٔ فاکتور:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                Text(toPersianDigits(invoiceNumber), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
 
                         Spacer(modifier = Modifier.height(10.dp))
 

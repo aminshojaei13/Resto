@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -125,6 +126,9 @@ private fun RestoNavItem(
 
     Column(
         modifier = Modifier
+            // حداقل ناحیهٔ لمسی ۴۸dp+ (در عمل ۶۴×۵۶dp) برای هر تب
+            .widthIn(min = 64.dp)
+            .height(56.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp),

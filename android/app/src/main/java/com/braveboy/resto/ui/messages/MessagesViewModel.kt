@@ -22,6 +22,7 @@ import com.braveboy.resto.data.repository.MessageRepository
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.SalesOrderRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.domain.tax.SaleTax
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
@@ -428,6 +429,8 @@ class MessagesViewModel(
         val custPhone = draft.customer.phone?.trim() ?: ""
         val custAddress = draft.customer.address?.trim() ?: ""
 
+        // همان نرخ و تخفیف و قیمتِ پیش‌نمایش؛ تا مبلغ ثبت‌شده با مبلغ نمایش‌داده‌شده یکی باشد.
+        val taxFraction = SaleTax.percentToFraction(draft.taxRate)
         val cartItems = draft.items.mapNotNull { item ->
             val pId = item.productId ?: return@mapNotNull null
             CartItem(
@@ -437,8 +440,10 @@ class MessagesViewModel(
                 productName = item.productName,
                 sku = item.sku ?: "",
                 barcode = "",
-                price = item.catalogPrice,
-                quantity = item.quantity
+                price = item.unitPrice,
+                quantity = item.quantity,
+                discountPercent = item.discountPercent,
+                taxRate = taxFraction
             )
         }
 

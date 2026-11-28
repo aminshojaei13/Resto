@@ -239,7 +239,10 @@ fun CustomerItemCard(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = customer.name.trim().take(1).uppercase(),
+                    // نام خالی/پیش‌فرض «(بی نام)» → آیکن ب؛ بدون پرانتز تنها
+                    text = customer.name.trim()
+                        .takeIf { it.isNotBlank() && !it.startsWith("(") }
+                        ?.take(1)?.uppercase() ?: "ب",
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -406,12 +409,6 @@ fun CustomerFormDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = "جستجو",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
             }
 
             RestoTextField(

@@ -60,8 +60,6 @@ import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -163,6 +161,7 @@ fun SalesOrdersScreenContent(
             // FILTER TABS
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs),
+                contentPadding = PaddingValues(horizontal = 4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 item {
@@ -231,11 +230,28 @@ fun SalesOrdersScreenContent(
                     message = stringResource(R.string.loading_orders)
                 )
             } else if (orders.isEmpty()) {
-                RestoEmptyState(
-                    title = stringResource(R.string.no_orders_title),
-                    description = stringResource(R.string.no_orders_desc),
-                    modifier = Modifier.weight(1f)
-                )
+                // اگر فیلتر یا جستجو فعال است، وضعیت واقعی را نشان بده نه «هیچ سفارشی ثبت نشده» (P3-06)
+                val isFiltered = searchQuery.isNotBlank() ||
+                    selectedPaymentStatus != null ||
+                    selectedFulfillmentStatus != null
+                if (isFiltered) {
+                    RestoEmptyState(
+                        title = stringResource(R.string.no_filtered_orders_title),
+                        description = stringResource(R.string.no_filtered_orders_desc),
+                        modifier = Modifier.weight(1f),
+                        actionText = stringResource(R.string.clear_filters),
+                        onActionClick = {
+                            onSearchQueryChange("")
+                            onStatusFilterChange(null, null)
+                        }
+                    )
+                } else {
+                    RestoEmptyState(
+                        title = stringResource(R.string.no_orders_title),
+                        description = stringResource(R.string.no_orders_desc),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm),
@@ -275,8 +291,7 @@ fun OrderDetailSheet(
     onUpdateStatus: (orderId: String, paymentStatus: PaymentStatus?, fulfillmentStatus: FulfillmentStatus?) -> Unit = { _, _, _ -> },
     onDismiss: () -> Unit
 ) {
-    val dateFormat = SimpleDateFormat("yyyy/MM/dd • HH:mm", Locale.getDefault())
-    val dateStr = PersianFormatter.toPersianDigits(dateFormat.format(Date(order.createdAt)))
+    val dateStr = PersianFormatter.formatShamsiDateTime(order.createdAt)
 
     RestoBottomSheet(
         onDismissRequest = onDismiss,

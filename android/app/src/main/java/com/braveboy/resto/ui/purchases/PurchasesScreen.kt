@@ -69,8 +69,6 @@ import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.util.PersianFormatter
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -255,9 +253,7 @@ fun PurchaseItemCard(
     val statusTextColor = if (isReceived) com.braveboy.resto.ui.theme.RestoTheme.colors.onSuccessContainer else com.braveboy.resto.ui.theme.RestoTheme.colors.onWarningContainer
 
     val formattedAmount = "${PersianFormatter.formatTomans(purchase.totalAmount)} $currencyUnit"
-
-    val dateFormat = SimpleDateFormat("yyyy/MM/dd", Locale.getDefault())
-    val dateStr = PersianFormatter.toPersianDigits(dateFormat.format(Date(purchase.createdAt)))
+    val dateStr = PersianFormatter.formatShamsiDateTime(purchase.createdAt)
 
     Box(
         modifier = Modifier

@@ -72,6 +72,19 @@ object PersianFormatter {
     /**
      * Converts Epoch timestamp to Solar Hijri (Shamsi / Jalali) Date string.
      */
+    /** تاریخ و زمان شمسی عددی به شکل ۱۴۰۴/۰۹/۰۷ • ۱۴:۳۰ (ارقام فارسی). */
+    fun formatShamsiDateTime(timestamp: Long): String {
+        val calendar = Calendar.getInstance()
+        calendar.timeInMillis = timestamp
+        val (sYear, sMonth, sDay) = gregorianToJalali(
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH) + 1,
+            calendar.get(Calendar.DAY_OF_MONTH)
+        )
+        val time = String.format(java.util.Locale.US, "%02d:%02d", calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE))
+        return toPersianDigits(String.format(java.util.Locale.US, "%04d/%02d/%02d • %s", sYear, sMonth, sDay, time))
+    }
+
     fun formatShamsiDate(timestamp: Long, isPersian: Boolean = true): String {
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = timestamp

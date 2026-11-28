@@ -36,7 +36,6 @@ import com.braveboy.resto.ui.components.RestoBadgeVariant
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -111,8 +110,7 @@ fun DashboardSalesOrderCard(
     currencySymbol: String = stringResource(R.string.currency_unit),
     onClick: () -> Unit = {}
 ) {
-    val dateFormat = SimpleDateFormat("yyyy/MM/dd • HH:mm", Locale.getDefault())
-    val dateStr = PersianFormatter.toPersianDigits(dateFormat.format(Date(order.createdAt)))
+    val dateStr = PersianFormatter.formatShamsiDateTime(order.createdAt)
 
     val formattedTotal = "${PersianFormatter.formatTomans(order.totalAmount)} $currencySymbol"
 

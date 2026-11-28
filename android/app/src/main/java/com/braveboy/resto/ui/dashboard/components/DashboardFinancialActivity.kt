@@ -45,8 +45,6 @@ import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -198,8 +196,7 @@ fun ModernLedgerCardItem(
     modifier: Modifier = Modifier
 ) {
     val isCredit = entry.type == LedgerType.CREDIT
-    val dateFormat = SimpleDateFormat("yyyy/MM/dd • HH:mm", Locale.getDefault())
-    val dateStr = PersianFormatter.toPersianDigits(dateFormat.format(Date(entry.createdAt)))
+    val dateStr = PersianFormatter.formatShamsiDateTime(entry.createdAt)
 
     val formattedAmount = "${if (isCredit) "+" else "-"}${PersianFormatter.formatTomans(entry.amount)} $currencyUnit"
 

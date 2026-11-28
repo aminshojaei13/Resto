@@ -89,13 +89,13 @@ fun DashboardStatCard(
             }
 
             // Value Text (Responsive size to fit cleanly on narrow screens)
+            // در فونت بزرگ مقدار کامل نمایش داده شود (به جای برش)، حداکثر در دو خط (P2-11)
             Text(
                 text = value,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 2
             )
 
             // Trend Row

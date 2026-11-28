@@ -98,9 +98,8 @@ fun RestoStatCard(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee()
+                // مقدار کامل نمایش داده می‌شود؛ در فونت بزرگ به خط دوم می‌رود (P2-07)
+                maxLines = 2
             )
 
             if (subtitle != null) {

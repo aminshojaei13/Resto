@@ -189,6 +189,9 @@
     <string name="completed_chip">تکمیل شده</string>
     <string name="paid_chip">پرداخت شده</string>
     <string name="pending_payment_chip">در انتظار پرداخت</string>
+    <string name="no_filtered_orders_title">سفارشی با این فیلتر یافت نشد</string>
+    <string name="no_filtered_orders_desc">جستجو یا فیلتر وضعیت را تغییر دهید. تعداد کل سفارش‌ها بالای فهرست دیده می‌شود.</string>
+    <string name="clear_filters">پاک کردن فیلترها</string>
     <string name="no_orders_title">هنوز سفارشی ثبت نشده است</string>
     <string name="no_orders_desc">وقتی مشتریان سفارش ثبت کنند یا از بخش فروش ثبت سفارش کنید، اینجا نمایش داده می‌شود.</string>
     <string name="order_details_title">جزئیات سفارش</string>
