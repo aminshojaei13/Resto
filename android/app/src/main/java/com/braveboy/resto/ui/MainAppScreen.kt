@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -114,7 +117,7 @@ enum class MainDestination(
     SETTINGS("Settings", "تنظیمات", Icons.Rounded.Settings)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MainAppScreen(
     modifier: Modifier = Modifier,
@@ -166,6 +169,8 @@ fun MainAppScreen(
         .collectAsState(initial = 0)
     val isDarkMode by appContainer.tenantPreferences.isDarkMode
         .collectAsState(initial = true)
+    val defaultTaxRate by appContainer.tenantPreferences.defaultTaxRate
+        .collectAsState(initial = 0.0)
     val layoutDirection = LayoutDirection.Rtl
 
     LaunchedEffect(initialSharedText) {
@@ -181,7 +186,8 @@ fun MainAppScreen(
             appContainer.cartRepository,
             appContainer.salesOrderRepository,
             appContainer.customerRepository,
-            appContainer.saleService
+            appContainer.saleService,
+            appContainer.tenantPreferences
         )
     )
 
@@ -266,16 +272,18 @@ fun MainAppScreen(
     )
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+        // وقتی کیبورد باز است نوار پایین مخفی می‌شود تا روی فرم‌ها نیفتد؛ کیبورد فقط یک‌بار (روی محتوا) padding می‌گیرد
+        val isImeVisible = WindowInsets.isImeVisible
         Scaffold(
-            modifier = modifier
-                .fillMaxSize()
-                .imePadding(),
+            modifier = modifier.fillMaxSize(),
             bottomBar = {
-                RestoBottomNav(
-                    currentDestination = currentDestination,
-                    onDestinationSelected = { navigateTo(it) },
-                    onMoreClick = { isMoreMenuOpen = true }
-                )
+                if (!isImeVisible) {
+                    RestoBottomNav(
+                        currentDestination = currentDestination,
+                        onDestinationSelected = { navigateTo(it) },
+                        onMoreClick = { isMoreMenuOpen = true }
+                    )
+                }
             }
         ) { innerPadding ->
             Box(
@@ -382,6 +390,12 @@ fun MainAppScreen(
                                 unsyncedCount = unsyncedCount,
                                 isDarkMode = isDarkMode,
                                 isBackupInProgress = isBackupInProgress,
+                                currentTaxRate = defaultTaxRate,
+                                onUpdateTaxRate = { rate ->
+                                    coroutineScope.launch {
+                                        appContainer.tenantPreferences.setDefaultTaxRate(rate)
+                                    }
+                                },
                                 onToggleTheme = {
                                     coroutineScope.launch {
                                         appContainer.tenantPreferences.setDarkMode(!isDarkMode)

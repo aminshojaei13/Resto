@@ -211,8 +211,8 @@ fun DashboardScreenContent(
             item {
                 val formattedNetProfit =
                     "${PersianFormatter.formatTomans(metrics.netProfit)} $currencyUnit"
-                val displayOrdersCount =
-                    if (metrics.todaySalesCount > 0) metrics.todaySalesCount else metrics.totalSalesCount
+                // «کل سفارشات» باید کل فروش‌ها باشد، نه فروش امروز
+                val displayOrdersCount = metrics.totalSalesCount
                 val formattedOrdersCount = PersianFormatter.toPersianDigits(displayOrdersCount)
 
                 val isNetProfitPositive = metrics.netProfitTrendPercent >= 0

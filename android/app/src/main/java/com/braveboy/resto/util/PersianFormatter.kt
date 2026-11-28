@@ -95,6 +95,63 @@ object PersianFormatter {
         return if (isPersian) toPersianDigits(dateStr) else dateStr
     }
 
+    val JALALI_MONTH_NAMES = arrayOf(
+        "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+        "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
+    )
+
+    /** Returns (jalaliYear, jalaliMonth 1..12, jalaliDay) for a local timestamp. */
+    fun toJalaliParts(timestamp: Long): Triple<Int, Int, Int> {
+        val calendar = Calendar.getInstance().apply { timeInMillis = timestamp }
+        return gregorianToJalali(
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH) + 1,
+            calendar.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    /** Local midnight timestamp of a Jalali date. */
+    fun jalaliToMillis(jy: Int, jm: Int, jd: Int): Long {
+        val cal = Calendar.getInstance().apply {
+            set(jy + 621, Calendar.MARCH, 21, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        // Jalali dates are monotonic in Gregorian days; walk to the target (at most a few hundred steps).
+        repeat(1000) {
+            val (y, m, d) = gregorianToJalali(
+                cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
+            )
+            val cmp = (y * 10000 + m * 100 + d).compareTo(jy * 10000 + jm * 100 + jd)
+            if (cmp == 0) return cal.timeInMillis
+            cal.add(Calendar.DAY_OF_MONTH, if (cmp < 0) 1 else -1)
+        }
+        return cal.timeInMillis
+    }
+
+    /** Parses text produced by [formatShamsiDate] (e.g. "۱ مهر ۱۴۰۵") back to local-midnight millis. */
+    fun parseShamsiDate(text: String): Long? {
+        val parts = text.trim()
+            .map { if (it in '۰'..'۹') '0' + (it - '۰') else it }
+            .joinToString("")
+            .split(Regex("\\s+"))
+        if (parts.size != 3) return null
+        val day = parts[0].toIntOrNull() ?: return null
+        val month = JALALI_MONTH_NAMES.indexOf(parts[1]) + 1
+        val year = parts[2].toIntOrNull() ?: return null
+        if (month == 0 || day !in 1..jalaliMonthLength(year, month)) return null
+        return jalaliToMillis(year, month, day)
+    }
+
+    fun jalaliMonthLength(jy: Int, jm: Int): Int = when {
+        jm <= 6 -> 31
+        jm <= 11 -> 30
+        else -> {
+            val nextStart = jalaliToMillis(jy + 1, 1, 1)
+            val thisStart = jalaliToMillis(jy, 12, 1)
+            Math.round((nextStart - thisStart) / 86_400_000.0).toInt()
+        }
+    }
+
     private fun gregorianToJalali(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {
         val gDaysInMonth = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
         val gy2 = if (gm > 2) gy + 1 else gy

@@ -6,7 +6,9 @@ import com.braveboy.resto.data.model.Expense
 import com.braveboy.resto.data.remote.RestoApiService
 import com.braveboy.resto.data.remote.NetworkModule
 import com.braveboy.resto.data.remote.dto.ExpenseDto
+import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -30,7 +32,10 @@ class ExpenseRepositoryImpl(
             val response = withTimeoutOrNull(2500L) { apiService.getExpenses(orgId = orgId) }
             if (response != null && response.isSuccessful && response.body() != null) {
                 val dtos = response.body()!!
+                // Local data is the source of truth: keep the local date fields for known expenses.
+                val localById = expenseDao.getExpensesByOrg(orgId).first().associateBy { it.id }
                 val expenses = dtos.map { dto ->
+                    val local = localById[dto.id]
                     Expense(
                         id = dto.id,
                         orgId = dto.organizationId,
@@ -38,7 +43,10 @@ class ExpenseRepositoryImpl(
                         category = dto.category,
                         amount = dto.amount,
                         paymentMethod = dto.paymentMethod,
-                        date = dto.date,
+                        date = local?.date ?: dto.date,
+                        occurredOn = local?.occurredOn?.takeIf { it > 0L }
+                            ?: PersianFormatter.parseShamsiDate(dto.date)
+                            ?: System.currentTimeMillis(),
                         notes = dto.notes ?: ""
                     )
                 }

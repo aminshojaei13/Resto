@@ -1,5 +1,6 @@
 package com.braveboy.resto.ui.pos
 
+import androidx.camera.core.ExperimentalGetImage
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +75,6 @@ import com.braveboy.resto.R
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.ui.components.RestoChip
-import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
 import com.braveboy.resto.ui.components.RestoSearchField
@@ -83,13 +83,14 @@ import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
 
+@androidx.annotation.OptIn(ExperimentalGetImage::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PosScreen(
+    modifier: Modifier = Modifier,
     viewModel: PosViewModel,
     onBackClick: () -> Unit = {},
-    onNavigateToTenantSwitch: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onNavigateToTenantSwitch: () -> Unit = {}
 ) {
     val tenantState by viewModel.tenantState.collectAsState()
     val products by viewModel.products.collectAsState()
@@ -429,9 +430,9 @@ fun PosScreen(
             )
         }
 
-        // Barcode Scanner Dialog Placeholder
+        // Barcode scanner (camera + manual fallback)
         if (isBarcodeScannerOpen) {
-            BarcodeScannerModal(
+            BarcodeScannerDialog(
                 onBarcodeScanned = { barcode ->
                     viewModel.onBarcodeScanned(barcode)
                     viewModel.closeBarcodeScanner()
@@ -805,41 +806,6 @@ fun CustomerPickerContent(
                     Text(stringResource(R.string.confirm_channel))
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun BarcodeScannerModal(
-    onBarcodeScanned: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var manualBarcode by remember { mutableStateOf("") }
-
-    RestoDialog(
-        title = stringResource(R.string.scan_or_enter_barcode_title),
-        confirmText = stringResource(R.string.add_to_cart),
-        onConfirm = {
-            if (manualBarcode.isNotBlank()) {
-                onBarcodeScanned(manualBarcode.trim())
-            }
-        },
-        confirmEnabled = manualBarcode.isNotBlank(),
-        onDismissRequest = onDismiss
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = stringResource(R.string.scan_or_enter_barcode_desc),
-                style = MaterialTheme.typography.bodyMedium
-            )
-
-            OutlinedTextField(
-                value = manualBarcode,
-                onValueChange = { manualBarcode = it },
-                label = { Text(stringResource(R.string.barcode_label)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
         }
     }
 }

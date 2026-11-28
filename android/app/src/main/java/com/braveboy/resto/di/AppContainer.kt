@@ -36,6 +36,7 @@ import com.braveboy.resto.data.sync.SyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlin.getValue
 
 class AppContainer(private val context: Context) {
 

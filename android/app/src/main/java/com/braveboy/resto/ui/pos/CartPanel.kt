@@ -942,7 +942,7 @@ fun EditCartItemDialog(
 ) {
     var priceText by remember { mutableStateOf(com.braveboy.resto.util.PersianFormatter.formatPriceInput(item.price.toLong().toString(), true)) }
     var discountText by remember { mutableStateOf(if (item.discountPercent > 0) item.discountPercent.toInt().toString() else "0") }
-    var taxRateText by remember { mutableStateOf(if (item.taxRate > 0) (item.taxRate * 100).toInt().toString() else "10") }
+    var taxRateText by remember { mutableStateOf(if (item.taxRate > 0) (item.taxRate * 100).toInt().toString() else "0") }
 
     val newPrice = priceText.onlyDigits().toDoubleOrNull() ?: item.price
     val discountPercent = discountText.onlyDigits().toDoubleOrNull() ?: 0.0

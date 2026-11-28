@@ -2,6 +2,7 @@ package com.braveboy.resto.ui.expenses
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +64,7 @@ import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import com.braveboy.resto.util.PersianFormatter
 
 @Composable
@@ -205,8 +207,8 @@ fun ExpensesScreen(
             initialExpense = null,
             currencyUnit = currencyUnit,
             confirmLoading = isSaving,
-            onSubmit = { category, amount, method, date, notes ->
-                viewModel.addExpense(category, amount, date, method, notes)
+            onSubmit = { category, amount, method, occurredOn, notes ->
+                viewModel.addExpense(category, amount, occurredOn, method, notes)
             },
             onDismiss = { viewModel.closeCreateExpenseDialog() }
         )
@@ -218,9 +220,16 @@ fun ExpensesScreen(
             initialExpense = expense,
             currencyUnit = currencyUnit,
             confirmLoading = isSaving,
-            onSubmit = { category, amount, method, date, notes ->
+            onSubmit = { category, amount, method, occurredOn, notes ->
                 viewModel.updateExpense(
-                    expense.copy(category = category, amount = amount, paymentMethod = method, date = date, notes = notes)
+                    expense.copy(
+                        category = category,
+                        amount = amount,
+                        paymentMethod = method,
+                        date = PersianFormatter.formatShamsiDate(occurredOn),
+                        occurredOn = occurredOn,
+                        notes = notes
+                    )
                 )
             },
             onDismiss = { viewModel.closeEditExpense() }
@@ -315,7 +324,7 @@ fun ExpenseFormDialog(
     title: String,
     initialExpense: Expense?,
     currencyUnit: String,
-    onSubmit: (category: String, amount: Double, method: String, date: String, notes: String) -> Unit,
+    onSubmit: (category: String, amount: Double, method: String, occurredOn: Long, notes: String) -> Unit,
     onDismiss: () -> Unit,
     confirmLoading: Boolean = false
 ) {
@@ -331,6 +340,8 @@ fun ExpenseFormDialog(
     )
 
     var category by remember { mutableStateOf(initialExpense?.category ?: defaultCategories.first()) }
+    var occurredOn by remember { mutableStateOf(initialExpense?.occurredOn ?: System.currentTimeMillis()) }
+    var isDatePickerOpen by remember { mutableStateOf(false) }
     var categoryDropdownExpanded by remember { mutableStateOf(false) }
 
     var amountText by remember { mutableStateOf(initialExpense?.amount?.toLong()?.toString() ?: "") }
@@ -339,13 +350,24 @@ fun ExpenseFormDialog(
 
     val amountVal = PersianFormatter.parsePrice(amountText)
 
+    if (isDatePickerOpen) {
+        PersianDatePickerDialog(
+            initialMillis = occurredOn,
+            onDismiss = { isDatePickerOpen = false },
+            onConfirm = { millis ->
+                occurredOn = millis
+                isDatePickerOpen = false
+            }
+        )
+    }
+
     RestoDialog(
         title = title,
         confirmText = stringResource(R.string.save_expense),
         confirmLoading = confirmLoading,
         onConfirm = {
             if (amountVal > 0) {
-                onSubmit(category, amountVal, paymentMethod, "", notes.trim())
+                onSubmit(category, amountVal, paymentMethod, occurredOn, notes.trim())
             }
         },
         confirmEnabled = amountVal > 0,
@@ -394,6 +416,19 @@ fun ExpenseFormDialog(
                 placeholder = "0"
             )
 
+            // Date input (Persian calendar label, Gregorian picker)
+            Box {
+                RestoTextField(
+                    value = PersianFormatter.formatShamsiDate(occurredOn),
+                    onValueChange = {},
+                    label = "تاریخ"
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable { isDatePickerOpen = true }
+                )
+            }
             // Payment method input
             RestoTextField(
                 value = paymentMethod,

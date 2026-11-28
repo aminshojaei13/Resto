@@ -23,6 +23,7 @@ import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.SalesOrderRepository
 import com.braveboy.resto.data.repository.TenantRepository
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -150,9 +151,10 @@ class MessagesViewModel(
         val state = tenantState.value
         val catalog = _catalogProducts.value
         val whId = _uiState.value.selectedWarehouseId.ifBlank { state.activeWarehouseId }
-        val taxRate = 9.0
 
         viewModelScope.launch {
+            // نرخ مالیات از تنظیمات محلی کسب‌وکار (همان منبعی که POS استفاده می‌کند)
+            val taxRate = tenantPreferences?.defaultTaxRate?.first() ?: 0.0
             _uiState.value = _uiState.value.copy(isParsing = true, errorMessage = null, infoMessage = null)
             try {
                 // Try remote parsing first
@@ -213,7 +215,7 @@ class MessagesViewModel(
                             isNew = existingCust == null
                         ),
                         items = items + unmatchedItems,
-                        taxRate = remoteResponse.taxRate.takeIf { it > 0 } ?: taxRate,
+                        taxRate = taxRate,
                         warehouseId = whId
                     )
                 } else {

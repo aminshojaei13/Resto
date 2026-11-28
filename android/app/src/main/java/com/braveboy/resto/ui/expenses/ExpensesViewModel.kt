@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -128,7 +129,7 @@ class ExpensesViewModel(
     fun addExpense(
         category: String,
         amount: Double,
-        date: String,
+        occurredOn: Long,
         paymentMethod: String,
         notes: String
     ) {
@@ -142,7 +143,8 @@ class ExpensesViewModel(
                     category = category,
                     amount = amount,
                     paymentMethod = paymentMethod,
-                    date = date,
+                    date = PersianFormatter.formatShamsiDate(occurredOn),
+                    occurredOn = occurredOn,
                     notes = notes,
                     userId = state.userId
                 )

@@ -50,7 +50,7 @@ class TenantPreferences(private val context: Context) {
     }
 
     val defaultTaxRate: Flow<Double> = context.tenantDataStore.data.map { prefs ->
-        prefs[PreferenceKeys.DEFAULT_TAX_RATE]?.toDoubleOrNull() ?: 9.0
+        prefs[PreferenceKeys.DEFAULT_TAX_RATE]?.toDoubleOrNull() ?: 0.0
     }
 
     suspend fun setDefaultTaxRate(rate: Double) {

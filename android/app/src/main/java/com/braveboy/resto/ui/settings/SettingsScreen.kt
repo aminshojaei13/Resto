@@ -44,6 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -400,6 +401,12 @@ fun SettingsScreenContent(
 
             // About Resto Section
             item {
+                val appContext = LocalContext.current
+                val appVersion = remember {
+                    runCatching {
+                        appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+                    }.getOrNull().orEmpty()
+                }
                 RestoSection(
                     title = "درباره رستو"
                 )
@@ -408,7 +415,7 @@ fun SettingsScreenContent(
                     Column {
                         RestoListItem(
                             title = "Resto Business OS",
-                            subtitle = "نسخه ۱.۰ (طراحی استاندارد سال ۲۰۲۶)",
+                            subtitle = "نسخه ${PersianFormatter.toPersianDigits(appVersion)} (طراحی استاندارد سال ۲۰۲۶)",
                             leadingIcon = Icons.Rounded.Info
                         )
                     }

@@ -42,7 +42,8 @@ class PosViewModel(
     private val cartRepository: CartRepository,
     private val salesOrderRepository: SalesOrderRepository,
     private val customerRepository: CustomerRepository,
-    private val saleService: SaleService
+    private val saleService: SaleService,
+    private val tenantPreferences: com.braveboy.resto.data.local.datastore.TenantPreferences? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -68,6 +69,13 @@ class PosViewModel(
     val lastSale: StateFlow<SaleResult.Success?> = _lastSale.asStateFlow()
 
     private val _defaultTaxRate = MutableStateFlow(0.0)
+
+    init {
+        // نرخ مالیات از تنظیمات محلی (همان منبعی که پیامک‌ها استفاده می‌کنند)
+        viewModelScope.launch {
+            tenantPreferences?.defaultTaxRate?.collect { _defaultTaxRate.value = it / 100.0 }
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -99,16 +107,6 @@ class PosViewModel(
                         } catch (_: Exception) {}
                     }
 
-                    viewModelScope.launch {
-                        try {
-                            val response = com.braveboy.resto.data.remote.NetworkModule.apiService.getBusinessSettings()
-                            if (response.isSuccessful && response.body() != null) {
-                                val map = response.body()!!
-                                val rateNum = (map["default_tax_rate"] as? Number)?.toDouble() ?: 0.0
-                                _defaultTaxRate.value = rateNum / 100.0
-                            }
-                        } catch (_: Exception) {}
-                    }
                 } else {
                     _isLoading.value = false
                 }
@@ -529,7 +527,8 @@ class PosViewModel(
         private val cartRepository: CartRepository,
         private val salesOrderRepository: SalesOrderRepository,
         private val customerRepository: CustomerRepository,
-        private val saleService: SaleService
+        private val saleService: SaleService,
+        private val tenantPreferences: com.braveboy.resto.data.local.datastore.TenantPreferences? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -539,7 +538,8 @@ class PosViewModel(
                 cartRepository,
                 salesOrderRepository,
                 customerRepository,
-                saleService
+                saleService,
+                tenantPreferences
             ) as T
         }
     }
