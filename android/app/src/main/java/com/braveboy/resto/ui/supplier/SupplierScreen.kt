@@ -392,12 +392,6 @@ fun SupplierFormDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Text(
-                    text = "جستجو",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
             }
 
             RestoTextField(

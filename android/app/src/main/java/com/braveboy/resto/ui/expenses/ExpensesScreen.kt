@@ -383,7 +383,7 @@ fun ExpenseFormDialog(
                     value = category,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("${stringResource(R.string.category_label)} *") },
+                    label = { Text("${stringResource(R.string.expense_category_label)} *") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded) },
                     shape = RestoShapes.medium,
                     modifier = Modifier

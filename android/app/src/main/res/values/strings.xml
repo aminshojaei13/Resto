@@ -332,4 +332,8 @@
     <string name="template_title_label">عنوان قالب (مثال: الگو واتس‌اپ مغازه)</string>
     <string name="template_text_label">متن نمونه یا الگوی پیامک</string>
     <string name="search_orders_placeholder">جستجو با شماره سفارش یا نام مشتری...</string>
+    <string name="expense_category_label">دسته‌بندی هزینه</string>
+    <string name="ledger_category_label">دسته‌بندی تراکنش</string>
+    <string name="purchase_quantity_label">تعداد خرید</string>
+    <string name="customer_name_optional_label">نام و نام خانوادگی (اختیاری؛ در صورت خالی بودن «بی نام» ثبت می‌شود)</string>
 </resources>

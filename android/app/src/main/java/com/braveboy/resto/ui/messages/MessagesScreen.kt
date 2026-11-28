@@ -47,6 +47,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -224,6 +225,26 @@ fun MessagesScreenContent(
                 .imePadding(),
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
+            // دکمه تحلیل در نوار پایین ثابت است تا با باز بودن کیبورد پنهان نشود (P2-04)
+            bottomBar = {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    tonalElevation = 3.dp
+                ) {
+                    RestoButton(
+                        text = if (uiState.isParsing) "در حال پردازش و استخراج اقلام..." else "استخراج و تحلیل سفارش",
+                        leadingIcon = Icons.Rounded.Search,
+                        variant = RestoButtonVariant.Primary,
+                        isLoading = uiState.isParsing,
+                        enabled = !uiState.isParsing && uiState.rawText.isNotBlank(),
+                        fullWidth = true,
+                        onClick = { onParseMessage(null, null) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(RestoSpacing.md)
+                    )
+                }
+            },
             topBar = {
                 RestoTopBar(
                     title = stringResource(R.string.sms_orders),
@@ -346,18 +367,6 @@ fun MessagesScreenContent(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(RestoSpacing.sm))
-
-                    // Parse Action Button
-                    RestoButton(
-                        text = if (uiState.isParsing) "در حال پردازش و استخراج اقلام..." else "استخراج و تحلیل سفارش",
-                        leadingIcon = Icons.Rounded.Search,
-                        variant = RestoButtonVariant.Primary,
-                        isLoading = uiState.isParsing,
-                        enabled = !uiState.isParsing && uiState.rawText.isNotBlank(),
-                        fullWidth = true,
-                        onClick = { onParseMessage(null, null) }
-                    )
                 }
 
                 // Section 2: Order Preview & Editing

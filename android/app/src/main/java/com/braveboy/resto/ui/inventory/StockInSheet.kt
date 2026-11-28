@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -124,6 +125,8 @@ fun StockInSheetContent(
     var qtyText by remember { mutableStateOf("۱۰") }
     var unitCostText by remember { mutableStateOf("۱۰۲۰۰۰") }
     var salePriceText by remember { mutableStateOf("") }
+    // خطای قیمت فروش فقط بعد از تعامل کاربر نمایش داده می‌شود (P3-12)
+    var salePriceTouched by remember { mutableStateOf(false) }
     var updateSalePrice by remember { mutableStateOf(true) }
 
     var selectedMarkupPercent by remember { mutableIntStateOf(30) }
@@ -450,15 +453,17 @@ fun StockInSheetContent(
         // قیمت فروش و پیشنهاد
         RestoTextField(
             value = salePriceText,
+            modifier = Modifier.testTag("sale_price_field"),
             onValueChange = {
+                salePriceTouched = true
                 salePriceText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
             },
             label = "قیمت فروش هر واحد",
             helperText = currencyUnit,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            isError = !isSalePriceValid,
-            errorText = if (!isSalePriceValid) "قیمت فروش لازم است" else null
+            isError = salePriceTouched && !isSalePriceValid,
+            errorText = if (salePriceTouched && !isSalePriceValid) "قیمت فروش لازم است" else null
         )
 
         if (suggestedPrice > 0L) {

@@ -472,7 +472,7 @@ fun CreatePurchaseDialog(
                 RestoTextField(
                     value = quantityText,
                     onValueChange = { quantityText = it.filter { ch -> ch.isDigit() } },
-                    label = stringResource(R.string.quantity_delta),
+                    label = stringResource(R.string.purchase_quantity_label),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )

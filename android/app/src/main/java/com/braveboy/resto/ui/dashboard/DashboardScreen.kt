@@ -395,7 +395,7 @@ private fun ModernRecordEntryDialog(
                     value = categoryName,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text(stringResource(R.string.category_label)) },
+                    label = { Text(stringResource(R.string.ledger_category_label)) },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded) },
                     shape = RestoShapes.medium,
                     modifier = Modifier

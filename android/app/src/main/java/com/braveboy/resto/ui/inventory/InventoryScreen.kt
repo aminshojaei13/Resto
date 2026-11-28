@@ -995,7 +995,7 @@ fun EditProductDialog(
                     visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
                         true
                     ),
-                    label = "${stringResource(R.string.cost_price_label)} ($currencyUnit)",
+                    label = "${stringResource(R.string.cost_price_label)} * ($currencyUnit)",
                     errorText = if (showErrors) errors.costPriceError else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)
@@ -1299,7 +1299,7 @@ fun AddProductDialog(
                     visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
                         true
                     ),
-                    label = "${stringResource(R.string.cost_price_label)} ($currencyUnit)",
+                    label = "${stringResource(R.string.cost_price_label)} * ($currencyUnit)",
                     errorText = if (showErrors) errors.costPriceError else null,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)

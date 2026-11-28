@@ -414,7 +414,7 @@ fun CustomerFormDialog(
             RestoTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = stringResource(R.string.full_name_label) + " (اختیاری - در صورت خالی بودن (بی نام) قرار می‌گیرد)"
+                label = stringResource(R.string.customer_name_optional_label)
             )
 
             RestoTextField(
