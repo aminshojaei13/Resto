@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
+import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.ui.components.RestoBottomSheet
 import com.braveboy.resto.ui.components.RestoButton
@@ -360,14 +361,8 @@ fun CustomerFormDialog(
         }
     }
 
-    // ارقام فارسی/عربی به لاتین تبدیل می‌شوند؛ فاصله و خط تیره حذف می‌شوند؛ فقط ۷ تا ۱۵ رقم (با + اختیاری) معتبر است
-    val isPhoneValid = phone.trim().replace(" ", "").replace("-", "").map { ch ->
-        when (ch) {
-            in '\u06F0'..'\u06F9' -> '0' + (ch - '\u06F0')
-            in '\u0660'..'\u0669' -> '0' + (ch - '\u0660')
-            else -> ch
-        }
-    }.joinToString("").matches(Regex("^\\+?[0-9]{7,15}$"))
+    // P2-02: همان قاعدهٔ ViewModel (PhoneValidator) برای فرم و ذخیره
+    val isPhoneValid = PhoneValidator.isValid(phone)
 
     RestoDialog(
         title = title,
@@ -421,7 +416,7 @@ fun CustomerFormDialog(
                 value = phone,
                 onValueChange = { phone = it },
                 label = stringResource(R.string.phone_number_label) + " (اجباری - یونیک)",
-                errorText = if (showErrors && !isPhoneValid) "شماره موبایل معتبر نیست (فقط ارقام، ۷ تا ۱۵ رقم)" else null,
+                errorText = if (showErrors && !isPhoneValid) "شماره تماس معتبر نیست؛ مثال: ۰۹۱۲۱۲۳۴۵۶۷ یا تلفن ثابت با کد شهر" else null,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone)
             )
 

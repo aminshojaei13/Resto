@@ -1,5 +1,6 @@
 package com.braveboy.resto.ui.dashboard.components
 
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,7 +76,7 @@ fun DashboardHeader(
             ) {
                 Image(
                     imageVector = ImageVector.vectorResource(R.drawable.ic_resto),
-                    contentDescription = "Resto Logo",
+                    contentDescription = stringResource(R.string.cd_resto_logo),
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -97,7 +98,7 @@ fun DashboardHeader(
                     if (userAvatarUrl.isNotBlank()) {
                         AsyncImage(
                             model = userAvatarUrl,
-                            contentDescription = "User Avatar",
+                            contentDescription = stringResource(R.string.cd_user_avatar),
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )

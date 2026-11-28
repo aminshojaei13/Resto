@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material3.DropdownMenuItem
@@ -32,6 +33,7 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -55,6 +57,7 @@ import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Supplier
+import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBadgeVariant
 import com.braveboy.resto.ui.components.RestoBottomSheet
@@ -370,6 +373,20 @@ fun CreatePurchaseDialog(
     var quantityText by remember { mutableStateOf("10") }
     var unitCostText by remember { mutableStateOf(selectedProduct?.costPrice?.let { it.toLong().toString() } ?: "0") }
 
+    var purchaseDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var isDatePickerOpen by remember { mutableStateOf(false) }
+
+    if (isDatePickerOpen) {
+        PersianDatePickerDialog(
+            initialMillis = purchaseDateMillis,
+            onDismiss = { isDatePickerOpen = false },
+            onConfirm = { selected ->
+                purchaseDateMillis = selected
+                isDatePickerOpen = false
+            }
+        )
+    }
+
     val qty = quantityText.toIntOrNull() ?: 0
     val cost = PersianFormatter.parsePrice(unitCostText)
 
@@ -396,6 +413,37 @@ fun CreatePurchaseDialog(
         onDismissRequest = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
+            // Purchase Date Picker
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RestoShapes.medium)
+                    .clickable { isDatePickerOpen = true }
+            ) {
+                OutlinedTextField(
+                    value = PersianFormatter.formatShamsiDate(purchaseDateMillis),
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = false,
+                    label = { Text("تاریخ فاکتور خرید (شمسی)") },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    shape = RestoShapes.medium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                        disabledBorderColor = MaterialTheme.colorScheme.outline,
+                        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        disabledTrailingIconColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
             // Supplier Picker
             ExposedDropdownMenuBox(
                 expanded = supplierDropdownExpanded,

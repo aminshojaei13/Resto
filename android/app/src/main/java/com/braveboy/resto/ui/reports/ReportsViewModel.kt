@@ -120,12 +120,20 @@ class ReportsViewModel(
         initialValue = emptyList()
     )
 
+    private val _customDateRange = MutableStateFlow<Pair<Long, Long>?>(null)
+    val customDateRange: StateFlow<Pair<Long, Long>?> = _customDateRange.asStateFlow()
+
     fun selectTab(tab: ReportTab) {
         _selectedTab.value = tab
     }
 
     fun selectTimeFrame(timeFrame: ReportTimeFrame) {
         _selectedTimeFrame.value = timeFrame
+    }
+
+    fun setCustomDateRange(startMillis: Long, endMillis: Long) {
+        _customDateRange.value = Pair(startMillis, endMillis)
+        _selectedTimeFrame.value = ReportTimeFrame.CUSTOM
     }
 
     fun clearSnackbarMessage() {
@@ -160,6 +168,14 @@ class ReportsViewModel(
             }
             ReportTimeFrame.LAST_3_MONTHS -> timestamp >= (now - 90L * 24 * 60 * 60 * 1000)
             ReportTimeFrame.ALL_TIME -> true
+            ReportTimeFrame.CUSTOM -> {
+                val range = _customDateRange.value
+                if (range != null) {
+                    val (start, end) = range
+                    val endOfDay = end + 24L * 60 * 60 * 1000 - 1
+                    timestamp in start..endOfDay
+                } else true
+            }
         }
     }
 
@@ -180,12 +196,14 @@ class ReportsViewModel(
             }.timeInMillis
             ReportTimeFrame.LAST_3_MONTHS -> now - 90L * 24 * 60 * 60 * 1000
             ReportTimeFrame.ALL_TIME -> 0L
+            ReportTimeFrame.CUSTOM -> _customDateRange.value?.first ?: 0L
         }
-        return start to now
+        val end = if (timeFrame == ReportTimeFrame.CUSTOM) (_customDateRange.value?.second?.plus(24L * 60 * 60 * 1000 - 1) ?: now) else now
+        return start to end
     }
 
     // Filtered Report Data
-    val filteredOrders: StateFlow<List<SalesOrder>> = combine(salesOrders, _selectedTimeFrame) { list, frame ->
+    val filteredOrders: StateFlow<List<SalesOrder>> = combine(salesOrders, _selectedTimeFrame, _customDateRange) { list, frame, _ ->
         list.filter { isTimestampInTimeFrame(it.createdAt, frame) }
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 

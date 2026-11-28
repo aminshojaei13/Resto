@@ -12,19 +12,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -53,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -60,9 +57,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,6 +74,8 @@ import com.braveboy.resto.R
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.di.AppContainer
 import com.braveboy.resto.ui.components.RestoBottomNav
+import com.braveboy.resto.ui.components.RestoButtonVariant
+import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.customer.CustomerScreen
 import com.braveboy.resto.ui.customer.CustomerViewModel
 import com.braveboy.resto.ui.dashboard.DashboardScreen
@@ -95,8 +94,6 @@ import com.braveboy.resto.ui.purchases.PurchasesScreen
 import com.braveboy.resto.ui.purchases.PurchasesViewModel
 import com.braveboy.resto.ui.reports.ReportsScreen
 import com.braveboy.resto.ui.reports.ReportsViewModel
-import com.braveboy.resto.ui.components.RestoButtonVariant
-import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.settings.SettingsScreen
 import com.braveboy.resto.ui.supplier.SupplierScreen
 import com.braveboy.resto.ui.supplier.SupplierViewModel
@@ -288,7 +285,6 @@ fun MainAppScreen(
     )
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-        // وقتی کیبورد باز است نوار پایین مخفی می‌شود تا روی فرم‌ها نیفتد؛ کیبورد فقط یک‌بار (روی محتوا) padding می‌گیرد
         val isImeVisible = WindowInsets.isImeVisible
         Scaffold(
             modifier = modifier.fillMaxSize(),
@@ -303,186 +299,188 @@ fun MainAppScreen(
                 }
             }
         ) { innerPadding ->
-            // در تبلت محتوا عرض حداکثر 720dp دارد و وسط‌چین می‌شود (P2-09)
             Box(
                 modifier = Modifier
                     .padding(bottom = innerPadding.calculateBottomPadding())
                     .fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
             ) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(max = 720.dp)
-                        .fillMaxSize()
-                        .imePadding()
-                ) {
-                    AnimatedContent(
-                        targetState = currentDestination,
-                        transitionSpec = {
-                            val isForward = targetState.ordinal >= initialState.ordinal
-                            (fadeIn(tween(300)) + slideInHorizontally(tween(300)) { width -> if (isForward) width / 4 else -width / 4 })
-                                .togetherWith(fadeOut(tween(300)) + slideOutHorizontally(tween(300)) { width -> if (isForward) -width / 4 else width / 4 })
-                        },
-                        label = "ScreenTransition"
-                    ) { destination ->
-                        when (destination) {
-                            MainDestination.ACCOUNTING -> {
-                                DashboardScreen(
-                                    viewModel = dashboardViewModel,
-                                    tenantPreferences = appContainer.tenantPreferences,
-                                    onNavigateToDestination = { dest, openAddProduct ->
-                                        if (openAddProduct) {
-                                            inventoryViewModel.openAddProductDialog()
-                                        }
-                                        navigateTo(dest)
+                AnimatedContent(
+                    targetState = currentDestination,
+                    transitionSpec = {
+                        val isForward = targetState.ordinal >= initialState.ordinal
+                        (fadeIn(tween(300)) + slideInHorizontally(tween(300)) { width -> if (isForward) width / 4 else -width / 4 })
+                            .togetherWith(fadeOut(tween(300)) + slideOutHorizontally(tween(300)) { width -> if (isForward) -width / 4 else width / 4 })
+                    },
+                    label = "ScreenTransition"
+                ) { destination ->
+                    when (destination) {
+                        MainDestination.ACCOUNTING -> {
+                            DashboardScreen(
+                                viewModel = dashboardViewModel,
+                                tenantPreferences = appContainer.tenantPreferences,
+                                onNavigateToDestination = { dest, openAddProduct ->
+                                    if (openAddProduct) {
+                                        inventoryViewModel.openAddProductDialog()
                                     }
-                                )
-                            }
+                                    navigateTo(dest)
+                                }
+                            )
+                        }
 
-                            MainDestination.REPORTS -> {
-                                ReportsScreen(
-                                    viewModel = reportsViewModel,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.REPORTS -> {
+                            ReportsScreen(
+                                viewModel = reportsViewModel,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.ORDERS -> {
-                                SalesOrdersScreen(
-                                    viewModel = salesOrdersViewModel,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.ORDERS -> {
+                            SalesOrdersScreen(
+                                viewModel = salesOrdersViewModel,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.INVENTORY -> {
-                                InventoryScreen(
-                                    viewModel = inventoryViewModel,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.INVENTORY -> {
+                            InventoryScreen(
+                                viewModel = inventoryViewModel,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.POS -> {
-                                PosScreen(
-                                    viewModel = posViewModel,
-                                    onNavigateToTenantSwitch = { isTenantSwitcherOpen = true },
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.POS -> {
+                            PosScreen(
+                                viewModel = posViewModel,
+                                onNavigateToTenantSwitch = { isTenantSwitcherOpen = true },
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.MESSAGES -> {
-                                MessagesScreen(
-                                    viewModel = messagesViewModel,
-                                    initialSharedText = initialSharedText,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.MESSAGES -> {
+                            MessagesScreen(
+                                viewModel = messagesViewModel,
+                                initialSharedText = initialSharedText,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.PURCHASES -> {
-                                PurchasesScreen(
-                                    viewModel = purchasesViewModel,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.PURCHASES -> {
+                            PurchasesScreen(
+                                viewModel = purchasesViewModel,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.CUSTOMERS -> {
-                                CustomerScreen(
-                                    viewModel = customerViewModel,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.CUSTOMERS -> {
+                            CustomerScreen(
+                                viewModel = customerViewModel,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.SUPPLIERS -> {
-                                SupplierScreen(
-                                    viewModel = supplierViewModel,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.SUPPLIERS -> {
+                            SupplierScreen(
+                                viewModel = supplierViewModel,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.EXPENSES -> {
-                                ExpensesScreen(
-                                    viewModel = expensesViewModel,
-                                    onBackClick = { navigateBack() }
-                                )
-                            }
+                        MainDestination.EXPENSES -> {
+                            ExpensesScreen(
+                                viewModel = expensesViewModel,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
 
-                            MainDestination.SETTINGS -> {
-                                var isBackupInProgress by remember { mutableStateOf(false) }
-                                val context = LocalContext.current
+                        MainDestination.SETTINGS -> {
+                            var isBackupInProgress by remember { mutableStateOf(false) }
+                            val context = LocalContext.current
 
-                                SettingsScreen(
-                                    tenantState = tenantState,
-                                    syncStatus = syncStatus,
-                                    unsyncedCount = unsyncedCount,
-                                    isDarkMode = isDarkMode,
-                                    isBackupInProgress = isBackupInProgress,
-                                    currentTaxRate = defaultTaxRate,
-                                    onUpdateTaxRate = { rate ->
-                                        coroutineScope.launch {
-                                            appContainer.tenantPreferences.setDefaultTaxRate(rate)
-                                        }
-                                    },
-                                    onToggleTheme = {
-                                        coroutineScope.launch {
-                                            appContainer.tenantPreferences.setDarkMode(!isDarkMode)
-                                        }
-                                    },
-                                    onExportBackupToUri = { uri ->
-                                        coroutineScope.launch {
-                                            isBackupInProgress = true
-                                            val success = LocalBackupManager.writeBackupToUri(
-                                                context = context,
-                                                uri = uri,
-                                                database = appContainer.database,
-                                                tenantPreferences = appContainer.tenantPreferences
-                                            )
-                                            isBackupInProgress = false
-                                            if (success) {
-                                                Toast.makeText(context, "فایل پشتیبان با موفقیت ذخیره شد.", Toast.LENGTH_LONG).show()
-                                            } else {
-                                                Toast.makeText(context, "خطا در ایجاد و ذخیره فایل پشتیبان.", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                    onRestoreBackupFromUri = { uri ->
-                                        coroutineScope.launch {
-                                            isBackupInProgress = true
-                                            val result = LocalBackupManager.restoreBackupFromUri(
-                                                context = context,
-                                                uri = uri,
-                                                database = appContainer.database
-                                            )
-                                            isBackupInProgress = false
-                                            result.fold(
-                                                // پیام در اسنک‌بار داخل برنامه (بالای نوار پایین) نمایش داده می‌شود (P3-08)
-                                                onSuccess = { summary ->
-                                                    val msg = "بازگردانی اطلاعات با موفقیت انجام شد:\n" +
-                                                            "کالاها: ${summary.productsCount} | سفارش‌ها: ${summary.salesOrdersCount} | مشتریان: ${summary.customersCount} | تأمین‌کنندگان: ${summary.suppliersCount} | خریدها: ${summary.purchasesCount} | هزینه‌ها: ${summary.expensesCount}"
-                                                    snackbarHostState.showSnackbar(msg)
-                                                },
-                                                onFailure = { error ->
-                                                    snackbarHostState.showSnackbar(error.localizedMessage ?: "خطا در بازگردانی فایل پشتیبان")
-                                                }
-                                            )
-                                        }
-                                    },
-                                    onOpenTenantSwitcher = { isTenantSwitcherOpen = true },
-                                    onBackClick = { navigateBack() },
-                                    onLogout = {
-                                        if (unsyncedCount > 0) {
-                                            showUnsyncedLogoutWarningDialog = true
+                            SettingsScreen(
+                                tenantState = tenantState,
+                                syncStatus = syncStatus,
+                                unsyncedCount = unsyncedCount,
+                                isDarkMode = isDarkMode,
+                                isBackupInProgress = isBackupInProgress,
+                                currentTaxRate = defaultTaxRate,
+                                onUpdateTaxRate = { rate ->
+                                    coroutineScope.launch {
+                                        appContainer.tenantPreferences.setDefaultTaxRate(rate)
+                                    }
+                                },
+                                onToggleTheme = {
+                                    coroutineScope.launch {
+                                        appContainer.tenantPreferences.setDarkMode(!isDarkMode)
+                                    }
+                                },
+                                onExportBackupToUri = { uri ->
+                                    coroutineScope.launch {
+                                        isBackupInProgress = true
+                                        val success = LocalBackupManager.writeBackupToUri(
+                                            context = context,
+                                            uri = uri,
+                                            database = appContainer.database,
+                                            tenantPreferences = appContainer.tenantPreferences
+                                        )
+                                        isBackupInProgress = false
+                                        if (success) {
+                                            Toast.makeText(
+                                                context,
+                                                "فایل پشتیبان با موفقیت ذخیره شد.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
                                         } else {
-                                            showLogoutConfirmDialog = true
-                                        }
-                                    },
-                                    onTriggerSync = {
-                                        coroutineScope.launch {
-                                            appContainer.syncManager.triggerSync(tenantState.activeOrgId)
+                                            Toast.makeText(
+                                                context,
+                                                "خطا در ایجاد و ذخیره فایل پشتیبان.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
                                         }
                                     }
-                                )
-                            }
+                                },
+                                onRestoreBackupFromUri = { uri ->
+                                    coroutineScope.launch {
+                                        isBackupInProgress = true
+                                        val result = LocalBackupManager.restoreBackupFromUri(
+                                            context = context,
+                                            uri = uri,
+                                            database = appContainer.database
+                                        )
+                                        isBackupInProgress = false
+                                        result.fold(
+                                            onSuccess = { summary ->
+                                                val msg =
+                                                    "بازگردانی اطلاعات با موفقیت انجام شد:\n" +
+                                                            "کالاها: ${summary.productsCount} | سفارش‌ها: ${summary.salesOrdersCount} | مشتریان: ${summary.customersCount} | تأمین‌کنندگان: ${summary.suppliersCount} | خریدها: ${summary.purchasesCount} | هزینه‌ها: ${summary.expensesCount}"
+                                                snackbarHostState.showSnackbar(msg)
+                                            },
+                                            onFailure = { error ->
+                                                snackbarHostState.showSnackbar(
+                                                    error.localizedMessage
+                                                        ?: "خطا در بازگردانی فایل پشتیبان"
+                                                )
+                                            }
+                                        )
+                                    }
+                                },
+                                onOpenTenantSwitcher = { isTenantSwitcherOpen = true },
+                                onBackClick = { navigateBack() },
+                                onLogout = {
+                                    if (unsyncedCount > 0) {
+                                        showUnsyncedLogoutWarningDialog = true
+                                    } else {
+                                        showLogoutConfirmDialog = true
+                                    }
+                                },
+                                onTriggerSync = {
+                                    coroutineScope.launch {
+                                        appContainer.syncManager.triggerSync(tenantState.activeOrgId)
+                                    }
+                                }
+                            )
                         }
                     }
-            
                 }
             }
 
@@ -490,16 +488,20 @@ fun MainAppScreen(
 
         // Secondary Modules Bottom Sheet
         if (isMoreMenuOpen) {
+            val moreMenuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
                 onDismissRequest = { isMoreMenuOpen = false },
+                sheetState = moreMenuSheetState,
                 shape = RestoShapes.extraLarge,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentWindowInsets = { BottomSheetDefaults.windowInsets }
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(RestoSpacing.lg)
                         .fillMaxWidth()
+                        .padding(horizontal = RestoSpacing.lg)
+                        .padding(top = RestoSpacing.sm)
+                        .navigationBarsPadding()
                 ) {
                     Text(
                         text = stringResource(R.string.business_operations_title),
@@ -523,14 +525,11 @@ fun MainAppScreen(
                         MainDestination.SETTINGS
                     )
 
-                    // محدود به درصدی از ارتفاع صفحه تا در لندسکیپ هم بخش‌های پایین قابل اسکرول باشند (P2-06)
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
                         horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm),
                         verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.7f)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         items(secondaryDestinations) { dest ->
                             val isSelected = currentDestination == dest
@@ -600,7 +599,7 @@ fun MainAppScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(RestoSpacing.xl))
+                    Spacer(modifier = Modifier.height(RestoSpacing.md))
                 }
             }
         }

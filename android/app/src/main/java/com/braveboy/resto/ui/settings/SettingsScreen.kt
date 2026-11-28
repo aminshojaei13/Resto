@@ -1,5 +1,6 @@
 package com.braveboy.resto.ui.settings
 
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -184,7 +185,7 @@ fun SettingsScreenContent(
                                 if (tenantState.userAvatarUrl.isNotBlank()) {
                                     AsyncImage(
                                         model = tenantState.userAvatarUrl,
-                                        contentDescription = "Avatar",
+                                        contentDescription = stringResource(R.string.cd_avatar),
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -208,7 +209,7 @@ fun SettingsScreenContent(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "نقش: ${tenantState.userRole}  •  لمس برای تغییر تصویر",
+                                    text = "نقش: ${roleDisplayLabel(tenantState.userRole)}  •  لمس برای تغییر تصویر",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -218,7 +219,7 @@ fun SettingsScreenContent(
                         IconButton(onClick = onAvatarClick) {
                             Icon(
                                 imageVector = Icons.Rounded.CameraAlt,
-                                contentDescription = "Change Photo",
+                                contentDescription = stringResource(R.string.cd_change_photo),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -487,4 +488,14 @@ fun SettingsScreenPreview() {
             onOpenTenantSwitcher = {},
         )
     }
+}
+
+/** P3-10: نقش خام سرور (مثلاً ADMIN) به برچسب فارسی تبدیل می‌شود. */
+internal fun roleDisplayLabel(raw: String): String = when (raw.trim().lowercase()) {
+    "admin", "owner", "superadmin" -> "مدیر"
+    "manager" -> "مدیر شعبه"
+    "cashier" -> "صندوقدار"
+    "staff", "employee" -> "کارمند"
+    "viewer" -> "مشاهده‌گر"
+    else -> "کاربر"
 }

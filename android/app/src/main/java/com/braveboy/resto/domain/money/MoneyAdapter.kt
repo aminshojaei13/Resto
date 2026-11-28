@@ -34,6 +34,20 @@ object MoneyAdapter {
         }
     }
 
+    /**
+     * نرخ مالیات به صورت کسر (۰٫۰۹ = ۹٪) ⇒ 900 bp.
+     * P1-01: نرخ مالیات POS و سبد به صورت کسر ذخیره می‌شود؛ استفادهٔ مستقیم از percentToBasisPoints
+     * آن را ۱۰۰ برابر کوچک‌تر (۰٫۰۹٪) ثبت می‌کرد.
+     */
+    fun fractionToBasisPoints(fraction: Double): Int {
+        requireFinite(fraction)
+        return try {
+            BigDecimal.valueOf(fraction).movePointRight(4).setScale(0, RoundingMode.HALF_UP).intValueExact()
+        } catch (error: ArithmeticException) {
+            throw IllegalArgumentException("fraction out of range: $fraction", error)
+        }
+    }
+
     fun basisPointsToPercent(basisPoints: Int): Double = basisPoints / 100.0
 
     /** فقط نمایش؛ هیچ عدد مالی از این مسیر ساخته نمی‌شود. */

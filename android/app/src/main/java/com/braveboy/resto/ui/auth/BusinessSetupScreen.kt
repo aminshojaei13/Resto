@@ -1,5 +1,7 @@
 package com.braveboy.resto.ui.auth
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,7 +95,7 @@ fun BusinessSetupScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Image(
                             painter = painterResource(R.drawable.ic_resto),
-                            contentDescription = "Resto Logo",
+                            contentDescription = stringResource(R.string.cd_resto_logo),
                             modifier = Modifier.size(48.dp)
                         )
                     }

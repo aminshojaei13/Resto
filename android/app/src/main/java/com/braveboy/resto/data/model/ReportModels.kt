@@ -5,7 +5,8 @@ enum class ReportTimeFrame(val labelFa: String, val labelEn: String) {
     LAST_7_DAYS("۷ روز اخیر", "Last 7 Days"),
     THIS_MONTH("ماه جاری", "This Month"),
     LAST_3_MONTHS("۳ ماه اخیر", "Last 3 Months"),
-    ALL_TIME("همه زمان‌ها", "All Time")
+    ALL_TIME("همه زمان‌ها", "All Time"),
+    CUSTOM("بازه دلخواه (شمسی)", "Custom Range")
 }
 
 enum class ReportTab(val labelFa: String, val labelEn: String) {

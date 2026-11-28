@@ -33,7 +33,7 @@ class CartPricingAdapterTest {
     @Test
     fun `cart item matches the document line scenario`() {
         val line = CartPricingAdapter.toLineAmounts(
-            item = item(price = 153_000.0, quantity = 3, discountPercent = 10.0, taxRate = 9.0),
+            item = item(price = 153_000.0, quantity = 3, discountPercent = 10.0, taxRate = 0.09),
             unitCostToman = 102_000L
         )
 

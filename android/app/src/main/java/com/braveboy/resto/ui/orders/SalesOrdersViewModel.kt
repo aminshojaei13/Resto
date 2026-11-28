@@ -69,15 +69,19 @@ class SalesOrdersViewModel(
     private val _selectedFulfillmentStatus = MutableStateFlow<FulfillmentStatus?>(null)
     val selectedFulfillmentStatus: StateFlow<FulfillmentStatus?> = _selectedFulfillmentStatus.asStateFlow()
 
+    private val _selectedDateMillis = MutableStateFlow<Long?>(null)
+    val selectedDateMillis: StateFlow<Long?> = _selectedDateMillis.asStateFlow()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val orders: StateFlow<List<SalesOrder>> = combine(
         tenantState,
         _searchQuery,
         _selectedPaymentStatus,
-        _selectedFulfillmentStatus
-    ) { state, query, payStatus, fulStatus ->
-        Tuple4(state.activeOrgId, state.activeStoreId, query, Pair(payStatus, fulStatus))
-    }.flatMapLatest { (orgId, storeId, query, statusPair) ->
+        _selectedFulfillmentStatus,
+        _selectedDateMillis
+    ) { state, query, payStatus, fulStatus, dateMillis ->
+        Tuple5(state.activeOrgId, state.activeStoreId, query, Pair(payStatus, fulStatus), dateMillis)
+    }.flatMapLatest { (orgId, storeId, query, statusPair, dateMillis) ->
         val (payStatus, fulStatus) = statusPair
         salesOrderRepository.getOrdersByStore(orgId, storeId).map { list ->
             list.filter { order ->
@@ -88,7 +92,13 @@ class SalesOrdersViewModel(
                 val matchesPay = payStatus == null || order.paymentStatus == payStatus
                 val matchesFul = fulStatus == null || order.fulfillmentStatus == fulStatus
 
-                matchesQuery && matchesPay && matchesFul
+                val matchesDate = if (dateMillis != null) {
+                    val orderJalali = com.braveboy.resto.util.PersianFormatter.toJalaliParts(order.createdAt)
+                    val filterJalali = com.braveboy.resto.util.PersianFormatter.toJalaliParts(dateMillis)
+                    orderJalali == filterJalali
+                } else true
+
+                matchesQuery && matchesPay && matchesFul && matchesDate
             }
         }
     }.stateIn(
@@ -160,6 +170,10 @@ class SalesOrdersViewModel(
         }
     }
 
+    fun setSelectedDateFilter(dateMillis: Long?) {
+        _selectedDateMillis.value = dateMillis
+    }
+
     fun clearSnackbarMessage() {
         _snackbarMessage.value = null
     }
@@ -174,10 +188,11 @@ class SalesOrdersViewModel(
         }
     }
 
-    private data class Tuple4<A, B, C, D>(
+    private data class Tuple5<A, B, C, D, E>(
         val a: A,
         val b: B,
         val c: C,
-        val d: D
+        val d: D,
+        val e: E
     )
 }

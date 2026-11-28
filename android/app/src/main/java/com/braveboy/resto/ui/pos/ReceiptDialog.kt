@@ -70,7 +70,7 @@ fun ReceiptDialog(
     onDismiss: () -> Unit,
     customerPhone: String = "",
     storeName: String = "فروشگاه",
-    storePhone: String = "۰۲۱-۸۸۸۸۹۹۹۹",
+    storePhone: String = "",
     currencyUnit: String = stringResource(R.string.currency_unit),
     invoiceNumber: Long? = null,
     saleCogs: Long? = null,
@@ -79,10 +79,13 @@ fun ReceiptDialog(
     val dateStr = formatShamsiDate(order.createdAt, isPersian = true)
     val context = LocalContext.current
 
-    val shareText = remember(order, currencyUnit) {
+    val rawInvoiceNumber = order.orderNumber.ifBlank { invoiceNumber?.toString() ?: "" }
+    val displayInvoiceNumber = toPersianDigits(rawInvoiceNumber)
+
+    val shareText = remember(order, currencyUnit, rawInvoiceNumber) {
         val sb = StringBuilder()
         sb.appendLine("🧾 فاکتور رسمی Resto")
-        sb.appendLine("شماره فاکتور: ${order.orderNumber}")
+        sb.appendLine("شماره فاکتور: $displayInvoiceNumber")
         sb.appendLine("تاریخ: $dateStr")
         sb.appendLine("مشتری: ${order.customerName}")
         sb.appendLine("-------------------------")
@@ -125,7 +128,7 @@ fun ReceiptDialog(
 
     fun printReceiptHtml() {
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-        val jobName = "Resto_Receipt_${order.orderNumber}"
+        val jobName = "Resto_Receipt_$rawInvoiceNumber"
 
         val itemsHtml = StringBuilder()
         order.items.forEach { item ->
@@ -194,7 +197,7 @@ fun ReceiptDialog(
             </head>
             <body>
                 <div class="title">فاکتور رسمی فروشگاه</div>
-                <div class="subtitle">شماره فاکتور: ${order.orderNumber}</div>
+                <div class="subtitle">شماره فاکتور: $displayInvoiceNumber</div>
                 <div class="info-row">تاریخ: $dateStr</div>
                 <div class="info-row">مشتری: ${order.customerName}</div>
                 ${if (customerPhone.isNotBlank()) "<div class=\"info-row\">تلفن: ${toPersianDigits(customerPhone)}</div>" else ""}
@@ -350,7 +353,7 @@ fun ReceiptDialog(
                             Column {
                                 Text(
                                     // یک شماره فاکتور: شماره سفارشی اگر ثبت شده باشد، وگرنه شماره سفارش (P3-01)
-                                    text = "شماره فاکتور: ${toPersianDigits((invoiceNumber ?: order.orderNumber).toString())}",
+                                    text = "شماره فاکتور: $displayInvoiceNumber",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,

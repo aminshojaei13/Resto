@@ -336,4 +336,13 @@
     <string name="ledger_category_label">دسته‌بندی تراکنش</string>
     <string name="purchase_quantity_label">تعداد خرید</string>
     <string name="customer_name_optional_label">نام و نام خانوادگی (اختیاری؛ در صورت خالی بودن «بی نام» ثبت می‌شود)</string>
+    <string name="cd_avatar">تصویر کاربر</string>
+    <string name="cd_change_photo">تغییر تصویر</string>
+    <string name="cd_resto_logo">لوگوی Resto</string>
+    <string name="cd_user_avatar">تصویر کاربر</string>
+    <string name="cd_back">بازگشت</string>
+    <string name="cd_search">جستجو</string>
+    <string name="cd_clear">پاک کردن</string>
+    <string name="cd_toggle">تغییر وضعیت</string>
+    <string name="cd_close">بستن</string>
 </resources>

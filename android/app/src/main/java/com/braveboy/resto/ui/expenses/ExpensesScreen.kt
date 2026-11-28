@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCard
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material3.DropdownMenuItem
@@ -416,16 +417,29 @@ fun ExpenseFormDialog(
                 placeholder = "0"
             )
 
-            // Date input (Persian calendar label, Gregorian picker)
-            Box {
+            // Date input
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isDatePickerOpen = true }
+            ) {
                 RestoTextField(
                     value = PersianFormatter.formatShamsiDate(occurredOn),
                     onValueChange = {},
-                    label = "تاریخ"
+                    readOnly = true,
+                    enabled = false,
+                    label = "تاریخ وقوع (شمسی)",
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 )
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .matchParentSize()
                         .clickable { isDatePickerOpen = true }
                 )
             }

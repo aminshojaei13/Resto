@@ -14,10 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
+import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,7 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -71,16 +77,31 @@ fun SalesOrdersScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedPaymentStatus by viewModel.selectedPaymentStatus.collectAsState()
     val selectedFulfillmentStatus by viewModel.selectedFulfillmentStatus.collectAsState()
+    val selectedDateMillis by viewModel.selectedDateMillis.collectAsState()
     val orders by viewModel.orders.collectAsState()
     val selectedOrderForDetail by viewModel.selectedOrderForDetail.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
 
+    var isDatePickerOpen by remember { mutableStateOf(false) }
+
+    if (isDatePickerOpen) {
+        PersianDatePickerDialog(
+            initialMillis = selectedDateMillis ?: System.currentTimeMillis(),
+            onDismiss = { isDatePickerOpen = false },
+            onConfirm = { selected ->
+                viewModel.setSelectedDateFilter(selected)
+                isDatePickerOpen = false
+            }
+        )
+    }
+
     SalesOrdersScreenContent(
         searchQuery = searchQuery,
         selectedPaymentStatus = selectedPaymentStatus,
         selectedFulfillmentStatus = selectedFulfillmentStatus,
+        selectedDateMillis = selectedDateMillis,
         orders = orders,
         selectedOrderForDetail = selectedOrderForDetail,
         snackbarMessage = snackbarMessage,
@@ -90,6 +111,8 @@ fun SalesOrdersScreen(
         onStatusFilterChange = viewModel::setStatusFilter,
         onPaymentStatusFilterChange = viewModel::filterPaymentStatus,
         onFulfillmentStatusFilterChange = viewModel::filterFulfillmentStatus,
+        onOpenDatePicker = { isDatePickerOpen = true },
+        onClearDateFilter = { viewModel.setSelectedDateFilter(null) },
         onSelectOrderForDetail = viewModel::selectOrderForDetail,
         onUpdateOrderStatus = viewModel::updateOrderStatus,
         onClearSnackbarMessage = viewModel::clearSnackbarMessage,
@@ -103,6 +126,7 @@ fun SalesOrdersScreenContent(
     searchQuery: String,
     selectedPaymentStatus: PaymentStatus?,
     selectedFulfillmentStatus: FulfillmentStatus?,
+    selectedDateMillis: Long? = null,
     orders: List<SalesOrder>,
     selectedOrderForDetail: SalesOrder?,
     snackbarMessage: String?,
@@ -112,6 +136,8 @@ fun SalesOrdersScreenContent(
     onStatusFilterChange: (PaymentStatus?, FulfillmentStatus?) -> Unit,
     onPaymentStatusFilterChange: (PaymentStatus) -> Unit,
     onFulfillmentStatusFilterChange: (FulfillmentStatus) -> Unit,
+    onOpenDatePicker: () -> Unit = {},
+    onClearDateFilter: () -> Unit = {},
     onSelectOrderForDetail: (SalesOrder?) -> Unit,
     onUpdateOrderStatus: (orderId: String, paymentStatus: PaymentStatus?, fulfillmentStatus: FulfillmentStatus?) -> Unit,
     onClearSnackbarMessage: () -> Unit,
@@ -158,10 +184,24 @@ fun SalesOrdersScreenContent(
 
             Spacer(modifier = Modifier.height(RestoSpacing.xs))
 
-            // FILTER TABS
+            // FILTER TABS (P3-05: حاشیهٔ کافی و اسکرول به چیپ انتخاب‌شده)
+            val chipListState = rememberLazyListState()
+            val selectedChipIndex = listOf(
+                selectedPaymentStatus == null && selectedFulfillmentStatus == null,
+                selectedFulfillmentStatus == FulfillmentStatus.PENDING,
+                selectedFulfillmentStatus == FulfillmentStatus.PROCESSING,
+                selectedFulfillmentStatus == FulfillmentStatus.COMPLETED,
+                selectedPaymentStatus == PaymentStatus.PAID,
+                selectedPaymentStatus == PaymentStatus.PENDING,
+                selectedFulfillmentStatus == FulfillmentStatus.CANCELLED
+            ).indexOfFirst { it }
+            LaunchedEffect(selectedChipIndex) {
+                if (selectedChipIndex >= 0) chipListState.animateScrollToItem(selectedChipIndex)
+            }
             LazyRow(
+                state = chipListState,
                 horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs),
-                contentPadding = PaddingValues(horizontal = 4.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 item {
@@ -219,6 +259,25 @@ fun SalesOrdersScreenContent(
                         onClick = { onFulfillmentStatusFilterChange(FulfillmentStatus.CANCELLED) }
                     )
                 }
+
+                item {
+                    val dateChipText = if (selectedDateMillis != null) {
+                        "تاریخ: ${PersianFormatter.formatShamsiDate(selectedDateMillis)}"
+                    } else {
+                        "فیلتر تاریخ"
+                    }
+                    RestoChip(
+                        text = dateChipText,
+                        selected = selectedDateMillis != null,
+                        onClick = {
+                            if (selectedDateMillis != null) {
+                                onClearDateFilter()
+                            } else {
+                                onOpenDatePicker()
+                            }
+                        }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(RestoSpacing.sm))
@@ -233,7 +292,8 @@ fun SalesOrdersScreenContent(
                 // اگر فیلتر یا جستجو فعال است، وضعیت واقعی را نشان بده نه «هیچ سفارشی ثبت نشده» (P3-06)
                 val isFiltered = searchQuery.isNotBlank() ||
                     selectedPaymentStatus != null ||
-                    selectedFulfillmentStatus != null
+                    selectedFulfillmentStatus != null ||
+                    selectedDateMillis != null
                 if (isFiltered) {
                     RestoEmptyState(
                         title = stringResource(R.string.no_filtered_orders_title),
@@ -243,6 +303,7 @@ fun SalesOrdersScreenContent(
                         onActionClick = {
                             onSearchQueryChange("")
                             onStatusFilterChange(null, null)
+                            onClearDateFilter()
                         }
                     )
                 } else {

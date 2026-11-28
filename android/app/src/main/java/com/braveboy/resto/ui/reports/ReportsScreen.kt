@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +48,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -103,7 +105,28 @@ fun ReportsScreen(
     val context = LocalContext.current
     val selectedTab by viewModel.selectedTab.collectAsState()
     val selectedTimeFrame by viewModel.selectedTimeFrame.collectAsState()
+    val customDateRange by viewModel.customDateRange.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+
+    var isDatePickerOpen by remember { mutableStateOf(false) }
+    var isSelectingStartDate by remember { mutableStateOf(true) }
+    var pendingStartDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    if (isDatePickerOpen) {
+        PersianDatePickerDialog(
+            initialMillis = if (isSelectingStartDate) pendingStartDateMillis else (customDateRange?.second ?: System.currentTimeMillis()),
+            onDismiss = { isDatePickerOpen = false },
+            onConfirm = { selectedMillis ->
+                if (isSelectingStartDate) {
+                    pendingStartDateMillis = selectedMillis
+                    isSelectingStartDate = false
+                } else {
+                    viewModel.setCustomDateRange(pendingStartDateMillis, selectedMillis)
+                    isDatePickerOpen = false
+                }
+            }
+        )
+    }
 
     val comprehensiveData by viewModel.comprehensiveData.collectAsState()
     val salesData by viewModel.salesData.collectAsState()
@@ -142,6 +165,7 @@ fun ReportsScreen(
             modifier = Modifier.padding(top = innerPadding.calculateTopPadding()),
             selectedTab = selectedTab,
             selectedTimeFrame = selectedTimeFrame,
+            customDateRange = customDateRange,
             comprehensiveData = comprehensiveData,
             salesData = salesData,
             productReport = productReport,
@@ -153,7 +177,18 @@ fun ReportsScreen(
             customersData = customersData,
             currencyUnit = currencyUnit,
             onSelectTab = { viewModel.selectTab(it) },
-            onSelectTimeFrame = { viewModel.selectTimeFrame(it) },
+            onSelectTimeFrame = { tf ->
+                if (tf == ReportTimeFrame.CUSTOM) {
+                    isSelectingStartDate = true
+                    isDatePickerOpen = true
+                } else {
+                    viewModel.selectTimeFrame(tf)
+                }
+            },
+            onOpenCustomDatePicker = {
+                isSelectingStartDate = true
+                isDatePickerOpen = true
+            },
             onExportPdf = {
                 viewModel.exportReportToPdf(context) { file ->
                     ReportExportManager.shareFile(context, file, "application/pdf")
@@ -173,6 +208,7 @@ fun ReportsScreenContent(
     modifier: Modifier = Modifier,
     selectedTab: ReportTab,
     selectedTimeFrame: ReportTimeFrame,
+    customDateRange: Pair<Long, Long>? = null,
     comprehensiveData: ComprehensiveReportData,
     salesData: SalesReportData,
     inventoryData: InventoryReportData,
@@ -185,10 +221,17 @@ fun ReportsScreenContent(
     stockReport: List<com.braveboy.resto.domain.report.StockReportRow> = emptyList(),
     onSelectTab: (ReportTab) -> Unit = {},
     onSelectTimeFrame: (ReportTimeFrame) -> Unit = {},
+    onOpenCustomDatePicker: () -> Unit = {},
     onExportPdf: () -> Unit = {},
     onExportCsv: () -> Unit = {}
 ) {
     var timeFrameDropdownExpanded by remember { mutableStateOf(false) }
+
+    val timeFrameLabel = if (selectedTimeFrame == ReportTimeFrame.CUSTOM && customDateRange != null) {
+        "${PersianFormatter.formatShamsiDate(customDateRange.first)} تا ${PersianFormatter.formatShamsiDate(customDateRange.second)}"
+    } else {
+        selectedTimeFrame.labelFa
+    }
 
     Column(
         modifier = modifier
@@ -226,7 +269,7 @@ fun ReportsScreenContent(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = selectedTimeFrame.labelFa,
+                            text = timeFrameLabel,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -249,7 +292,11 @@ fun ReportsScreenContent(
                         DropdownMenuItem(
                             text = { Text(tf.labelFa) },
                             onClick = {
-                                onSelectTimeFrame(tf)
+                                if (tf == ReportTimeFrame.CUSTOM) {
+                                    onOpenCustomDatePicker()
+                                } else {
+                                    onSelectTimeFrame(tf)
+                                }
                                 timeFrameDropdownExpanded = false
                             }
                         )
@@ -317,9 +364,15 @@ fun ReportsScreenContent(
         Spacer(modifier = Modifier.height(12.dp))
 
         // UNCLUTTERED SINGLE SEGMENTED TABS BAR
+        // P3-04: حاشیهٔ کافی و اسکرول به تب انتخاب‌شده
+        val tabsListState = rememberLazyListState()
+        LaunchedEffect(selectedTab) {
+            tabsListState.animateScrollToItem(ReportTab.entries.indexOf(selectedTab).coerceAtLeast(0))
+        }
         LazyRow(
+            state = tabsListState,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(horizontal = 4.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(ReportTab.entries.size) { idx ->
@@ -511,7 +564,10 @@ private fun ComprehensiveReportView(
                     text = "${PersianFormatter.formatTomans(data.netProfit)} $currencyUnit",
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    // P2-11: مقدار در عرض‌های باریک خط می‌شود و قطع نمی‌شود
+                    maxLines = 2,
+                    softWrap = true
                 )
 
                 Row(

@@ -1,5 +1,8 @@
 package com.braveboy.resto.ui.theme
 
+import androidx.compose.ui.res.stringResource
+import com.braveboy.resto.R
+
 import android.view.MotionEvent
 import androidx.annotation.FloatRange
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -194,7 +197,7 @@ fun CircularRevealAnimationPreview() {
                     Icon(
                         modifier = Modifier.size(120.dp),
                         imageVector = if (!isDark) Icons.Default.DarkMode else Icons.Default.LightMode,
-                        contentDescription = "Toggle",
+                        contentDescription = stringResource(R.string.cd_toggle),
                     )
                 }
             }

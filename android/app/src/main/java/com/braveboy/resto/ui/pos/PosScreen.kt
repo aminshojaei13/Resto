@@ -424,7 +424,7 @@ fun PosScreen(
                     }
                 },
                 currencyUnit = currencyUnit,
-                invoiceNumber = lastSale?.number,
+                invoiceNumber = order.orderNumber.toLongOrNull() ?: lastSale?.number,
                 saleCogs = lastSale?.preview?.cogsTotal,
                 saleProfit = lastSale?.preview?.profit
             )

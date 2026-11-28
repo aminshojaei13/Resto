@@ -44,4 +44,13 @@ class MoneyAdapterTest {
         assertEquals(-1.1652, MoneyAdapter.marginPercent(-4_483_900L, 3_848_100L)!!, 0.0001)
         assertNull(MoneyAdapter.marginPercent(1_000L, 0L))
     }
+
+    @Test
+    fun `tax fraction converts to basis points (P1-01 regression)`() {
+        assertEquals(900, MoneyAdapter.fractionToBasisPoints(0.09))
+        assertEquals(1500, MoneyAdapter.fractionToBasisPoints(0.15))
+        assertEquals(0, MoneyAdapter.fractionToBasisPoints(0.0))
+        // ۹٪ به‌عنوان درصد و کسر مقدار متفاوتی می‌دهد؛ مسیر کسر باید همیشه ۹۰۰ بدهد
+        assertEquals(9, MoneyAdapter.percentToBasisPoints(0.09))
+    }
 }

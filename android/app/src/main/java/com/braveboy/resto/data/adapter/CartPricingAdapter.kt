@@ -21,7 +21,7 @@ object CartPricingAdapter {
 
         val discountBasisPoints = MoneyAdapter.percentToBasisPoints(item.discountPercent)
         val discount = if (discountBasisPoints > 0) Discount.percent(discountBasisPoints) else Discount.NONE
-        val taxRateBasisPoints = MoneyAdapter.percentToBasisPoints(item.taxRate)
+        val taxRateBasisPoints = MoneyAdapter.fractionToBasisPoints(item.taxRate)
 
         return InvoiceCalculator.calcLine(
             qty = item.quantity,

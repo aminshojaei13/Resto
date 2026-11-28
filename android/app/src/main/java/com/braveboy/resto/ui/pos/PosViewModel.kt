@@ -497,7 +497,7 @@ class PosViewModel(
                     qty = item.quantity,
                     unitPriceToman = MoneyAdapter.toLong(item.price),
                     discountBasisPoints = MoneyAdapter.percentToBasisPoints(item.discountPercent),
-                    taxRateBasisPoints = MoneyAdapter.percentToBasisPoints(item.taxRate)
+                    taxRateBasisPoints = MoneyAdapter.fractionToBasisPoints(item.taxRate)
                 )
             },
             taxMode = "LINE",

@@ -1,5 +1,8 @@
 package com.braveboy.resto.ui.tenant
 
+import androidx.compose.ui.res.stringResource
+import com.braveboy.resto.R
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -86,7 +89,7 @@ fun TenantSwitcherModal(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Rounded.Close, contentDescription = "Close")
+                        Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
                     }
                 }
 

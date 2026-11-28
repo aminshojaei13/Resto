@@ -1,5 +1,8 @@
 package com.braveboy.resto.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.braveboy.resto.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
@@ -64,7 +67,7 @@ fun RestoTopBar(
                     IconButton(onClick = { onNavigationClick?.invoke() }) {
                         Icon(
                             imageVector = navigationIcon,
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.cd_back),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
