@@ -42,99 +42,81 @@ fun DashboardStatCard(
     icon: ImageVector,
     modifier: Modifier = Modifier
 ) {
+    val trendColor = if (isPositiveTrend) RestoTheme.colors.success else MaterialTheme.colorScheme.error
+    val trendBg = if (isPositiveTrend) RestoTheme.colors.successContainer else MaterialTheme.colorScheme.errorContainer
+    val trendArrow = if (isPositiveTrend) "↑" else "↓"
+
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Top Row: Icon + Title
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(
-                            0.5.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(8.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                Text(
-                    text = title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Value Text (Responsive size to fit cleanly on narrow screens)
-            // در فونت بزرگ مقدار کامل نمایش داده شود (به جای برش)، حداکثر در دو خط (P2-11)
-            Text(
-                text = value,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2
-            )
-
-            // Trend Row
+            // Top Row: Icon + Title + Trend Pill
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val trendColor = if (isPositiveTrend) RestoTheme.colors.success else MaterialTheme.colorScheme.error
-                val arrow = if (isPositiveTrend) "↑" else "↓"
-
                 Row(
-                    modifier = Modifier.weight(1F),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    Text(
+                        text = title,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Inline Trend Badge
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(trendBg)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = arrow,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = trendColor
-                    )
-                    Text(
-                        modifier = Modifier.fillMaxWidth(),
-                        text = trendText,
-                        fontSize = 11.sp,
+                        text = "$trendArrow $trendText",
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = trendColor
                     )
                 }
-
-                Text(
-                    text = stringResource(R.string.vs_last_month),
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
+
+            // Value Text
+            Text(
+                text = value,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -151,7 +133,7 @@ fun DashboardStatCardsRow(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         DashboardStatCard(
             title = stringResource(R.string.net_profit_title),
@@ -180,8 +162,12 @@ fun DashboardStatCardsRowPreview() {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Box(modifier = Modifier.padding(12.dp)) {
                 DashboardStatCardsRow(
-                    netProfitValue = "۰ تومان",
-                    totalOrdersValue = "۰"
+                    netProfitValue = "۴٬۵۰۰٬۰۰۰ تومان",
+                    netProfitTrend = "۱۲٪+",
+                    isNetProfitPositive = true,
+                    totalOrdersValue = "۱۴۲",
+                    totalOrdersTrend = "۸٪+",
+                    isTotalOrdersPositive = true
                 )
             }
         }

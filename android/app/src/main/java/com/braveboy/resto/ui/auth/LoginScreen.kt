@@ -51,11 +51,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.tooling.preview.Preview
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.ui.theme.RestoTheme
 import androidx.compose.foundation.layout.imePadding
 
 @Composable
@@ -66,6 +68,28 @@ fun LoginScreen(
     onNavigateToBusinessSetup: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+
+    LoginScreenContent(
+        modifier = modifier,
+        uiState = uiState,
+        onEmailChanged = viewModel::onEmailChanged,
+        onPasswordChanged = viewModel::onPasswordChanged,
+        onLogin = viewModel::login,
+        onLoginSuccess = onLoginSuccess,
+        onNavigateToBusinessSetup = onNavigateToBusinessSetup
+    )
+}
+
+@Composable
+fun LoginScreenContent(
+    modifier: Modifier = Modifier,
+    uiState: LoginUiState,
+    onEmailChanged: (String) -> Unit,
+    onPasswordChanged: (String) -> Unit,
+    onLogin: () -> Unit,
+    onLoginSuccess: () -> Unit,
+    onNavigateToBusinessSetup: () -> Unit
+) {
     val focusManager = LocalFocusManager.current
     var isPasswordVisible by remember { mutableStateOf(false) }
 
@@ -162,7 +186,7 @@ fun LoginScreen(
                                     )
                                     Spacer(modifier = Modifier.width(RestoSpacing.xs))
                                     Text(
-                                        text = uiState.errorMessage ?: "",
+                                        text = uiState.errorMessage,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
@@ -173,7 +197,7 @@ fun LoginScreen(
                         // Email input
                         RestoTextField(
                             value = uiState.email,
-                            onValueChange = { viewModel.onEmailChanged(it) },
+                            onValueChange = onEmailChanged,
                             label = "ایمیل (برای همگام‌سازی ابری)",
                             placeholder = "admin@gmail.com",
                             leadingIcon = Icons.Rounded.Email,
@@ -190,7 +214,7 @@ fun LoginScreen(
                         // Password input
                         RestoTextField(
                             value = uiState.password,
-                            onValueChange = { viewModel.onPasswordChanged(it) },
+                            onValueChange = onPasswordChanged,
                             label = "رمز عبور",
                             placeholder = "••••••••",
                             leadingIcon = Icons.Rounded.Lock,
@@ -211,7 +235,7 @@ fun LoginScreen(
                             keyboardActions = KeyboardActions(
                                 onDone = {
                                     focusManager.clearFocus()
-                                    viewModel.login()
+                                    onLogin()
                                 }
                             ),
                             enabled = !uiState.isLoading,
@@ -225,7 +249,7 @@ fun LoginScreen(
                             text = "ورود به حساب کاربری ابری",
                             onClick = {
                                 focusManager.clearFocus()
-                                viewModel.login()
+                                onLogin()
                             },
                             isLoading = uiState.isLoading,
                             enabled = !uiState.isLoading,
@@ -276,5 +300,20 @@ fun LoginScreen(
                 )
             }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun LoginScreenPreview() {
+    RestoTheme {
+        LoginScreenContent(
+            uiState = LoginUiState(),
+            onEmailChanged = {},
+            onPasswordChanged = {},
+            onLogin = {},
+            onLoginSuccess = {},
+            onNavigateToBusinessSetup = {}
+        )
     }
 }

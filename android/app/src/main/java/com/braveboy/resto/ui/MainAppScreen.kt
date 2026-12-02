@@ -13,22 +13,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Domain
 import androidx.compose.material.icons.rounded.Inventory
@@ -38,18 +32,12 @@ import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +68,8 @@ import com.braveboy.resto.ui.customer.CustomerScreen
 import com.braveboy.resto.ui.customer.CustomerViewModel
 import com.braveboy.resto.ui.dashboard.DashboardScreen
 import com.braveboy.resto.ui.dashboard.DashboardViewModel
+import com.braveboy.resto.ui.dashboard.components.DashboardQuickAction
+import com.braveboy.resto.ui.dashboard.components.DashboardQuickActionGroup
 import com.braveboy.resto.ui.expenses.ExpensesScreen
 import com.braveboy.resto.ui.expenses.ExpensesViewModel
 import com.braveboy.resto.ui.inventory.InventoryScreen
@@ -98,7 +88,6 @@ import com.braveboy.resto.ui.settings.SettingsScreen
 import com.braveboy.resto.ui.supplier.SupplierScreen
 import com.braveboy.resto.ui.supplier.SupplierViewModel
 import com.braveboy.resto.ui.tenant.TenantSwitcherModal
-import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.util.LocalBackupManager
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
@@ -143,11 +132,12 @@ fun MainAppScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var isTenantSwitcherOpen by remember { mutableStateOf(false) }
-    var isMoreMenuOpen by remember { mutableStateOf(false) }
+    var isQuickPanelExpanded by rememberSaveable { mutableStateOf(false) }
     var showUnsyncedLogoutWarningDialog by remember { mutableStateOf(false) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
 
     fun navigateTo(destination: MainDestination) {
+        isQuickPanelExpanded = false
         navigationStack = if (destination == MainDestination.ACCOUNTING) {
             listOf(MainDestination.ACCOUNTING)
         } else {
@@ -156,8 +146,8 @@ fun MainAppScreen(
     }
 
     fun navigateBack() {
-        if (isMoreMenuOpen) {
-            isMoreMenuOpen = false
+        if (isQuickPanelExpanded) {
+            isQuickPanelExpanded = false
         } else if (isTenantSwitcherOpen) {
             isTenantSwitcherOpen = false
         } else if (currentDestination != MainDestination.ACCOUNTING) {
@@ -167,7 +157,7 @@ fun MainAppScreen(
     }
 
     val isBackHandlerEnabled =
-        isMoreMenuOpen || isTenantSwitcherOpen || currentDestination != MainDestination.ACCOUNTING
+        isQuickPanelExpanded || isTenantSwitcherOpen || currentDestination != MainDestination.ACCOUNTING
 
     BackHandler(enabled = isBackHandlerEnabled) {
         navigateBack()
@@ -284,6 +274,75 @@ fun MainAppScreen(
         )
     )
 
+    val dashboardQuickGroups = listOf(
+        DashboardQuickActionGroup(
+            title = "فروش",
+            actions = listOf(
+                DashboardQuickAction(
+                    stringResource(R.string.quick_view_orders),
+                    MainDestination.ORDERS.icon
+                ) { navigateTo(MainDestination.ORDERS) },
+                DashboardQuickAction(
+                    stringResource(R.string.quick_import_dropshipping),
+                    MainDestination.MESSAGES.icon
+                ) { navigateTo(MainDestination.MESSAGES) },
+                DashboardQuickAction(
+                    MainDestination.CUSTOMERS.titleFa,
+                    MainDestination.CUSTOMERS.icon
+                ) { navigateTo(MainDestination.CUSTOMERS) }
+            )
+        ),
+        DashboardQuickActionGroup(
+            title = "کالا و خرید",
+            actions = listOf(
+                DashboardQuickAction(
+                    stringResource(R.string.quick_add_product),
+                    Icons.Rounded.Add
+                ) {
+                    inventoryViewModel.openAddProductDialog()
+                    navigateTo(MainDestination.INVENTORY)
+                },
+                DashboardQuickAction(
+                    MainDestination.PURCHASES.titleFa,
+                    MainDestination.PURCHASES.icon
+                ) { navigateTo(MainDestination.PURCHASES) },
+                DashboardQuickAction(
+                    MainDestination.SUPPLIERS.titleFa,
+                    MainDestination.SUPPLIERS.icon
+                ) { navigateTo(MainDestination.SUPPLIERS) }
+            )
+        ),
+        DashboardQuickActionGroup(
+            title = "مالی",
+            actions = listOf(
+                DashboardQuickAction(
+                    stringResource(R.string.quick_record_financial_doc),
+                    Icons.Rounded.Payments
+                ) {
+                    isQuickPanelExpanded = false
+                    dashboardViewModel.openRecordEntryDialog()
+                },
+                DashboardQuickAction(
+                    MainDestination.EXPENSES.titleFa,
+                    MainDestination.EXPENSES.icon
+                ) { navigateTo(MainDestination.EXPENSES) }
+            )
+        ),
+        DashboardQuickActionGroup(
+            title = "سیستم",
+            actions = listOf(
+                DashboardQuickAction(
+                    MainDestination.SETTINGS.titleFa,
+                    MainDestination.SETTINGS.icon
+                ) { navigateTo(MainDestination.SETTINGS) },
+                DashboardQuickAction(
+                    stringResource(R.string.switch_tenant),
+                    Icons.Rounded.Storefront
+                ) { isTenantSwitcherOpen = true }
+            )
+        )
+    )
+
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
         val isImeVisible = WindowInsets.isImeVisible
         Scaffold(
@@ -293,15 +352,14 @@ fun MainAppScreen(
                 if (!isImeVisible) {
                     RestoBottomNav(
                         currentDestination = currentDestination,
-                        onDestinationSelected = { navigateTo(it) },
-                        onMoreClick = { isMoreMenuOpen = true }
+                        onDestinationSelected = { navigateTo(it) }
                     )
                 }
             }
         ) { innerPadding ->
             Box(
                 modifier = Modifier
-                    .padding(bottom = innerPadding.calculateBottomPadding())
+                    .padding(innerPadding)
                     .fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
             ) {
@@ -319,6 +377,9 @@ fun MainAppScreen(
                             DashboardScreen(
                                 viewModel = dashboardViewModel,
                                 tenantPreferences = appContainer.tenantPreferences,
+                                quickGroups = dashboardQuickGroups,
+                                isQuickPanelExpanded = isQuickPanelExpanded,
+                                onQuickPanelExpandedChange = { isQuickPanelExpanded = it },
                                 onNavigateToDestination = { dest, openAddProduct ->
                                     if (openAddProduct) {
                                         inventoryViewModel.openAddProductDialog()
@@ -484,124 +545,6 @@ fun MainAppScreen(
                 }
             }
 
-        }
-
-        // Secondary Modules Bottom Sheet
-        if (isMoreMenuOpen) {
-            val moreMenuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { isMoreMenuOpen = false },
-                sheetState = moreMenuSheetState,
-                shape = RestoShapes.extraLarge,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentWindowInsets = { BottomSheetDefaults.windowInsets }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = RestoSpacing.lg)
-                        .padding(top = RestoSpacing.sm)
-                        .navigationBarsPadding()
-                ) {
-                    Text(
-                        text = stringResource(R.string.business_operations_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = stringResource(R.string.business_operations_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(RestoSpacing.md))
-
-                    val secondaryDestinations = listOf(
-                        MainDestination.REPORTS,
-                        MainDestination.PURCHASES,
-                        MainDestination.CUSTOMERS,
-                        MainDestination.SUPPLIERS,
-                        MainDestination.EXPENSES,
-                        MainDestination.MESSAGES,
-                        MainDestination.SETTINGS
-                    )
-
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(secondaryDestinations) { dest ->
-                            val isSelected = currentDestination == dest
-                            Card(
-                                onClick = {
-                                    navigateTo(dest)
-                                    isMoreMenuOpen = false
-                                },
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
-                                ),
-                                shape = RestoShapes.medium,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(RestoSpacing.md),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = dest.icon,
-                                        contentDescription = null,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(RestoSpacing.sm))
-                                    Text(
-                                        text = dest.titleFa,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(2) }) {
-                            Card(
-                                onClick = {
-                                    isMoreMenuOpen = false
-                                    isTenantSwitcherOpen = true
-                                },
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                                ),
-                                shape = RestoShapes.medium,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(RestoSpacing.md),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Storefront,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                    Spacer(modifier = Modifier.width(RestoSpacing.sm))
-                                    Text(
-                                        text = stringResource(R.string.switch_tenant),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(RestoSpacing.md))
-                }
-            }
         }
 
         if (isTenantSwitcherOpen) {

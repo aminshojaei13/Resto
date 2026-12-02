@@ -23,8 +23,8 @@ android {
         applicationId = "com.braveboy.resto"
         minSdk = 24
         targetSdk = 36
-        versionCode = 100050
-        versionName = "1.0.5"
+        versionCode = 100060
+        versionName = "1.0.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

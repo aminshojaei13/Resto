@@ -10,8 +10,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -82,20 +84,17 @@ class MainActivity : ComponentActivity() {
                 animationSpec = tween(durationMillis = 650)
             ) { darkTheme ->
                 RestoTheme(darkTheme = darkTheme) {
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                    ) { paddingValues ->
+                    Surface(
+                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                    ) {
                         if (isSignedIn == null || tenantState == null || isDarkModeNullable == null) {
-                            RestoSplashScreen(
-                                modifier = Modifier.padding(paddingValues)
-                            )
+                            RestoSplashScreen()
                         } else {
                             val hasActiveWorkspace =
                                 isSignedIn || tenantState.activeOrgId.isNotBlank()
 
                             if (hasActiveWorkspace && !isOnlineLoginRequested) {
                                 MainAppScreen(
-                                    modifier = Modifier.padding(paddingValues),
                                     appContainer = appContainer,
                                     initialSharedText = pendingImport?.rawText
                                 )
@@ -104,7 +103,6 @@ class MainActivity : ComponentActivity() {
                                     factory = LoginViewModel.Factory(appContainer.authRepository)
                                 )
                                 LoginScreen(
-                                    modifier = Modifier.padding(paddingValues),
                                     viewModel = loginViewModel,
                                     onLoginSuccess = {
                                         isOnlineLoginRequested = false
@@ -118,7 +116,7 @@ class MainActivity : ComponentActivity() {
                                     factory = BusinessSetupViewModel.Factory(appContainer.authRepository)
                                 )
                                 BusinessSetupScreen(
-                                    modifier = Modifier.padding(paddingValues),
+                                    modifier = Modifier,
                                     viewModel = setupViewModel,
                                     onSetupSuccess = {
                                         // Workspace created; reacts automatically

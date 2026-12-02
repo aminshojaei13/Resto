@@ -7,24 +7,24 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.automirrored.rounded.MenuOpen
+import androidx.compose.material.icons.automirrored.rounded.ReadMore
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -64,7 +64,8 @@ import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.dashboard.components.DashboardFinancialActivity
 import com.braveboy.resto.ui.dashboard.components.DashboardHeader
-import com.braveboy.resto.ui.dashboard.components.DashboardQuickActions
+import com.braveboy.resto.ui.dashboard.components.DashboardQuickActionGroup
+import com.braveboy.resto.ui.dashboard.components.DashboardQuickSheet
 import com.braveboy.resto.ui.dashboard.components.DashboardRecentOrders
 import com.braveboy.resto.ui.dashboard.components.DashboardRevenueCard
 import com.braveboy.resto.ui.dashboard.components.DashboardStatCardsRow
@@ -79,6 +80,9 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     modifier: Modifier = Modifier,
     tenantPreferences: TenantPreferences? = null,
+    quickGroups: List<DashboardQuickActionGroup> = emptyList(),
+    isQuickPanelExpanded: Boolean = false,
+    onQuickPanelExpandedChange: (Boolean) -> Unit = {},
     onNavigateToDestination: (destination: MainDestination, openAddProduct: Boolean) -> Unit = { _, _ -> }
 ) {
     val tenantState by viewModel.tenantState.collectAsState()
@@ -102,6 +106,9 @@ fun DashboardScreen(
         snackBarMessage = snackBarMessage,
         isSaving = isSaving,
         isDarkMode = isDarkMode,
+        quickGroups = quickGroups,
+        isQuickPanelExpanded = isQuickPanelExpanded,
+        onQuickPanelExpandedChange = onQuickPanelExpandedChange,
         onToggleTheme = {
             scope.launch {
                 tenantPreferences?.setDarkMode(!isDarkMode)
@@ -130,6 +137,9 @@ fun DashboardScreenContent(
     snackBarMessage: String?,
     isSaving: Boolean = false,
     isDarkMode: Boolean = true,
+    quickGroups: List<DashboardQuickActionGroup> = emptyList(),
+    isQuickPanelExpanded: Boolean = false,
+    onQuickPanelExpandedChange: (Boolean) -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onNavigateToDestination: (destination: MainDestination, openAddProduct: Boolean) -> Unit = { _, _ -> },
     onClearSnackbarMessage: () -> Unit = {},
@@ -149,31 +159,42 @@ fun DashboardScreenContent(
 
     @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
     Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .imePadding(),
+        modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackBarHostState) },
-    ) { _ ->
+        topBar = {
+            DashboardHeader(
+                userName = tenantState.userName,
+                userAvatarUrl = tenantState.userAvatarUrl,
+                isDarkMode = isDarkMode,
+                onToggleTheme = onToggleTheme,
+                onProfileClick = {
+                    onNavigateToDestination(MainDestination.SETTINGS, false)
+                }
+            )
+        },
+        floatingActionButton = {
+            if (quickGroups.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { onQuickPanelExpandedChange(true) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ReadMore,
+                        contentDescription = "میانبرها",
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 100.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(innerPadding)
+                .padding(horizontal = 8.dp),
         ) {
-            item {
-                DashboardHeader(
-                    userName = tenantState.userName,
-                    userAvatarUrl = tenantState.userAvatarUrl,
-                    isDarkMode = isDarkMode,
-                    onToggleTheme = onToggleTheme,
-                    onProfileClick = {
-                        onNavigateToDestination(MainDestination.SETTINGS, false)
-                    }
-                )
-            }
-
             item {
                 if (metrics.lowStockCount > 0) {
                     RestoCard(
@@ -211,7 +232,6 @@ fun DashboardScreenContent(
             item {
                 val formattedNetProfit =
                     "${PersianFormatter.formatTomans(metrics.netProfit)} $currencyUnit"
-                // «کل سفارشات» باید کل فروش‌ها باشد، نه فروش امروز
                 val displayOrdersCount = metrics.totalSalesCount
                 val formattedOrdersCount = PersianFormatter.toPersianDigits(displayOrdersCount)
 
@@ -231,7 +251,6 @@ fun DashboardScreenContent(
                 )
             }
 
-            // 3. Total Revenue Card (Dark Forest Green)
             item {
                 val displayRevenue =
                     if (metrics.totalRevenue > 0) metrics.totalRevenue else metrics.todayRevenue
@@ -239,51 +258,22 @@ fun DashboardScreenContent(
                     "${PersianFormatter.formatTomans(displayRevenue)} $currencyUnit"
                 val revenueTrendStr = formatTrendPercentage(metrics.revenueTrendPercent)
 
-                Box {
+                Box(
+                    modifier = Modifier.clickable {
+                        onNavigateToDestination(
+                            MainDestination.REPORTS,
+                            false
+                        )
+                    },
+                ) {
                     DashboardRevenueCard(
                         revenueValue = formattedRevenue,
                         trendText = revenueTrendStr,
                         isPositiveTrend = metrics.revenueTrendPercent >= 0
                     )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(Color.Transparent)
-                            .clickable { onNavigateToDestination(MainDestination.REPORTS, false) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            modifier = Modifier.size(20.dp),
-                            imageVector = Icons.Rounded.Assessment,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
                 }
             }
 
-            // 4. Quick Actions
-            item {
-                DashboardQuickActions(
-                    onNewManualOrderClick = {
-                        onNavigateToDestination(MainDestination.POS, false)
-                    },
-                    onAddProductClick = {
-                        onNavigateToDestination(MainDestination.INVENTORY, true)
-                    },
-                    onImportDropshippingClick = {
-                        onNavigateToDestination(MainDestination.MESSAGES, false)
-                    },
-                    onViewOrdersClick = {
-                        onNavigateToDestination(MainDestination.ORDERS, false)
-                    },
-                    onWithdrawMoneyClick = onOpenRecordEntryDialog
-                )
-            }
-
-            // 5. Recent Orders List
             item {
                 DashboardRecentOrders(
                     orders = recentSalesOrders.take(5),
@@ -297,7 +287,6 @@ fun DashboardScreenContent(
                 )
             }
 
-            // 6. Financial Activity Section
             item {
                 DashboardFinancialActivity(
                     ledgerEntries = ledgerEntries,
@@ -306,9 +295,18 @@ fun DashboardScreenContent(
                 )
             }
         }
+
+        if (quickGroups.isNotEmpty()) {
+            DashboardQuickSheet(
+                isOpen = isQuickPanelExpanded,
+                onDismiss = { onQuickPanelExpandedChange(false) },
+                primaryLabel = stringResource(R.string.quick_new_manual_order),
+                onPrimaryClick = { onNavigateToDestination(MainDestination.POS, false) },
+                groups = quickGroups
+            )
+        }
     }
 
-    // Modern M3 Record Entry Dialog
     if (isRecordEntryDialogOpen) {
         ModernRecordEntryDialog(
             onSubmit = onRecordLedgerEntry,
@@ -350,7 +348,6 @@ private fun ModernRecordEntryDialog(
         onDismissRequest = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.md)) {
-            // Type Segment
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm)
@@ -376,7 +373,6 @@ private fun ModernRecordEntryDialog(
                 )
             }
 
-            // Category Picker
             ExposedDropdownMenuBox(
                 expanded = categoryDropdownExpanded,
                 onExpandedChange = { categoryDropdownExpanded = it }
@@ -428,7 +424,6 @@ private fun ModernRecordEntryDialog(
                 }
             }
 
-            // Amount Input
             RestoTextField(
                 value = amountText,
                 onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
@@ -440,7 +435,6 @@ private fun ModernRecordEntryDialog(
                 placeholder = "0"
             )
 
-            // Description Input
             RestoTextField(
                 value = descriptionText,
                 onValueChange = { descriptionText = it },

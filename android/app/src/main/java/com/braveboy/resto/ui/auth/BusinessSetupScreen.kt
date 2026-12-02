@@ -48,12 +48,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.tooling.preview.Preview
 import com.braveboy.resto.R
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.ui.theme.RestoTheme
 
 @Composable
 fun BusinessSetupScreen(
@@ -63,10 +65,40 @@ fun BusinessSetupScreen(
     onOpenOnlineLogin: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+
+    BusinessSetupScreenContent(
+        modifier = modifier,
+        isSuccess = uiState.isSuccess,
+        storeName = uiState.storeName,
+        ownerName = uiState.ownerName,
+        isLoading = uiState.isLoading,
+        errorMessage = uiState.errorMessage,
+        onStoreNameChanged = viewModel::onStoreNameChanged,
+        onOwnerNameChanged = viewModel::onOwnerNameChanged,
+        onSetupBusiness = viewModel::setupBusiness,
+        onSetupSuccess = onSetupSuccess,
+        onOpenOnlineLogin = onOpenOnlineLogin
+    )
+}
+
+@Composable
+fun BusinessSetupScreenContent(
+    modifier: Modifier = Modifier,
+    isSuccess: Boolean,
+    storeName: String,
+    ownerName: String,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onStoreNameChanged: (String) -> Unit,
+    onOwnerNameChanged: (String) -> Unit,
+    onSetupBusiness: () -> Unit,
+    onSetupSuccess: () -> Unit,
+    onOpenOnlineLogin: () -> Unit
+) {
     val focusManager = LocalFocusManager.current
 
-    LaunchedEffect(uiState.isSuccess) {
-        if (uiState.isSuccess) {
+    LaunchedEffect(isSuccess) {
+        if (isSuccess) {
             onSetupSuccess()
         }
     }
@@ -136,7 +168,7 @@ fun BusinessSetupScreen(
                             .padding(RestoSpacing.lg)
                     ) {
                         // Error notification if present
-                        if (uiState.errorMessage != null) {
+                        if (errorMessage != null) {
                             Surface(
                                 shape = RestoShapes.medium,
                                 color = MaterialTheme.colorScheme.errorContainer,
@@ -156,7 +188,7 @@ fun BusinessSetupScreen(
                                     )
                                     Spacer(modifier = Modifier.width(RestoSpacing.xs))
                                     Text(
-                                        text = uiState.errorMessage ?: "",
+                                        text = errorMessage,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
@@ -166,15 +198,15 @@ fun BusinessSetupScreen(
 
                         // Store Name Input
                         RestoTextField(
-                            value = uiState.storeName,
-                            onValueChange = { viewModel.onStoreNameChanged(it) },
+                            value = storeName,
+                            onValueChange = onStoreNameChanged,
                             label = "نام فروشگاه / کسب‌وکار",
                             placeholder = "مثال: پوشاک ایران",
                             leadingIcon = Icons.Rounded.Storefront,
                             keyboardOptions = KeyboardOptions(
                                 imeAction = ImeAction.Next
                             ),
-                            enabled = !uiState.isLoading,
+                            enabled = !isLoading,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -182,8 +214,8 @@ fun BusinessSetupScreen(
 
                         // Owner Name Input
                         RestoTextField(
-                            value = uiState.ownerName,
-                            onValueChange = { viewModel.onOwnerNameChanged(it) },
+                            value = ownerName,
+                            onValueChange = onOwnerNameChanged,
                             label = "نام و نام خانوادگی مدیر",
                             placeholder = "مثال: ایران علوی",
                             leadingIcon = Icons.Rounded.Person,
@@ -193,10 +225,10 @@ fun BusinessSetupScreen(
                             keyboardActions = KeyboardActions(
                                 onDone = {
                                     focusManager.clearFocus()
-                                    viewModel.setupBusiness()
+                                    onSetupBusiness()
                                 }
                             ),
-                            enabled = !uiState.isLoading,
+                            enabled = !isLoading,
                             modifier = Modifier.fillMaxWidth()
                         )
 
@@ -207,10 +239,10 @@ fun BusinessSetupScreen(
                             text = "شروع به کار (رایگان و آفلاین)",
                             onClick = {
                                 focusManager.clearFocus()
-                                viewModel.setupBusiness()
+                                onSetupBusiness()
                             },
-                            isLoading = uiState.isLoading,
-                            enabled = !uiState.isLoading,
+                            isLoading = isLoading,
+                            enabled = !isLoading,
                             fullWidth = true,
                             variant = RestoButtonVariant.Primary
                         )
@@ -230,5 +262,81 @@ fun BusinessSetupScreen(
                 )
             }
         }
+    }
+}
+
+@Preview(showBackground = true, name = "Default")
+@Composable
+fun BusinessSetupScreenPreview() {
+    RestoTheme {
+        BusinessSetupScreenContent(
+            isSuccess = false,
+            storeName = "",
+            ownerName = "",
+            isLoading = false,
+            errorMessage = null,
+            onStoreNameChanged = {},
+            onOwnerNameChanged = {},
+            onSetupBusiness = {},
+            onSetupSuccess = {},
+            onOpenOnlineLogin = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "With Data")
+@Composable
+fun BusinessSetupScreenWithDataPreview() {
+    RestoTheme {
+        BusinessSetupScreenContent(
+            isSuccess = false,
+            storeName = "پوشاک ایران",
+            ownerName = "ایران علوی",
+            isLoading = false,
+            errorMessage = null,
+            onStoreNameChanged = {},
+            onOwnerNameChanged = {},
+            onSetupBusiness = {},
+            onSetupSuccess = {},
+            onOpenOnlineLogin = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Loading")
+@Composable
+fun BusinessSetupScreenLoadingPreview() {
+    RestoTheme {
+        BusinessSetupScreenContent(
+            isSuccess = false,
+            storeName = "پوشاک ایران",
+            ownerName = "ایران علوی",
+            isLoading = true,
+            errorMessage = null,
+            onStoreNameChanged = {},
+            onOwnerNameChanged = {},
+            onSetupBusiness = {},
+            onSetupSuccess = {},
+            onOpenOnlineLogin = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Error")
+@Composable
+fun BusinessSetupScreenErrorPreview() {
+    RestoTheme {
+        BusinessSetupScreenContent(
+            isSuccess = false,
+            storeName = "",
+            ownerName = "",
+            isLoading = false,
+            errorMessage = "لطفاً نام فروشگاه یا کسب‌وکار خود را وارد کنید.",
+            onStoreNameChanged = {},
+            onOwnerNameChanged = {},
+            onSetupBusiness = {},
+            onSetupSuccess = {},
+            onOpenOnlineLogin = {}
+        )
     }
 }
