@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddBusiness
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalShipping
@@ -30,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
@@ -69,16 +72,17 @@ import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
 import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.components.RestoTopBar
+import com.braveboy.resto.ui.supplier.SupplierFormDialog
 import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
-import java.util.Locale
 
 @Composable
 fun PurchasesScreen(
+    modifier: Modifier = Modifier,
     viewModel: PurchasesViewModel,
-    onBackClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onBackClick: () -> Unit = {}
 ) {
     val tenantState by viewModel.tenantState.collectAsState()
     val purchases by viewModel.purchases.collectAsState()
@@ -142,7 +146,11 @@ fun PurchasesScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(16.dp)
+                    )
                     .padding(14.dp)
             ) {
                 Row(
@@ -207,12 +215,15 @@ fun PurchasesScreen(
     }
 
     // Create Purchase Dialog
+    var isAddSupplierDialogOpen by remember { mutableStateOf(false) }
+
     if (isCreatePurchaseDialogOpen) {
         CreatePurchaseDialog(
             suppliers = suppliers,
             products = products,
             currencyUnit = currencyUnit,
             confirmLoading = isSaving,
+            onAddSupplierClick = { isAddSupplierDialogOpen = true },
             onSubmit = { supplierId, supplierName, items ->
                 viewModel.createPurchase(
                     supplierId = supplierId,
@@ -222,6 +233,19 @@ fun PurchasesScreen(
                 )
             },
             onDismiss = { viewModel.closeCreatePurchaseDialog() }
+        )
+    }
+
+    if (isAddSupplierDialogOpen) {
+        SupplierFormDialog(
+            title = "افزودن فروشنده جدید",
+            initialSupplier = null,
+            onSubmit = { name, email, phone, address ->
+                viewModel.addSupplier(name, email, phone, address)
+                isAddSupplierDialogOpen = false
+            },
+            onDismiss = { isAddSupplierDialogOpen = false },
+            confirmLoading = isSaving
         )
     }
 
@@ -250,10 +274,12 @@ fun PurchaseItemCard(
     val statusText = if (isReceived) {
         stringResource(R.string.received_in_warehouse)
     } else {
-        stringResource(R.string.pending_delivery)
+        stringResource(id = R.string.pending_delivery)
     }
-    val statusBg = if (isReceived) com.braveboy.resto.ui.theme.RestoTheme.colors.successContainer else com.braveboy.resto.ui.theme.RestoTheme.colors.warningContainer
-    val statusTextColor = if (isReceived) com.braveboy.resto.ui.theme.RestoTheme.colors.onSuccessContainer else com.braveboy.resto.ui.theme.RestoTheme.colors.onWarningContainer
+    val statusBg =
+        if (isReceived) com.braveboy.resto.ui.theme.RestoTheme.colors.successContainer else com.braveboy.resto.ui.theme.RestoTheme.colors.warningContainer
+    val statusTextColor =
+        if (isReceived) com.braveboy.resto.ui.theme.RestoTheme.colors.onSuccessContainer else com.braveboy.resto.ui.theme.RestoTheme.colors.onWarningContainer
 
     val formattedAmount = "${PersianFormatter.formatTomans(purchase.totalAmount)} $currencyUnit"
     val dateStr = PersianFormatter.formatShamsiDateTime(purchase.createdAt)
@@ -296,11 +322,12 @@ fun PurchaseItemCard(
                 )
             }
 
-            val supplierDisplayName = if (purchase.supplierName.isNotBlank() && purchase.supplierName != "Supplier") {
-                purchase.supplierName
-            } else {
-                stringResource(R.string.unnamed_supplier)
-            }
+            val supplierDisplayName =
+                if (purchase.supplierName.isNotBlank() && purchase.supplierName != "Supplier") {
+                    purchase.supplierName
+                } else {
+                    stringResource(R.string.unnamed_supplier)
+                }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -361,6 +388,7 @@ fun CreatePurchaseDialog(
     currencyUnit: String,
     onSubmit: (supplierId: String, supplierName: String, items: List<PurchaseItem>) -> Unit,
     onDismiss: () -> Unit,
+    onAddSupplierClick: () -> Unit = {},
     confirmLoading: Boolean = false
 ) {
     val unnamedSupplierText = stringResource(R.string.unnamed_supplier)
@@ -371,7 +399,9 @@ fun CreatePurchaseDialog(
     var productDropdownExpanded by remember { mutableStateOf(false) }
 
     var quantityText by remember { mutableStateOf("10") }
-    var unitCostText by remember { mutableStateOf(selectedProduct?.costPrice?.let { it.toLong().toString() } ?: "0") }
+    var unitCostText by remember {
+        mutableStateOf(selectedProduct?.costPrice?.toLong()?.toString() ?: "0")
+    }
 
     var purchaseDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     var isDatePickerOpen by remember { mutableStateOf(false) }
@@ -444,39 +474,72 @@ fun CreatePurchaseDialog(
                 )
             }
 
-            // Supplier Picker
-            ExposedDropdownMenuBox(
-                expanded = supplierDropdownExpanded,
-                onExpandedChange = { supplierDropdownExpanded = it }
+            // Supplier Picker + Add Supplier Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = selectedSupplier?.name ?: unnamedSupplierText,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(stringResource(R.string.company_supplier_optional_label)) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = supplierDropdownExpanded) },
-                    shape = RestoShapes.medium,
-                    modifier = Modifier
-                        .menuAnchor()
-                        .fillMaxWidth()
-                )
-                ExposedDropdownMenu(
+                ExposedDropdownMenuBox(
                     expanded = supplierDropdownExpanded,
-                    onDismissRequest = { supplierDropdownExpanded = false }
+                    onExpandedChange = { supplierDropdownExpanded = it },
+                    modifier = Modifier.weight(1f)
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(unnamedSupplierText) },
-                        onClick = {
-                            selectedSupplier = null
-                            supplierDropdownExpanded = false
-                        }
+                    OutlinedTextField(
+                        value = selectedSupplier?.name ?: unnamedSupplierText,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(stringResource(R.string.company_supplier_optional_label)) },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = supplierDropdownExpanded) },
+                        shape = RestoShapes.medium,
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
                     )
-                    suppliers.forEach { sup ->
+                    ExposedDropdownMenu(
+                        expanded = supplierDropdownExpanded,
+                        onDismissRequest = { supplierDropdownExpanded = false }
+                    ) {
                         DropdownMenuItem(
-                            text = { Text(sup.name) },
+                            text = { Text(unnamedSupplierText) },
                             onClick = {
-                                selectedSupplier = sup
+                                selectedSupplier = null
                                 supplierDropdownExpanded = false
+                            }
+                        )
+                        suppliers.forEach { sup ->
+                            DropdownMenuItem(
+                                text = { Text(sup.name) },
+                                onClick = {
+                                    selectedSupplier = sup
+                                    supplierDropdownExpanded = false
+                                }
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddBusiness,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "افزودن فروشنده جدید...",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            },
+                            onClick = {
+                                supplierDropdownExpanded = false
+                                onAddSupplierClick()
                             }
                         )
                     }
@@ -527,8 +590,12 @@ fun CreatePurchaseDialog(
 
                 RestoTextField(
                     value = unitCostText,
-                    onValueChange = { unitCostText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                    onValueChange = {
+                        unitCostText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                        true
+                    ),
                     label = "${stringResource(R.string.cost_price_label)} ($currencyUnit)",
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)
@@ -548,11 +615,12 @@ fun PurchaseDetailSheet(
 ) {
     val isReceived = purchase.status == "RECEIVED"
     val formattedAmount = "${PersianFormatter.formatTomans(purchase.totalAmount)} $currencyUnit"
-    val supplierDisplayName = if (purchase.supplierName.isNotBlank() && purchase.supplierName != "Supplier") {
-        purchase.supplierName
-    } else {
-        stringResource(R.string.unnamed_supplier)
-    }
+    val supplierDisplayName =
+        if (purchase.supplierName.isNotBlank() && purchase.supplierName != "Supplier") {
+            purchase.supplierName
+        } else {
+            stringResource(R.string.unnamed_supplier)
+        }
 
     RestoBottomSheet(
         onDismissRequest = onDismiss,
@@ -588,7 +656,9 @@ fun PurchaseDetailSheet(
                     }
 
                     RestoBadge(
-                        text = if (isReceived) stringResource(R.string.received_in_warehouse) else stringResource(R.string.pending_delivery),
+                        text = if (isReceived) stringResource(R.string.received_in_warehouse) else stringResource(
+                            R.string.pending_delivery
+                        ),
                         variant = if (isReceived) RestoBadgeVariant.Success else RestoBadgeVariant.Warning
                     )
                 }
@@ -612,7 +682,9 @@ fun PurchaseDetailSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        val qtyText = "${PersianFormatter.toPersianDigits(item.quantity)} عدد × ${PersianFormatter.formatTomans(item.unitCost)} $currencyUnit"
+                        val qtyText = "${PersianFormatter.toPersianDigits(item.quantity)} عدد × ${
+                            PersianFormatter.formatTomans(item.unitCost)
+                        } $currencyUnit"
                         Text(
                             text = qtyText,
                             style = MaterialTheme.typography.bodySmall,
@@ -641,5 +713,42 @@ fun PurchaseDetailSheet(
                 )
             }
         }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 380)
+@Composable
+fun CreatePurchaseDialogPreview() {
+    RestoTheme {
+        CreatePurchaseDialog(
+            suppliers = listOf(
+                Supplier(
+                    "s1",
+                    "org1",
+                    "پخش مواد غذایی علوی",
+                    "09121111111",
+                    "alavi@food.com",
+                    "تهران"
+                )
+            ),
+            products = listOf(
+                Product(
+                    "p1",
+                    "org1",
+                    "PRD-01",
+                    "123",
+                    "پیتزا پپرونی",
+                    "",
+                    280000.0,
+                    180000.0,
+                    "پیتزا",
+                    "عدد"
+                )
+            ),
+            currencyUnit = "تومان",
+            onSubmit = { _, _, _ -> },
+            onDismiss = {},
+            onAddSupplierClick = {}
+        )
     }
 }

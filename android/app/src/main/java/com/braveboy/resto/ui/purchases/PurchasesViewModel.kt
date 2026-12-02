@@ -173,6 +173,29 @@ class PurchasesViewModel(
         }
     }
 
+    fun addSupplier(name: String, email: String, phone: String, address: String) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val state = tenantState.value
+                val newSupplier = Supplier(
+                    id = "sup_${System.currentTimeMillis()}",
+                    orgId = state.activeOrgId,
+                    name = name,
+                    email = email,
+                    phone = phone,
+                    address = address
+                )
+                supplierRepository.addSupplier(newSupplier)
+                _snackbarMessage.value = "فروشنده جدید با موفقیت ثبت شد"
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در ثبت فروشنده: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
     fun receiveGoods(purchase: Purchase) {
         viewModelScope.launch {
             _isSaving.value = true

@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -24,7 +27,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,8 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
@@ -47,14 +50,14 @@ import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.domain.pricing.PricingEngine
 import com.braveboy.resto.domain.pricing.SalePriceMode
-import com.braveboy.resto.ui.components.RestoBottomSheet
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoTextField
+import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
 
-/** دادهٔ نهایی شیت ثبت کالا. */
+/** دادهٔ نهایی افزایش موجودی کالا. */
 data class StockInInput(
     val warehouseId: String,
     val qty: Int,
@@ -76,9 +79,54 @@ private fun String.onlyDigits(): String = buildString {
 private fun String.toToman(): Long = onlyDigits().take(15).toLongOrNull() ?: 0L
 
 /**
- * شیت «ثبت کالا» — با انتخاب درصد سود (مارک‌آپ) و کارت تفکیک فرمول محاسبه قیمت پیشنهادی.
+ * صفحه مجزای «افزایش موجودی» — ثبت فاکتور خرید و افزایش موجودی کالا.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StockInScreen(
+    product: Product,
+    warehouses: List<Warehouse>,
+    activeWarehouseId: String,
+    currencyUnit: String,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (StockInInput) -> Unit,
+    roundTo: Long = 1_000
+) {
+    Scaffold(
+        topBar = {
+            RestoTopBar(
+                title = "افزایش موجودی",
+                onNavigationClick = onDismiss
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding())
+                .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            StockInSheetContent(
+                product = product,
+                warehouses = warehouses,
+                activeWarehouseId = activeWarehouseId,
+                currencyUnit = currencyUnit,
+                isSaving = isSaving,
+                onDismiss = onDismiss,
+                onSubmit = onSubmit,
+                roundTo = roundTo
+            )
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
+/**
+ * شیت «افزایش موجودی» برای سازگاری عقب‌رو.
+ */
 @Composable
 fun StockInSheet(
     product: Product,
@@ -91,22 +139,16 @@ fun StockInSheet(
     markupBasisPoints: Int = 3_000,
     roundTo: Long = 1_000
 ) {
-    RestoBottomSheet(
-        onDismissRequest = onDismiss,
-        title = "مدیریت کالا",
-        subtitle = "ورود به موجودی با قیمت خرید و قیمت فروش"
-    ) {
-        StockInSheetContent(
-            product = product,
-            warehouses = warehouses,
-            activeWarehouseId = activeWarehouseId,
-            currencyUnit = currencyUnit,
-            isSaving = isSaving,
-            onDismiss = onDismiss,
-            onSubmit = onSubmit,
-            roundTo = roundTo
-        )
-    }
+    StockInScreen(
+        product = product,
+        warehouses = warehouses,
+        activeWarehouseId = activeWarehouseId,
+        currencyUnit = currencyUnit,
+        isSaving = isSaving,
+        onDismiss = onDismiss,
+        onSubmit = onSubmit,
+        roundTo = roundTo
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,7 +167,6 @@ fun StockInSheetContent(
     var qtyText by remember { mutableStateOf("۱۰") }
     var unitCostText by remember { mutableStateOf("۱۰۲۰۰۰") }
     var salePriceText by remember { mutableStateOf("") }
-    // خطای قیمت فروش فقط بعد از تعامل کاربر نمایش داده می‌شود (P3-12)
     var salePriceTouched by remember { mutableStateOf(false) }
     var updateSalePrice by remember { mutableStateOf(true) }
 
@@ -164,9 +205,10 @@ fun StockInSheetContent(
     val isQtyValid = qty > 0
     val isUnitCostValid = unitCost > 0L
     val isSalePriceValid = salePrice > 0L
-    val canSubmit = isQtyValid && isUnitCostValid && isSalePriceValid && selectedWarehouse != null && !isSaving
+    val canSubmit =
+        isQtyValid && isUnitCostValid && isSalePriceValid && selectedWarehouse != null && !isSaving
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
         // کالا و انبار
         Row(
@@ -178,7 +220,11 @@ fun StockInSheetContent(
                 modifier = Modifier
                     .weight(1f)
                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp)
+                    )
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -288,7 +334,11 @@ fun StockInSheetContent(
                     color = RestoTheme.colors.onSuccessContainer
                 )
                 Text(
-                    text = "${PersianFormatter.toPersianDigits(qty)} × ${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit",
+                    text = "${PersianFormatter.toPersianDigits(qty)} × ${
+                        PersianFormatter.formatTomans(
+                            unitCost.toDouble()
+                        )
+                    } $currencyUnit",
                     fontSize = 11.sp,
                     color = RestoTheme.colors.onSuccessContainer.copy(alpha = 0.75f)
                 )
@@ -363,7 +413,11 @@ fun StockInSheetContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isCustomSelected && customMarkupText.isNotBlank()) "${PersianFormatter.toPersianDigits(customMarkupText)}٪" else "سفارشی...",
+                        text = if (isCustomSelected && customMarkupText.isNotBlank()) "${
+                            PersianFormatter.toPersianDigits(
+                                customMarkupText
+                            )
+                        }٪" else "سفارشی...",
                         fontSize = 12.sp,
                         fontWeight = if (isCustomSelected) FontWeight.Bold else FontWeight.Medium,
                         color = if (isCustomSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
@@ -414,7 +468,11 @@ fun StockInSheetContent(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "فرمول محاسبه قیمت پیشنهادی (سود ${PersianFormatter.toPersianDigits(activeMarkupPercent)}٪)",
+                        text = "فرمول محاسبه قیمت پیشنهادی (سود ${
+                            PersianFormatter.toPersianDigits(
+                                activeMarkupPercent
+                            )
+                        }٪)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -423,28 +481,78 @@ fun StockInSheetContent(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("قیمت خرید پایه:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "قیمت خرید پایه:",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "${PersianFormatter.formatTomans(unitCost.toDouble())} $currencyUnit",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("+ سود (${PersianFormatter.toPersianDigits(activeMarkupPercent)}٪):", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${PersianFormatter.formatTomans(rawMarkupAmount.toDouble())} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "+ سود (${PersianFormatter.toPersianDigits(activeMarkupPercent)}٪):",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "${PersianFormatter.formatTomans(rawMarkupAmount.toDouble())} $currencyUnit",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("= حاصل محاسبه:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${PersianFormatter.formatTomans(rawTotalPrice.toDouble())} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "= حاصل محاسبه:",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "${PersianFormatter.formatTomans(rawTotalPrice.toDouble())} $currencyUnit",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            RoundedCornerShape(6.dp)
+                        )
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("🎯 قیمت پیشنهادی گردشده (ضریب ۱٬۰۰۰):", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("${PersianFormatter.formatTomans(suggestedPrice.toDouble())} $currencyUnit", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "🎯 قیمت پیشنهادی گردشده (ضریب ۱٬۰۰۰):",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            "${PersianFormatter.formatTomans(suggestedPrice.toDouble())} $currencyUnit",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
                 }
             }
@@ -485,7 +593,11 @@ fun StockInSheetContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "قیمت پیشنهادی برای فروش (سود ${PersianFormatter.toPersianDigits(activeMarkupPercent)}٪)",
+                        text = "قیمت پیشنهادی برای فروش (سود ${
+                            PersianFormatter.toPersianDigits(
+                                activeMarkupPercent
+                            )
+                        }٪)",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -552,7 +664,7 @@ fun StockInSheetContent(
         RestoButton(
             text = "انصراف",
             fullWidth = true,
-            variant = RestoButtonVariant.Secondary,
+            variant = RestoButtonVariant.Destructive,
             onClick = onDismiss
         )
 
@@ -560,58 +672,39 @@ fun StockInSheetContent(
     }
 }
 
-@Preview(name = "Stock In Sheet Content Preview", showBackground = true, widthDp = 380)
+@Preview(name = "Stock In Screen Preview", showBackground = true, widthDp = 380, heightDp = 640)
 @Composable
-fun StockInSheetContentPreview() {
+fun StockInScreenPreview() {
     RestoTheme {
-        Surface(
-            modifier = Modifier.padding(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "ثبت کالا",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+        StockInScreen(
+            product = Product(
+                id = "1",
+                orgId = "org",
+                sku = "PRD-001",
+                barcode = "123456",
+                name = "کیک شکلاتی مخصوص",
+                description = "کیک شکلاتی",
+                price = 150000.0,
+                costPrice = 102000.0,
+                category = "شیرینی",
+                unit = "عدد",
+                stockQuantityByWarehouse = mapOf("wh1" to 20)
+            ),
+            warehouses = listOf(
+                Warehouse(
+                    id = "wh1",
+                    storeId = "st1",
+                    orgId = "org",
+                    name = "انبار مرکزی",
+                    code = "WH1",
+                    address = "تهران"
                 )
-                Text(
-                    text = "ورود به موجودی با قیمت خرید و قیمت فروش",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                StockInSheetContent(
-                    product = Product(
-                        id = "1",
-                        orgId = "org",
-                        sku = "PRD-001",
-                        barcode = "123456",
-                        name = "کیک شکلاتی مخصوص",
-                        description = "کیک شکلاتی",
-                        price = 150000.0,
-                        costPrice = 102000.0,
-                        category = "شیرینی",
-                        unit = "عدد",
-                        stockQuantityByWarehouse = mapOf("wh1" to 20)
-                    ),
-                    warehouses = listOf(
-                        Warehouse(
-                            id = "wh1",
-                            storeId = "st1",
-                            orgId = "org",
-                            name = "انبار مرکزی",
-                            code = "WH1",
-                            address = "تهران"
-                        )
-                    ),
-                    activeWarehouseId = "wh1",
-                    currencyUnit = "تومان",
-                    isSaving = false,
-                    onDismiss = {},
-                    onSubmit = {}
-                )
-            }
-        }
+            ),
+            activeWarehouseId = "wh1",
+            currencyUnit = "تومان",
+            isSaving = false,
+            onDismiss = {},
+            onSubmit = {}
+        )
     }
 }

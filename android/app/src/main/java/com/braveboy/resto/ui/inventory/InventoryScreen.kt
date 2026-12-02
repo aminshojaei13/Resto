@@ -597,9 +597,9 @@ fun InventoryScreenContent(
         )
     }
 
-    // Stock In Sheet — ثبت کالا
+    // Stock In Screen — صفحه مجزای افزایش موجودی
     selectedProductForStockIn?.let { product ->
-        StockInSheet(
+        StockInScreen(
             product = product,
             warehouses = warehouses,
             activeWarehouseId = tenantState.activeWarehouseId,
@@ -865,7 +865,7 @@ fun InventoryItemCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "قیمت${PersianFormatter.formatTomans(layer.unitCost.toDouble())} ",
+                            text = " قیمت ${PersianFormatter.formatTomans(layer.unitCost.toDouble())} ",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -910,7 +910,7 @@ fun InventoryItemCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "مدیریت کالا",
+                        text = "افزایش موجودی",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimary

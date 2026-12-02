@@ -1,9 +1,5 @@
 package com.braveboy.resto.ui.pos
 
-import com.braveboy.resto.ui.components.scrollOnFocus
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,21 +10,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Money
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,7 +35,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -72,6 +71,7 @@ import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.data.service.SalePreview
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.ui.components.scrollOnFocus
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
@@ -127,10 +127,34 @@ fun CheckoutSheetContent(
     onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit,
     preview: SalePreview? = null
 ) {
-    var selectedPaymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
     var selectedChannel by remember { mutableStateOf(initialSelectedChannel) }
+    var selectedPaymentMethod by remember { mutableStateOf(PaymentMethod.CARD) }
     var cashTenderedText by remember { mutableStateOf("") }
     var notesText by remember { mutableStateOf("") }
+
+    val isWalkIn = selectedChannel == SalesChannel.WALK_IN
+
+    // سناریو: حضوری = فقط کارتخوان، کارت به کارت، نقدی | غیرحضوری = فقط کارت به کارت، حواله/نسیه
+    val availableMethods = remember(isWalkIn) {
+        if (isWalkIn) {
+            listOf(
+                PaymentMethod.CARD to Icons.Rounded.CreditCard,
+                PaymentMethod.MOBILE_PAYMENT to Icons.Rounded.QrCodeScanner,
+                PaymentMethod.CASH to Icons.Rounded.Money
+            )
+        } else {
+            listOf(
+                PaymentMethod.MOBILE_PAYMENT to Icons.Rounded.QrCodeScanner,
+                PaymentMethod.STORE_CREDIT to Icons.AutoMirrored.Rounded.ReceiptLong
+            )
+        }
+    }
+
+    LaunchedEffect(isWalkIn) {
+        if (selectedPaymentMethod !in availableMethods.map { it.first }) {
+            selectedPaymentMethod = availableMethods.first().first
+        }
+    }
 
     val totalAmount = preview?.totals?.total?.toDouble() ?: cartItems.sumOf { it.total }
     val cashTendered = PersianFormatter.parsePrice(cashTenderedText)
@@ -158,7 +182,7 @@ fun CheckoutSheetContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ReceiptLong,
+                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(20.dp)
@@ -210,13 +234,14 @@ fun CheckoutSheetContent(
                 val customerBannerText = when {
                     selectedCustomer != null -> "مشتری: ${selectedCustomer.name}"
                     customGuestName.isNotBlank() -> "مشتری: $customGuestName"
-                    else -> "مشتری: حضوری (بی نام)"
+                    isWalkIn -> "مشتری: حضوری (بی نام)"
+                    else -> "مشتری: غیرحضوری (${selectedChannel.titleFa})"
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 if (invoiceNumber.isNotBlank()) {
                     Text(
-                        text = "فاکتور: ${PersianFormatter.toPersianDigits(invoiceNumber)}",
+                        text = "فاکتور: ${toPersianDigits(invoiceNumber)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -246,7 +271,6 @@ fun CheckoutSheetContent(
         if (preview != null) {
             Spacer(modifier = Modifier.height(12.dp))
 
-            // نردبان مبلغ قابل پرداخت
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -292,11 +316,11 @@ fun CheckoutSheetContent(
                 }
             }
 
-            // کارت سود — جدا از مبلغ قابل پرداخت
             val isProfit = preview.profit >= 0L
             val netRevenue = preview.totals.subtotal - preview.totals.docDiscountAmount
             val margin = MoneyAdapter.marginPercent(preview.profit, netRevenue)
-            val profitColor = if (isProfit) RestoTheme.colors.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
+            val profitColor =
+                if (isProfit) RestoTheme.colors.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
 
             Card(
                 colors = CardDefaults.cardColors(
@@ -323,7 +347,11 @@ fun CheckoutSheetContent(
                             color = profitColor
                         )
                         Text(
-                            text = "${if (isProfit) "+" else "−"}${PersianFormatter.formatTomans(kotlin.math.abs(preview.profit).toDouble())} $currencyUnit",
+                            text = "${if (isProfit) "+" else "−"}${
+                                PersianFormatter.formatTomans(
+                                    kotlin.math.abs(preview.profit).toDouble()
+                                )
+                            } $currencyUnit",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = profitColor
@@ -356,61 +384,136 @@ fun CheckoutSheetContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-        // Payment Method Selection Grid
+        // انتخاب نوع مشتری و کانال فروش (حضوری vs غیرحضوری)
         Text(
-            text = stringResource(R.string.payment_method_label_simple),
+            text = "نوع فروش و مشتری",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // مشتری حضوری
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isWalkIn) MaterialTheme.colorScheme.primaryContainer
+                        else Color.Transparent
+                    )
+                    .clickable { selectedChannel = SalesChannel.WALK_IN }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
             ) {
-                PaymentMethodGridCard(
-                    method = PaymentMethod.CASH,
-                    icon = Icons.Rounded.Money,
-                    selected = selectedPaymentMethod == PaymentMethod.CASH,
-                    onClick = { selectedPaymentMethod = PaymentMethod.CASH },
-                    modifier = Modifier.weight(1f)
-                )
-                PaymentMethodGridCard(
-                    method = PaymentMethod.CARD,
-                    icon = Icons.Rounded.CreditCard,
-                    selected = selectedPaymentMethod == PaymentMethod.CARD,
-                    onClick = { selectedPaymentMethod = PaymentMethod.CARD },
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = if (isWalkIn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "مشتری حضوری",
+                        fontSize = 13.sp,
+                        fontWeight = if (isWalkIn) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isWalkIn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // مشتری غیرحضوری
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (!isWalkIn) MaterialTheme.colorScheme.primaryContainer
+                        else Color.Transparent
+                    )
+                    .clickable {
+                        if (isWalkIn) {
+                            selectedChannel = SalesChannel.PHONE
+                        }
+                    }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
             ) {
-                PaymentMethodGridCard(
-                    method = PaymentMethod.MOBILE_PAYMENT,
-                    icon = Icons.Rounded.QrCodeScanner,
-                    selected = selectedPaymentMethod == PaymentMethod.MOBILE_PAYMENT,
-                    onClick = { selectedPaymentMethod = PaymentMethod.MOBILE_PAYMENT },
-                    modifier = Modifier.weight(1f)
-                )
-                PaymentMethodGridCard(
-                    method = PaymentMethod.STORE_CREDIT,
-                    icon = Icons.Rounded.Storefront,
-                    selected = selectedPaymentMethod == PaymentMethod.STORE_CREDIT,
-                    onClick = { selectedPaymentMethod = PaymentMethod.STORE_CREDIT },
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Storefront,
+                        contentDescription = null,
+                        tint = if (!isWalkIn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "مشتری غیرحضوری",
+                        fontSize = 13.sp,
+                        fontWeight = if (!isWalkIn) FontWeight.Bold else FontWeight.Medium,
+                        color = if (!isWalkIn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Cash math details when CASH selected
+        // انتخاب روش پرداخت دینامیک بر اساس نوع مشتری
+        Text(
+            text = if (isWalkIn) "روش پرداخت (فقط روش‌های حضوری)" else "روش پرداخت (فقط روش‌های غیرحضوری)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            availableMethods.chunked(2).forEach { rowMethods ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowMethods.forEach { (method, icon) ->
+                        val customTitle = when (method) {
+                            PaymentMethod.CARD -> "کارتخوان"
+                            PaymentMethod.MOBILE_PAYMENT -> "کارت به کارت"
+                            PaymentMethod.CASH -> "نقدی"
+                            PaymentMethod.STORE_CREDIT -> "حواله / غیرحضوری"
+                        }
+                        PaymentMethodGridCard(
+                            method = method,
+                            customTitle = customTitle,
+                            icon = icon,
+                            selected = selectedPaymentMethod == method,
+                            onClick = { selectedPaymentMethod = method },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowMethods.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // محاسبه وجه نقد در صورت انتخاب پرداخت نقدی
         AnimatedVisibility(visible = selectedPaymentMethod == PaymentMethod.CASH) {
             Column(
                 modifier = Modifier
@@ -422,8 +525,12 @@ fun CheckoutSheetContent(
             ) {
                 OutlinedTextField(
                     value = cashTenderedText,
-                    onValueChange = { cashTenderedText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                    onValueChange = {
+                        cashTenderedText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                        true
+                    ),
                     label = { Text(stringResource(R.string.cash_tendered_label, currencyUnit)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -512,22 +619,54 @@ fun CheckoutSheetContent(
 }
 
 @Composable
+private fun TotalsLine(
+    label: String,
+    amount: Long,
+    currencyUnit: String,
+    isDeduction: Boolean = false,
+    emphasize: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = if (emphasize) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Normal,
+            color = if (emphasize) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        val prefix = if (isDeduction) "−" else ""
+        Text(
+            text = "$prefix${PersianFormatter.formatTomans(amount.toDouble())} $currencyUnit",
+            style = if (emphasize) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+            fontWeight = if (emphasize) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (isDeduction) MaterialTheme.colorScheme.error else if (emphasize) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
 private fun PaymentMethodGridCard(
+    modifier: Modifier = Modifier,
     method: PaymentMethod,
+    customTitle: String? = null,
     icon: ImageVector,
     selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
-    val methodTitle = when (method) {
+    val methodTitle = customTitle ?: when (method) {
         PaymentMethod.CASH -> stringResource(R.string.cash)
         PaymentMethod.CARD -> stringResource(R.string.card)
         PaymentMethod.MOBILE_PAYMENT -> stringResource(R.string.mobile_pay)
         PaymentMethod.STORE_CREDIT -> stringResource(R.string.store_credit)
     }
 
-    val containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val containerColor =
+        if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val contentColor =
+        if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
 
     Card(
         onClick = onClick,
@@ -558,9 +697,14 @@ private fun PaymentMethodGridCard(
     }
 }
 
-@Preview(name = "Checkout Bottom Sheet Preview", showBackground = true, widthDp = 380, heightDp = 650)
+@Preview(
+    name = "Checkout Walk-In (In-Person Customer)",
+    showBackground = true,
+    widthDp = 380,
+    heightDp = 650
+)
 @Composable
-fun CheckoutBottomSheetPreview() {
+fun CheckoutWalkInPreview() {
     RestoTheme {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             CheckoutSheetContent(
@@ -574,25 +718,9 @@ fun CheckoutBottomSheetPreview() {
                         barcode = "123",
                         price = 120000.0,
                         quantity = 2
-                    ),
-                    CartItem(
-                        orgId = "org1",
-                        storeId = "store1",
-                        productId = "p2",
-                        productName = "چای لاهیجان",
-                        sku = "TEA-1",
-                        barcode = "456",
-                        price = 85000.0,
-                        quantity = 1
                     )
                 ),
-                selectedCustomer = Customer(
-                    id = "c1",
-                    orgId = "org1",
-                    name = "رضا احمدی",
-                    phone = "09121111111",
-                    loyaltyPoints = 200
-                ),
+                selectedCustomer = null,
                 initialSelectedChannel = SalesChannel.WALK_IN,
                 onDismiss = {},
                 onProcessCheckout = { _, _, _ -> }
@@ -601,34 +729,39 @@ fun CheckoutBottomSheetPreview() {
     }
 }
 
+@Preview(
+    name = "Checkout Remote (Online Customer)",
+    showBackground = true,
+    widthDp = 380,
+    heightDp = 650
+)
 @Composable
-private fun TotalsLine(
-    label: String,
-    amount: Long,
-    currencyUnit: String,
-    emphasize: Boolean = false,
-    isDeduction: Boolean = false
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = if (emphasize) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
-            fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Normal,
-            color = if (emphasize) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = "${if (isDeduction) "− " else ""}${PersianFormatter.formatTomans(amount.toDouble())} $currencyUnit",
-            style = if (emphasize) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Bold,
-            color = when {
-                emphasize -> MaterialTheme.colorScheme.primary
-                isDeduction -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.onSurface
-            }
-        )
+fun CheckoutRemotePreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CheckoutSheetContent(
+                cartItems = listOf(
+                    CartItem(
+                        orgId = "org1",
+                        storeId = "store1",
+                        productId = "p1",
+                        productName = "قهوه اسپرسو دوبل",
+                        sku = "ESP-1",
+                        barcode = "123",
+                        price = 120000.0,
+                        quantity = 2
+                    )
+                ),
+                selectedCustomer = Customer(
+                    id = "c1",
+                    orgId = "org1",
+                    name = "مریم علوی",
+                    phone = "09123456789"
+                ),
+                initialSelectedChannel = SalesChannel.ONLINE,
+                onDismiss = {},
+                onProcessCheckout = { _, _, _ -> }
+            )
+        }
     }
 }

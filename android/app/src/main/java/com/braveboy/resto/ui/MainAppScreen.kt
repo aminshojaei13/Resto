@@ -381,6 +381,7 @@ fun MainAppScreen(
                         MainDestination.ORDERS -> {
                             SalesOrdersScreen(
                                 viewModel = salesOrdersViewModel,
+                                onNewOrderClick = { navigateTo(MainDestination.POS) },
                                 onBackClick = { navigateBack() }
                             )
                         }

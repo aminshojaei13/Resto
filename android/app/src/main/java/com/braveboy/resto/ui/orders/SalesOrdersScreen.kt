@@ -14,15 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
-import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.mock.MockDataArchive
 import com.braveboy.resto.data.model.FulfillmentStatus
@@ -51,6 +51,7 @@ import com.braveboy.resto.data.model.OrderItem
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
+import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBadgeVariant
 import com.braveboy.resto.ui.components.RestoBottomSheet
@@ -66,13 +67,13 @@ import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
-import java.util.Locale
 
 @Composable
 fun SalesOrdersScreen(
+    modifier: Modifier = Modifier,
     viewModel: SalesOrdersViewModel,
-    onBackClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onNewOrderClick: () -> Unit = {},
+    onBackClick: () -> Unit = {}
 ) {
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedPaymentStatus by viewModel.selectedPaymentStatus.collectAsState()
@@ -116,6 +117,7 @@ fun SalesOrdersScreen(
         onSelectOrderForDetail = viewModel::selectOrderForDetail,
         onUpdateOrderStatus = viewModel::updateOrderStatus,
         onClearSnackbarMessage = viewModel::clearSnackbarMessage,
+        onNewOrderClick = onNewOrderClick,
         onBackClick = onBackClick,
         modifier = modifier
     )
@@ -123,6 +125,7 @@ fun SalesOrdersScreen(
 
 @Composable
 fun SalesOrdersScreenContent(
+    modifier: Modifier = Modifier,
     searchQuery: String,
     selectedPaymentStatus: PaymentStatus?,
     selectedFulfillmentStatus: FulfillmentStatus?,
@@ -141,8 +144,8 @@ fun SalesOrdersScreenContent(
     onSelectOrderForDetail: (SalesOrder?) -> Unit,
     onUpdateOrderStatus: (orderId: String, paymentStatus: PaymentStatus?, fulfillmentStatus: FulfillmentStatus?) -> Unit,
     onClearSnackbarMessage: () -> Unit,
-    onBackClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onNewOrderClick: () -> Unit = {},
+    onBackClick: () -> Unit = {}
 ) {
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -165,6 +168,29 @@ fun SalesOrdersScreenContent(
                 title = stringResource(R.string.orders_screen_title),
                 onNavigationClick = onBackClick
             )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onNewOrderClick,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = RestoSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.quick_new_manual_order)
+                    )
+                    Text(
+                        text = "ثبت سفارش",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     ) { innerPadding ->
         Column(
@@ -291,9 +317,9 @@ fun SalesOrdersScreenContent(
             } else if (orders.isEmpty()) {
                 // اگر فیلتر یا جستجو فعال است، وضعیت واقعی را نشان بده نه «هیچ سفارشی ثبت نشده» (P3-06)
                 val isFiltered = searchQuery.isNotBlank() ||
-                    selectedPaymentStatus != null ||
-                    selectedFulfillmentStatus != null ||
-                    selectedDateMillis != null
+                        selectedPaymentStatus != null ||
+                        selectedFulfillmentStatus != null ||
+                        selectedDateMillis != null
                 if (isFiltered) {
                     RestoEmptyState(
                         title = stringResource(R.string.no_filtered_orders_title),
@@ -428,7 +454,9 @@ fun OrderDetailSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        val qtyText = "${PersianFormatter.toPersianDigits(item.quantity)} عدد × ${PersianFormatter.formatTomans(item.unitPrice)} $currencyUnit"
+                        val qtyText = "${PersianFormatter.toPersianDigits(item.quantity)} عدد × ${
+                            PersianFormatter.formatTomans(item.unitPrice)
+                        } $currencyUnit"
 
                         Text(
                             text = qtyText,
@@ -437,7 +465,8 @@ fun OrderDetailSheet(
                         )
                     }
 
-                    val itemTotalText = "${PersianFormatter.formatTomans(item.totalPrice)} $currencyUnit"
+                    val itemTotalText =
+                        "${PersianFormatter.formatTomans(item.totalPrice)} $currencyUnit"
 
                     Text(
                         text = itemTotalText,
@@ -489,59 +518,62 @@ fun OrderDetailSheet(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
-                if (order.fulfillmentStatus == FulfillmentStatus.PENDING) {
-                    RestoButton(
-                        text = stringResource(R.string.start_processing),
-                        onClick = {
-                            onUpdateStatus(order.id, null, FulfillmentStatus.PROCESSING)
-                        },
-                        isLoading = isSaving,
-                        fullWidth = true
-                    )
-                } else if (order.fulfillmentStatus == FulfillmentStatus.PROCESSING) {
-                    RestoButton(
-                        text = stringResource(R.string.complete_and_ship),
-                        onClick = {
-                            onUpdateStatus(order.id, null, FulfillmentStatus.COMPLETED)
-                        },
-                        isLoading = isSaving,
-                        fullWidth = true
-                    )
-                } else if (order.fulfillmentStatus == FulfillmentStatus.COMPLETED) {
-                    RestoCard(
-                        containerColor = RestoTheme.colors.successContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                when {
+                    order.fulfillmentStatus == FulfillmentStatus.PENDING -> {
+                        RestoButton(
+                            text = stringResource(R.string.start_processing),
+                            onClick = {
+                                onUpdateStatus(order.id, null, FulfillmentStatus.PROCESSING)
+                            },
+                            isLoading = isSaving,
+                            fullWidth = true
+                        )
+                    }
+                    order.fulfillmentStatus == FulfillmentStatus.PROCESSING -> {
+                        RestoButton(
+                            text = stringResource(R.string.complete_and_ship),
+                            onClick = {
+                                onUpdateStatus(order.id, null, FulfillmentStatus.COMPLETED)
+                            },
+                            isLoading = isSaving,
+                            fullWidth = true
+                        )
+                    }
+                    order.fulfillmentStatus == FulfillmentStatus.COMPLETED -> {
+                        RestoCard(
+                            containerColor = RestoTheme.colors.successContainer
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = RestoTheme.colors.success,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(RestoSpacing.xs))
-                            Text(
-                                text = stringResource(R.string.order_completed_notice),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = RestoTheme.colors.onSuccessContainer
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = RestoTheme.colors.success,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(RestoSpacing.xs))
+                                Text(
+                                    text = stringResource(R.string.order_completed_notice),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = RestoTheme.colors.onSuccessContainer
+                                )
+                            }
                         }
                     }
-                }
-
-                if (order.paymentStatus != PaymentStatus.PAID) {
-                    RestoButton(
-                        text = stringResource(R.string.mark_as_paid),
-                        onClick = {
-                            onUpdateStatus(order.id, PaymentStatus.PAID, null)
-                        },
-                        isLoading = isSaving,
-                        variant = RestoButtonVariant.Outlined,
-                        fullWidth = true
-                    )
+                    order.paymentStatus != PaymentStatus.PAID -> {
+                        RestoButton(
+                            text = stringResource(R.string.mark_as_paid),
+                            onClick = {
+                                onUpdateStatus(order.id, PaymentStatus.PAID, null)
+                            },
+                            isLoading = isSaving,
+                            variant = RestoButtonVariant.Outlined,
+                            fullWidth = true
+                        )
+                    }
                 }
             }
 
