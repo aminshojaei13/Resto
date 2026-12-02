@@ -31,8 +31,6 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -61,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.di.AppContainer
+import com.braveboy.resto.ui.MainDestination.valueOf
 import com.braveboy.resto.ui.components.RestoBottomNav
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoDialog
@@ -113,10 +112,10 @@ enum class MainDestination(
 
 private val navigationStackSaver = listSaver<List<MainDestination>, String>(
     save = { stack -> stack.map { it.name } },
-    restore = { names -> names.map { MainDestination.valueOf(it) } }
+    restore = { names -> names.map { valueOf(it) } }
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainAppScreen(
     modifier: Modifier = Modifier,
@@ -279,10 +278,6 @@ fun MainAppScreen(
             title = "فروش",
             actions = listOf(
                 DashboardQuickAction(
-                    stringResource(R.string.quick_view_orders),
-                    MainDestination.ORDERS.icon
-                ) { navigateTo(MainDestination.ORDERS) },
-                DashboardQuickAction(
                     stringResource(R.string.quick_import_dropshipping),
                     MainDestination.MESSAGES.icon
                 ) { navigateTo(MainDestination.MESSAGES) },
@@ -328,19 +323,6 @@ fun MainAppScreen(
                 ) { navigateTo(MainDestination.EXPENSES) }
             )
         ),
-        DashboardQuickActionGroup(
-            title = "سیستم",
-            actions = listOf(
-                DashboardQuickAction(
-                    MainDestination.SETTINGS.titleFa,
-                    MainDestination.SETTINGS.icon
-                ) { navigateTo(MainDestination.SETTINGS) },
-                DashboardQuickAction(
-                    stringResource(R.string.switch_tenant),
-                    Icons.Rounded.Storefront
-                ) { isTenantSwitcherOpen = true }
-            )
-        )
     )
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {

@@ -3,6 +3,7 @@ package com.braveboy.resto.ui.inventory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,9 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
@@ -42,8 +41,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,9 +56,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -75,7 +79,6 @@ import com.braveboy.resto.ui.components.RestoDropdownField
 import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
 import com.braveboy.resto.ui.components.RestoSearchField
-import com.braveboy.resto.ui.components.RestoStatCard
 import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoSpacing
@@ -125,8 +128,6 @@ fun InventoryScreen(
         isSaving = isSaving,
         availableUnits = availableUnits,
         availableCategories = availableCategories,
-        defaultUnits = viewModel.defaultUnits,
-        defaultCategories = viewModel.defaultCategories,
         onAddCustomUnit = { viewModel.addCustomUnit(it) },
         onDeleteUnit = { viewModel.deleteUnit(it) },
         onAddCustomCategory = { viewModel.addCustomCategory(it) },
@@ -177,6 +178,175 @@ fun InventoryScreen(
 }
 
 @Composable
+fun CompactInventoryStatsBar(
+    totalSkus: Int,
+    totalStockUnits: Int,
+    lowStockCount: Int,
+    outOfStockCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val alertTotal = lowStockCount + outOfStockCount
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Stat 1: تنوع کالا
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Inventory,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Column {
+                    Text(
+                        text = "تنوع کالا",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${PersianFormatter.toPersianDigits(totalSkus)} کالا",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Divider 1
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(20.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            )
+
+            // Stat 2: موجودی انبار
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Inventory2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Column {
+                    Text(
+                        text = "موجودی انبار",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${PersianFormatter.toPersianDigits(totalStockUnits)} عدد",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Divider 2
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(20.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            )
+
+            // Stat 3: هشدار موجودی
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                val hasAlert = alertTotal > 0
+                val iconBg =
+                    if (hasAlert) RestoTheme.colors.warningContainer else MaterialTheme.colorScheme.surfaceContainerHighest
+                val iconTint =
+                    if (hasAlert) RestoTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant
+                val textColor =
+                    if (hasAlert) RestoTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant
+
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Column {
+                    Text(
+                        text = "هشدار موجودی",
+                        fontSize = 10.sp,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${PersianFormatter.toPersianDigits(alertTotal)} کالا",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun InventoryScreenContent(
     modifier: Modifier = Modifier,
     tenantState: TenantState,
@@ -194,8 +364,6 @@ fun InventoryScreenContent(
     isSaving: Boolean,
     availableUnits: List<String> = emptyList(),
     availableCategories: List<String> = emptyList(),
-    defaultUnits: List<String> = emptyList(),
-    defaultCategories: List<String> = emptyList(),
     onAddCustomUnit: (String) -> Unit = {},
     onDeleteUnit: (String) -> Unit = {},
     onAddCustomCategory: (String) -> Unit = {},
@@ -258,7 +426,8 @@ fun InventoryScreenContent(
     val outOfStockCount = products.count { it.getTotalStock() == 0 }
 
     val categories = remember(availableCategories, products) {
-        (availableCategories + products.map { it.category }).filter { it.isNotBlank() }.distinct().sorted()
+        (availableCategories + products.map { it.category }).filter { it.isNotBlank() }.distinct()
+            .sorted()
     }
 
     Scaffold(
@@ -300,113 +469,99 @@ fun InventoryScreenContent(
             }
         }
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .padding(top = innerPadding.calculateTopPadding())
                 .fillMaxSize()
-                .padding(horizontal = RestoSpacing.md)
-                .verticalScroll(rememberScrollState())
+                .padding(horizontal = RestoSpacing.md),
+            contentPadding = PaddingValues(bottom = 100.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Spacer(modifier = Modifier.height(RestoSpacing.sm))
-
-            // STATS ROW
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm)
-            ) {
-                RestoStatCard(
-                    title = stringResource(R.string.total_skus),
-                    value = PersianFormatter.toPersianDigits(totalSkus),
-                    subtitle = stringResource(R.string.active_items),
-                    icon = Icons.Rounded.Inventory,
-                    modifier = Modifier.weight(1f)
+            // 1. STATS SUMMARY BAR (COMPACT REDESIGN)
+            item {
+                Spacer(modifier = Modifier.height(2.dp))
+                CompactInventoryStatsBar(
+                    totalSkus = totalSkus,
+                    totalStockUnits = totalStockUnits,
+                    lowStockCount = lowStockCount,
+                    outOfStockCount = outOfStockCount
                 )
-
-                RestoStatCard(
-                    title = stringResource(R.string.units_in_stock),
-                    value = PersianFormatter.toPersianDigits(totalStockUnits),
-                    subtitle = stringResource(R.string.units_in_stock),
-                    icon = Icons.Rounded.Inventory2,
-                    modifier = Modifier.weight(1f)
-                )
-
-                if (lowStockCount > 0 || outOfStockCount > 0) {
-                    val alertTotal = lowStockCount + outOfStockCount
-                    RestoStatCard(
-                        title = stringResource(R.string.low_stock_warning),
-                        value = PersianFormatter.toPersianDigits(alertTotal),
-                        subtitle = "$outOfStockCount ${stringResource(R.string.empty_items)}",
-                        icon = Icons.Rounded.Warning,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
             }
 
-            Spacer(modifier = Modifier.height(RestoSpacing.sm))
-
-            // SEARCH
-            RestoSearchField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                placeholder = stringResource(R.string.search_product_hint)
-            )
-
-            Spacer(modifier = Modifier.height(RestoSpacing.xs))
-
-            // CATEGORY CHIPS
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                item {
-                    RestoChip(
-                        text = stringResource(R.string.all_categories_chip),
-                        selected = selectedCategory == null,
-                        onClick = { onSelectCategory(null) }
-                    )
-                }
-                items(categories) { category ->
-                    RestoChip(
-                        text = category,
-                        selected = selectedCategory == category,
-                        onClick = { onSelectCategory(category) }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(RestoSpacing.sm))
-
-            // PRODUCT LIST / LOADING / EMPTY STATE
-            if (isLoading && products.isEmpty()) {
-                RestoLoadingState(
-                    modifier = Modifier.weight(1f),
-                    message = stringResource(R.string.loading_inventory)
-                )
-            } else if (products.isEmpty()) {
-                RestoEmptyState(
-                    title = stringResource(R.string.no_products_title),
-                    description = stringResource(R.string.no_products_desc),
-                    actionText = stringResource(R.string.add_first_product),
-                    onActionClick = onOpenAddProductDialog,
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 100.dp),
-                    modifier = Modifier.weight(1f)
+            // 2. STICKY HEADER: SEARCH FIELD & CATEGORY CHIPS
+            stickyHeader {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(products, key = { it.id }) { product ->
-                        InventoryItemCard(
-                            product = product,
-                            layers = openLayersByProduct[product.id].orEmpty(),
-                            currencyUnit = currencyUnit,
-                            onEditProductClick = { onOpenEditProduct(product) },
-                            onDeleteProductClick = { onOpenDeleteProduct(product) },
-                            onAdjustStockClick = { onOpenStockAdjustment(product) },
-                            onStockInClick = { onOpenStockIn(product) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RestoSearchField(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            placeholder = stringResource(R.string.search_product_hint)
                         )
+
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            item {
+                                RestoChip(
+                                    text = stringResource(R.string.all_categories_chip),
+                                    selected = selectedCategory == null,
+                                    onClick = { onSelectCategory(null) }
+                                )
+                            }
+                            items(categories) { category ->
+                                RestoChip(
+                                    text = category,
+                                    selected = selectedCategory == category,
+                                    onClick = { onSelectCategory(category) }
+                                )
+                            }
+                        }
                     }
+                }
+            }
+
+            // 3. PRODUCT LIST / LOADING / EMPTY STATE
+            if (isLoading && products.isEmpty()) {
+                item {
+                    RestoLoadingState(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 40.dp),
+                        message = stringResource(R.string.loading_inventory)
+                    )
+                }
+            } else if (products.isEmpty()) {
+                item {
+                    RestoEmptyState(
+                        title = stringResource(R.string.no_products_title),
+                        description = stringResource(R.string.no_products_desc),
+                        actionText = stringResource(R.string.add_first_product),
+                        onActionClick = onOpenAddProductDialog,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 40.dp)
+                    )
+                }
+            } else {
+                items(products, key = { it.id }) { product ->
+                    InventoryItemCard(
+                        product = product,
+                        layers = openLayersByProduct[product.id].orEmpty(),
+                        currencyUnit = currencyUnit,
+                        onEditProductClick = { onOpenEditProduct(product) },
+                        onDeleteProductClick = { onOpenDeleteProduct(product) },
+                        onAdjustStockClick = { onOpenStockAdjustment(product) },
+                        onStockInClick = { onOpenStockIn(product) }
+                    )
                 }
             }
         }
@@ -423,8 +578,6 @@ fun InventoryScreenContent(
             currencyUnit = currencyUnit,
             availableUnits = availableUnits,
             availableCategories = availableCategories,
-            defaultUnits = defaultUnits,
-            defaultCategories = defaultCategories,
             onAddCustomUnit = onAddCustomUnit,
             onDeleteUnit = onDeleteUnit,
             onAddCustomCategory = onAddCustomCategory,
@@ -488,8 +641,6 @@ fun InventoryScreenContent(
             currencyUnit = currencyUnit,
             availableUnits = availableUnits,
             availableCategories = availableCategories,
-            defaultUnits = defaultUnits,
-            defaultCategories = defaultCategories,
             onAddCustomUnit = onAddCustomUnit,
             onDeleteUnit = onDeleteUnit,
             onAddCustomCategory = onAddCustomCategory,
@@ -655,7 +806,10 @@ fun InventoryItemCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onEditProductClick, modifier = Modifier.size(34.dp)) {
+                    IconButton(
+                        modifier = Modifier.size(34.dp),
+                        onClick = onEditProductClick
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = stringResource(R.string.edit),
@@ -704,7 +858,7 @@ fun InventoryItemCard(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "${PersianFormatter.toPersianDigits(layer.qtyRemaining)} عدد",
+                            text = PersianFormatter.toPersianDigits(layer.qtyRemaining) + " " + product.unit,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -812,8 +966,6 @@ fun EditProductDialog(
     confirmLoading: Boolean = false,
     availableUnits: List<String> = emptyList(),
     availableCategories: List<String> = emptyList(),
-    defaultUnits: List<String> = emptyList(),
-    defaultCategories: List<String> = emptyList(),
     onAddCustomUnit: (String) -> Unit = {},
     onDeleteUnit: (String) -> Unit = {},
     onAddCustomCategory: (String) -> Unit = {},
@@ -1106,8 +1258,6 @@ fun AddProductDialog(
     confirmLoading: Boolean = false,
     availableUnits: List<String> = emptyList(),
     availableCategories: List<String> = emptyList(),
-    defaultUnits: List<String> = emptyList(),
-    defaultCategories: List<String> = emptyList(),
     onAddCustomUnit: (String) -> Unit = {},
     onDeleteUnit: (String) -> Unit = {},
     onAddCustomCategory: (String) -> Unit = {},
@@ -1552,6 +1702,23 @@ fun InventoryScreenPreview() {
             isLoading = false,
             isSaving = false
         )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+fun CompactInventoryStatsBarPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Box(modifier = Modifier.padding(12.dp)) {
+                CompactInventoryStatsBar(
+                    totalSkus = 48,
+                    totalStockUnits = 620,
+                    lowStockCount = 3,
+                    outOfStockCount = 1
+                )
+            }
+        }
     }
 }
 

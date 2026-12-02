@@ -45,7 +45,6 @@ import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
-import java.util.Locale
 
 @Composable
 fun DashboardFinancialActivity(
@@ -70,12 +69,14 @@ fun DashboardFinancialActivity(
                     text = stringResource(R.string.recent_financial_activity),
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
                 )
                 Text(
                     text = stringResource(R.string.sales_and_expenses_sub),
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
 
@@ -110,13 +111,17 @@ fun DashboardFinancialActivity(
         }
 
         if (ledgerEntries.isEmpty()) {
-            // Dribbble-style Empty State Card
+            // Dribble-style Empty State Card
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(20.dp)
+                    )
                     .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -198,11 +203,15 @@ fun ModernLedgerCardItem(
     val isCredit = entry.type == LedgerType.CREDIT
     val dateStr = PersianFormatter.formatShamsiDateTime(entry.createdAt)
 
-    val formattedAmount = "${if (isCredit) "+" else "-"}${PersianFormatter.formatTomans(entry.amount)} $currencyUnit"
+    val formattedAmount =
+        "${if (isCredit) "+" else "-"}${PersianFormatter.formatTomans(entry.amount)} $currencyUnit"
 
     val categoryTitle = when {
-        entry.category == LedgerCategory.INITIAL_STOCK || entry.entryNumber.startsWith("INIT-") || entry.description.contains("موجودی اولیه") ->
+        entry.category == LedgerCategory.INITIAL_STOCK || entry.entryNumber.startsWith("INIT-") || entry.description.contains(
+            "موجودی اولیه"
+        ) ->
             stringResource(R.string.initial_stock_cat)
+
         entry.category == LedgerCategory.SALES -> stringResource(R.string.sales_income_cat)
         entry.category == LedgerCategory.INVENTORY_ADJUSTMENT -> stringResource(R.string.stock_adjustment_cat)
         entry.category == LedgerCategory.EXPENSE -> stringResource(R.string.operating_expense_cat)
@@ -264,7 +273,8 @@ fun ModernLedgerCardItem(
                     val displayDescription = remember(entry.description, entry.entryNumber) {
                         var desc = entry.description.trim()
                         if (desc.startsWith("Sales Order #", ignoreCase = true)) {
-                            val parts = desc.substring("Sales Order #".length).split(" via ", " Via ")
+                            val parts =
+                                desc.substring("Sales Order #".length).split(" via ", " Via ")
                             val orderNum = parts.getOrNull(0)?.trim().orEmpty()
                             val methodStr = parts.getOrNull(1)?.trim().orEmpty()
                             val methodFa = when {
@@ -274,9 +284,12 @@ fun ModernLedgerCardItem(
                                 methodStr.contains("Credit", ignoreCase = true) -> "نسیه"
                                 else -> methodStr
                             }
-                            desc = "فاکتور فروش شماره $orderNum${if (methodFa.isNotBlank()) " · $methodFa" else ""}"
+                            desc =
+                                "فاکتور فروش شماره $orderNum${if (methodFa.isNotBlank()) " · $methodFa" else ""}"
                         }
-                        if (desc.isBlank()) PersianFormatter.toPersianDigits(entry.entryNumber) else PersianFormatter.toPersianDigits(desc)
+                        if (desc.isBlank()) PersianFormatter.toPersianDigits(entry.entryNumber) else PersianFormatter.toPersianDigits(
+                            desc
+                        )
                     }
 
                     Text(

@@ -1,8 +1,5 @@
 package com.braveboy.resto.ui.components
 
-import androidx.compose.ui.res.stringResource
-import com.braveboy.resto.R
-
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,10 +14,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import com.braveboy.resto.ui.theme.RestoShapes
-
 import androidx.compose.ui.text.style.TextOverflow
+import com.braveboy.resto.R
+import com.braveboy.resto.ui.theme.RestoShapes
 
 @Composable
 fun RestoSearchField(
@@ -30,20 +30,42 @@ fun RestoSearchField(
     placeholder: String = "جستجو...",
     onSearch: (() -> Unit)? = null
 ) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    val handleSearch = {
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        onSearch?.invoke()
+    }
+
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        placeholder = { Text(placeholder, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = stringResource(R.string.cd_search),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+        placeholder = {
+            Text(
+                text = placeholder,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+        },
+        leadingIcon = {
+            IconButton(onClick = { handleSearch() }) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.cd_search),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                IconButton(
+                    onClick = {
+                        onQueryChange("")
+                    }
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Clear,
                         contentDescription = stringResource(R.string.cd_clear),
@@ -54,7 +76,9 @@ fun RestoSearchField(
         },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
+        keyboardActions = KeyboardActions(
+            onSearch = { handleSearch() }
+        ),
         shape = RestoShapes.full,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
