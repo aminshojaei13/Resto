@@ -9,33 +9,26 @@ import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Supplier
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.ProductRepository
-import com.braveboy.resto.data.service.PurchaseLineRequest
-import com.braveboy.resto.data.service.PurchaseRequest
-import com.braveboy.resto.data.service.PurchaseResult
-import com.braveboy.resto.data.service.PurchaseService
-import com.braveboy.resto.domain.money.MoneyAdapter
-import com.braveboy.resto.data.repository.PurchaseRepository
-import com.braveboy.resto.util.PersianFormatter
 import com.braveboy.resto.data.repository.PurchaseReceiveResult
+import com.braveboy.resto.data.repository.PurchaseRepository
 import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-import kotlinx.coroutines.flow.firstOrNull
 
 class PurchasesViewModel(
     private val tenantRepository: TenantRepository,
     private val purchaseRepository: PurchaseRepository,
     private val supplierRepository: SupplierRepository,
     private val productRepository: ProductRepository,
-    private val purchaseService: PurchaseService
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -54,7 +47,9 @@ class PurchasesViewModel(
         viewModelScope.launch {
             tenantState.collect { state ->
                 if (state.activeOrgId.isNotBlank()) {
-                    val localPurchases = purchaseRepository.getPurchases(state.activeOrgId).firstOrNull() ?: emptyList()
+                    val localPurchases =
+                        purchaseRepository.getPurchases(state.activeOrgId).firstOrNull()
+                            ?: emptyList()
                     _isLoading.value = localPurchases.isEmpty()
 
                     viewModelScope.launch {
@@ -68,13 +63,15 @@ class PurchasesViewModel(
                     viewModelScope.launch {
                         try {
                             supplierRepository.refreshSuppliers(state.activeOrgId)
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                        }
                     }
 
                     viewModelScope.launch {
                         try {
                             productRepository.refreshProducts(state.activeOrgId)
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                        }
                     }
                 } else {
                     _isLoading.value = false
@@ -142,29 +139,20 @@ class PurchasesViewModel(
             try {
                 val state = tenantState.value
                 val finalSupplierName = supplierName.ifBlank { "فروشنده بی‌نام" }
-                val result = purchaseService.create(
-                    PurchaseRequest(
-                        orgId = state.activeOrgId,
-                        storeId = state.activeStoreId,
-                        warehouseId = warehouseId,
-                        supplierId = supplierId,
-                        supplierName = finalSupplierName,
-                        lines = items.map {
-                            PurchaseLineRequest(
-                                productId = it.productId,
-                                qty = it.quantity,
-                                unitCostToman = MoneyAdapter.toLong(it.unitCost)
-                            )
-                        }
-                    )
+                val targetWarehouseId = warehouseId.ifBlank { state.activeWarehouseId }
+
+                purchaseRepository.createPurchase(
+                    orgId = state.activeOrgId,
+                    storeId = state.activeStoreId,
+                    warehouseId = targetWarehouseId,
+                    supplierId = supplierId,
+                    supplierName = finalSupplierName,
+                    items = items
                 )
-                when (result) {
-                    is PurchaseResult.Success -> {
-                        _snackbarMessage.value = "فاکتور خرید ثبت شد و موجودی انبار افزایش یافت"
-                        _isCreatePurchaseDialogOpen.value = false
-                    }
-                    is PurchaseResult.Rejected -> _snackbarMessage.value = result.message
-                }
+
+                _snackbarMessage.value =
+                    "فاکتور خرید ثبت شد (در انتظار تایید ورود و تحویل کالا به انبار)"
+                _isCreatePurchaseDialogOpen.value = false
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در ثبت فاکتور خرید: ${e.localizedMessage}"
             } finally {
@@ -208,7 +196,8 @@ class PurchasesViewModel(
                     }
 
                     PurchaseReceiveResult.AlreadyReceived -> {
-                        _snackbarMessage.value = "این فاکتور قبلاً تحویل انبار شده است؛ موجودی دوباره افزایش نیافت"
+                        _snackbarMessage.value =
+                            "این فاکتور قبلاً تحویل انبار شده است؛ موجودی دوباره افزایش نیافت"
                     }
 
                     is PurchaseReceiveResult.Failed -> {
@@ -247,7 +236,6 @@ class PurchasesViewModel(
         private val purchaseRepository: PurchaseRepository,
         private val supplierRepository: SupplierRepository,
         private val productRepository: ProductRepository,
-        private val purchaseService: PurchaseService
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -256,7 +244,6 @@ class PurchasesViewModel(
                 purchaseRepository,
                 supplierRepository,
                 productRepository,
-                purchaseService
             ) as T
         }
     }

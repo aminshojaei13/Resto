@@ -1,6 +1,8 @@
 package com.braveboy.resto.ui.reports
 
 import android.annotation.SuppressLint
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -39,6 +41,8 @@ import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,9 +50,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,12 +88,20 @@ import com.braveboy.resto.data.model.ComprehensiveReportData
 import com.braveboy.resto.data.model.CustomersReportData
 import com.braveboy.resto.data.model.ExpensesReportData
 import com.braveboy.resto.data.model.InventoryReportData
+import com.braveboy.resto.data.model.KardexEntry
+import com.braveboy.resto.data.model.KardexReportData
+import com.braveboy.resto.data.model.KardexType
+import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.PurchasesReportData
 import com.braveboy.resto.data.model.ReportTab
 import com.braveboy.resto.data.model.ReportTimeFrame
-import com.braveboy.resto.data.model.SalesReportData
 import com.braveboy.resto.data.model.SalesChannel
+import com.braveboy.resto.data.model.SalesReportData
+import com.braveboy.resto.ui.components.PersianDatePickerDialog
+import com.braveboy.resto.ui.components.RestoBadge
+import com.braveboy.resto.ui.components.RestoBadgeVariant
 import com.braveboy.resto.ui.components.RestoCard
+import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
@@ -98,9 +110,9 @@ import com.braveboy.resto.util.ReportExportManager
 
 @Composable
 fun ReportsScreen(
+    modifier: Modifier = Modifier,
     viewModel: ReportsViewModel,
-    onBackClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onBackClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val selectedTab by viewModel.selectedTab.collectAsState()
@@ -114,7 +126,8 @@ fun ReportsScreen(
 
     if (isDatePickerOpen) {
         PersianDatePickerDialog(
-            initialMillis = if (isSelectingStartDate) pendingStartDateMillis else (customDateRange?.second ?: System.currentTimeMillis()),
+            initialMillis = if (isSelectingStartDate) pendingStartDateMillis else (customDateRange?.second
+                ?: System.currentTimeMillis()),
             onDismiss = { isDatePickerOpen = false },
             onConfirm = { selectedMillis ->
                 if (isSelectingStartDate) {
@@ -130,6 +143,8 @@ fun ReportsScreen(
 
     val comprehensiveData by viewModel.comprehensiveData.collectAsState()
     val salesData by viewModel.salesData.collectAsState()
+    val kardexData by viewModel.kardexData.collectAsState()
+    val selectedKardexProductId by viewModel.selectedKardexProductId.collectAsState()
     val productReport by viewModel.productReport.collectAsState()
     val stockReport by viewModel.stockReport.collectAsState()
     val products by viewModel.products.collectAsState()
@@ -168,6 +183,10 @@ fun ReportsScreen(
             customDateRange = customDateRange,
             comprehensiveData = comprehensiveData,
             salesData = salesData,
+            kardexData = kardexData,
+            selectedKardexProductId = selectedKardexProductId,
+            products = products,
+            onSelectKardexProduct = { viewModel.selectKardexProduct(it) },
             productReport = productReport,
             productNames = products.associate { it.id to it.name },
             stockReport = stockReport,
@@ -211,6 +230,10 @@ fun ReportsScreenContent(
     customDateRange: Pair<Long, Long>? = null,
     comprehensiveData: ComprehensiveReportData,
     salesData: SalesReportData,
+    kardexData: KardexReportData = KardexReportData(),
+    selectedKardexProductId: String? = null,
+    products: List<Product> = emptyList(),
+    onSelectKardexProduct: (String?) -> Unit = {},
     inventoryData: InventoryReportData,
     expensesData: ExpensesReportData,
     purchasesData: PurchasesReportData,
@@ -227,11 +250,16 @@ fun ReportsScreenContent(
 ) {
     var timeFrameDropdownExpanded by remember { mutableStateOf(false) }
 
-    val timeFrameLabel = if (selectedTimeFrame == ReportTimeFrame.CUSTOM && customDateRange != null) {
-        "${PersianFormatter.formatShamsiDate(customDateRange.first)} تا ${PersianFormatter.formatShamsiDate(customDateRange.second)}"
-    } else {
-        selectedTimeFrame.labelFa
-    }
+    val timeFrameLabel =
+        if (selectedTimeFrame == ReportTimeFrame.CUSTOM && customDateRange != null) {
+            "${PersianFormatter.formatShamsiDate(customDateRange.first)} تا ${
+                PersianFormatter.formatShamsiDate(
+                    customDateRange.second
+                )
+            }"
+        } else {
+            selectedTimeFrame.labelFa
+        }
 
     Column(
         modifier = modifier
@@ -367,7 +395,9 @@ fun ReportsScreenContent(
         // P3-04: حاشیهٔ کافی و اسکرول به تب انتخاب‌شده
         val tabsListState = rememberLazyListState()
         LaunchedEffect(selectedTab) {
-            tabsListState.animateScrollToItem(ReportTab.entries.indexOf(selectedTab).coerceAtLeast(0))
+            tabsListState.animateScrollToItem(
+                ReportTab.entries.indexOf(selectedTab).coerceAtLeast(0)
+            )
         }
         LazyRow(
             state = tabsListState,
@@ -428,6 +458,18 @@ fun ReportsScreenContent(
                         SalesReportView(
                             data = salesData,
                             currencyUnit = currencyUnit
+                        )
+                    }
+                }
+
+                ReportTab.KARDEX -> {
+                    item {
+                        KardexReportView(
+                            kardexData = kardexData,
+                            products = products,
+                            selectedProductId = selectedKardexProductId,
+                            currencyUnit = currencyUnit,
+                            onSelectProduct = onSelectKardexProduct
                         )
                     }
                 }
@@ -1389,7 +1431,10 @@ private fun ProfitTrendChart(
                     val textLayout = textMeasurer.measure(labelText, textStyle)
                     drawText(
                         textLayoutResult = textLayout,
-                        topLeft = Offset(paddingLeft - textLayout.size.width - 6.dp.toPx(), y - textLayout.size.height / 2f)
+                        topLeft = Offset(
+                            paddingLeft - textLayout.size.width - 6.dp.toPx(),
+                            y - textLayout.size.height / 2f
+                        )
                     )
                 }
 
@@ -1489,7 +1534,10 @@ private fun ProfitTrendChart(
                     val textLayout = textMeasurer.measure(pt.label, textStyle)
                     drawText(
                         textLayoutResult = textLayout,
-                        topLeft = Offset(x - textLayout.size.width / 2f, height - textLayout.size.height)
+                        topLeft = Offset(
+                            x - textLayout.size.width / 2f,
+                            height - textLayout.size.height
+                        )
                     )
                 }
             }
@@ -1500,9 +1548,30 @@ private fun ProfitTrendChart(
 private fun formatCompactTomans(amount: Double): String {
     val absVal = kotlin.math.abs(amount)
     return when {
-        absVal >= 1_000_000_000 -> PersianFormatter.toPersianDigits(String.format(java.util.Locale.US, "%.1fM", amount / 1_000_000_000))
-        absVal >= 1_000_000 -> PersianFormatter.toPersianDigits(String.format(java.util.Locale.US, "%.0fM", amount / 1_000_000))
-        absVal >= 1_000 -> PersianFormatter.toPersianDigits(String.format(java.util.Locale.US, "%.0fK", amount / 1_000))
+        absVal >= 1_000_000_000 -> PersianFormatter.toPersianDigits(
+            String.format(
+                java.util.Locale.US,
+                "%.1fM",
+                amount / 1_000_000_000
+            )
+        )
+
+        absVal >= 1_000_000 -> PersianFormatter.toPersianDigits(
+            String.format(
+                java.util.Locale.US,
+                "%.0fM",
+                amount / 1_000_000
+            )
+        )
+
+        absVal >= 1_000 -> PersianFormatter.toPersianDigits(
+            String.format(
+                java.util.Locale.US,
+                "%.0fK",
+                amount / 1_000
+            )
+        )
+
         else -> PersianFormatter.toPersianDigits(amount.toLong())
     }
 }
@@ -1579,7 +1648,7 @@ private fun StockCoverView(
                         )
                         Text(
                             text = "موجودی ${PersianFormatter.toPersianDigits(row.stock)} · " +
-                                "پیشنهاد خرید ${PersianFormatter.toPersianDigits(row.suggestedQty)}",
+                                    "پیشنهاد خرید ${PersianFormatter.toPersianDigits(row.suggestedQty)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = RestoTheme.colors.warning
                         )
@@ -1602,6 +1671,477 @@ private fun StockCoverView(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KardexReportView(
+    kardexData: KardexReportData,
+    products: List<Product>,
+    selectedProductId: String?,
+    currencyUnit: String,
+    onSelectProduct: (String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var productDropdownExpanded by remember { mutableStateOf(false) }
+
+    val selectedProduct = remember(products, selectedProductId) {
+        products.find { it.id == selectedProductId }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 1. Slim Product Selector Pill
+        ExposedDropdownMenuBox(
+            expanded = productDropdownExpanded,
+            onExpandedChange = { productDropdownExpanded = it }
+        ) {
+            Surface(
+                onClick = { productDropdownExpanded = true },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier
+                    .menuAnchor()
+                    .fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Inventory2,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "فیلتر کالا برای کاردکس",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = selectedProduct?.let { "${it.name} (${it.sku})" }
+                                    ?: "📋 کاردکس کلی انبار (همه کالاها)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            ExposedDropdownMenu(
+                expanded = productDropdownExpanded,
+                onDismissRequest = { productDropdownExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "📋 کاردکس کلی انبار (همه کالاها)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    },
+                    onClick = {
+                        onSelectProduct(null)
+                        productDropdownExpanded = false
+                    }
+                )
+                HorizontalDivider()
+                products.forEach { prod ->
+                    DropdownMenuItem(
+                        text = { Text("${prod.name} (${prod.sku})", fontSize = 13.sp) },
+                        onClick = {
+                            onSelectProduct(prod.id)
+                            productDropdownExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        // 2. Compact 3-Column Summary Stats Bar
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Stat 1: ورودی (تامین/خرید)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDownward,
+                            contentDescription = null,
+                            tint = RestoTheme.colors.success,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            text = "ورودی (خرید)",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "${PersianFormatter.toPersianDigits(kardexData.totalInwardQty)} عدد",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = RestoTheme.colors.success
+                    )
+                    Text(
+                        text = "${PersianFormatter.formatTomans(kardexData.totalInwardValue)} $currencyUnit",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(24.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                )
+
+                // Stat 2: خروجی (فروش)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowUpward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text(
+                            text = "خروجی (فروش)",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "${PersianFormatter.toPersianDigits(kardexData.totalOutwardQty)} عدد",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "${PersianFormatter.formatTomans(kardexData.totalOutwardValue)} $currencyUnit",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(24.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                )
+
+                // Stat 3: مانده انبار / خالص
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (selectedProduct != null) "مانده موجودی" else "خالص تغییرات",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val displayQty = selectedProduct?.getTotalStock() ?: kardexData.netQtyChange
+                    val sign =
+                        if (selectedProduct == null && kardexData.netQtyChange > 0) "+" else ""
+                    Text(
+                        text = "$sign${PersianFormatter.toPersianDigits(displayQty)} عدد",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${PersianFormatter.toPersianDigits(kardexData.entries.size)} تراکنش",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // 3. Transactions List Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "ریز گردش تراکنش‌ها",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${PersianFormatter.toPersianDigits(kardexData.entries.size)} مورد ثبت‌شده",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // 4. Kardex Entries List (Modern Compact Ledger Cards)
+        if (kardexData.entries.isEmpty()) {
+            RestoEmptyState(
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                title = "تراکنشی یافت نشد",
+                description = "در این بازه زمانی هیچ فاکتور خرید یا فروشی ثبت نشده است."
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                kardexData.entries.forEach { entry ->
+                    KardexEntryCardItem(
+                        entry = entry,
+                        showProductName = selectedProductId == null,
+                        currencyUnit = currencyUnit
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KardexEntryCardItem(
+    entry: KardexEntry,
+    showProductName: Boolean,
+    currencyUnit: String,
+    modifier: Modifier = Modifier
+) {
+    val isInward = entry.type.isInward
+    val containerColor =
+        if (isInward) RestoTheme.colors.successContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerLow
+    val badgeVariant = if (isInward) RestoBadgeVariant.Success else RestoBadgeVariant.Info
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // Line 1: Type Badge + Ref No + Date + Balance Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    RestoBadge(
+                        text = entry.type.labelFa,
+                        variant = badgeVariant
+                    )
+                    Text(
+                        text = entry.referenceNumber,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (entry.balanceAfter > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "مانده: ${PersianFormatter.toPersianDigits(entry.balanceAfter)}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                    Text(
+                        text = entry.dateShamsi,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Line 2: Product Name (if overall) + Party Name (Right) vs Qty x Price = Total (Left)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (showProductName) {
+                        Text(
+                            text = entry.productName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = entry.partyName,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                val qty = if (isInward) entry.inwardQty else entry.outwardQty
+                val unitPrice = if (isInward) entry.inwardUnitCost else entry.outwardUnitPrice
+                val totalAmount = if (isInward) entry.inwardTotalCost else entry.outwardTotalRevenue
+
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "${PersianFormatter.formatTomans(totalAmount)} $currencyUnit",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isInward) RestoTheme.colors.success else MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "${PersianFormatter.toPersianDigits(qty)} عدد × ${
+                            PersianFormatter.formatTomans(
+                                unitPrice
+                            )
+                        }",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 380)
+@Composable
+fun KardexReportViewPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            KardexReportView(
+                kardexData = KardexReportData(
+                    selectedProductId = "p1",
+                    totalInwardQty = 50,
+                    totalInwardValue = 9000000.0,
+                    avgInwardUnitCost = 180000.0,
+                    totalOutwardQty = 32,
+                    totalOutwardValue = 8960000.0,
+                    avgOutwardUnitPrice = 280000.0,
+                    netQtyChange = 18,
+                    entries = listOf(
+                        KardexEntry(
+                            id = "e1",
+                            timestamp = System.currentTimeMillis() - 86400000L * 2,
+                            dateShamsi = "۱۴۰۳/۱۲/۰۵",
+                            productId = "p1",
+                            productName = "پیتزا پپرونی",
+                            sku = "PRD-01",
+                            type = KardexType.PURCHASE,
+                            referenceNumber = "PUR-00104",
+                            partyName = "پخش مواد غذایی علوی",
+                            inwardQty = 50,
+                            inwardUnitCost = 180000.0,
+                            inwardTotalCost = 9000000.0,
+                            balanceAfter = 50
+                        ),
+                        KardexEntry(
+                            id = "e2",
+                            timestamp = System.currentTimeMillis() - 86400000L,
+                            dateShamsi = "۱۴۰۳/۱۲/۰۶",
+                            productId = "p1",
+                            productName = "پیتزا پپرونی",
+                            sku = "PRD-01",
+                            type = KardexType.SALE,
+                            referenceNumber = "ORD-00215",
+                            partyName = "مشتری حضوری",
+                            outwardQty = 32,
+                            outwardUnitPrice = 280000.0,
+                            outwardTotalRevenue = 8960000.0,
+                            balanceAfter = 18
+                        )
+                    )
+                ),
+                products = listOf(
+                    Product(
+                        "p1",
+                        "org1",
+                        "PRD-01",
+                        "123",
+                        "پیتزا پپرونی",
+                        "",
+                        280000.0,
+                        180000.0,
+                        "پیتزا",
+                        "عدد"
+                    )
+                ),
+                selectedProductId = "p1",
+                currencyUnit = "تومان",
+                onSelectProduct = {}
+            )
         }
     }
 }

@@ -81,8 +81,8 @@ object PersianFormatter {
             calendar.get(Calendar.MONTH) + 1,
             calendar.get(Calendar.DAY_OF_MONTH)
         )
-        val time = String.format(java.util.Locale.US, "%02d:%02d", calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE))
-        return toPersianDigits(String.format(java.util.Locale.US, "%04d/%02d/%02d • %s", sYear, sMonth, sDay, time))
+        val time = String.format(Locale.US, "%02d:%02d", calendar.get(Calendar.HOUR_OF_DAY), calendar.get(Calendar.MINUTE))
+        return toPersianDigits(String.format(Locale.US, "%04d/%02d/%02d • %s", sYear, sMonth, sDay, time))
     }
 
     fun formatShamsiDate(timestamp: Long, isPersian: Boolean = true): String {
@@ -125,18 +125,22 @@ object PersianFormatter {
 
     /** Local midnight timestamp of a Jalali date. */
     fun jalaliToMillis(jy: Int, jm: Int, jd: Int): Long {
+        val daysPassed = if (jm <= 6) {
+            (jm - 1) * 31 + (jd - 1)
+        } else {
+            186 + (jm - 7) * 30 + (jd - 1)
+        }
         val cal = Calendar.getInstance().apply {
             set(jy + 621, Calendar.MARCH, 21, 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_MONTH, daysPassed)
         }
-        // Jalali dates are monotonic in Gregorian days; walk to the target (at most a few hundred steps).
-        repeat(1000) {
-            val (y, m, d) = gregorianToJalali(
-                cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
-            )
-            val cmp = (y * 10000 + m * 100 + d).compareTo(jy * 10000 + jm * 100 + jd)
-            if (cmp == 0) return cal.timeInMillis
-            cal.add(Calendar.DAY_OF_MONTH, if (cmp < 0) 1 else -1)
+        val (y, m, d) = gregorianToJalali(
+            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
+        )
+        val diff = (jy * 10000 + jm * 100 + jd) - (y * 10000 + m * 100 + d)
+        if (diff != 0) {
+            cal.add(Calendar.DAY_OF_MONTH, if (diff > 0) 1 else -1)
         }
         return cal.timeInMillis
     }
@@ -159,9 +163,8 @@ object PersianFormatter {
         jm <= 6 -> 31
         jm <= 11 -> 30
         else -> {
-            val nextStart = jalaliToMillis(jy + 1, 1, 1)
-            val thisStart = jalaliToMillis(jy, 12, 1)
-            Math.round((nextStart - thisStart) / 86_400_000.0).toInt()
+            val (y, m, d) = gregorianToJalali(jy + 622, 3, 20)
+            if (y == jy && m == 12 && d == 30) 30 else 29
         }
     }
 

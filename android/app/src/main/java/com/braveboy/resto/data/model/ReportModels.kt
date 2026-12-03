@@ -12,11 +12,51 @@ enum class ReportTimeFrame(val labelFa: String, val labelEn: String) {
 enum class ReportTab(val labelFa: String, val labelEn: String) {
     COMPREHENSIVE("جامع (سود و زیان)", "Profit & Loss"),
     SALES("فروش و سفارشات", "Sales & Orders"),
+    KARDEX("کاردکس کالا و انبار", "Stock Kardex"),
     INVENTORY("موجودی انبار", "Inventory Assets"),
     EXPENSES("هزینه‌های جاری", "Expenses"),
     PURCHASES("خرید و تامین", "Purchases"),
     CUSTOMERS("مشتریان و CRM", "Customers")
 }
+
+enum class KardexType(val labelFa: String, val isInward: Boolean) {
+    PURCHASE("خرید از تامین‌کننده", true),
+    STOCK_IN("افزایش موجودی دستی", true),
+    INITIAL_STOCK("موجودی اولیه", true),
+    SALE("فروش به مشتری", false),
+    ADJUSTMENT("اصلاح / کسر موجودی", false)
+}
+
+data class KardexEntry(
+    val id: String,
+    val timestamp: Long,
+    val dateShamsi: String,
+    val productId: String,
+    val productName: String,
+    val sku: String = "",
+    val type: KardexType,
+    val referenceNumber: String,
+    val partyName: String = "",
+    val inwardQty: Int = 0,
+    val inwardUnitCost: Double = 0.0,
+    val inwardTotalCost: Double = 0.0,
+    val outwardQty: Int = 0,
+    val outwardUnitPrice: Double = 0.0,
+    val outwardTotalRevenue: Double = 0.0,
+    val balanceAfter: Int = 0
+)
+
+data class KardexReportData(
+    val selectedProductId: String? = null,
+    val totalInwardQty: Int = 0,
+    val totalInwardValue: Double = 0.0,
+    val avgInwardUnitCost: Double = 0.0,
+    val totalOutwardQty: Int = 0,
+    val totalOutwardValue: Double = 0.0,
+    val avgOutwardUnitPrice: Double = 0.0,
+    val netQtyChange: Int = 0,
+    val entries: List<KardexEntry> = emptyList()
+)
 
 data class ComprehensiveReportData(
     val totalRevenue: Double = 0.0,

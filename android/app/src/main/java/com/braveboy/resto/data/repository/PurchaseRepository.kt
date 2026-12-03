@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
 
 interface PurchaseRepository {
     fun getPurchases(orgId: String): Flow<List<Purchase>>
@@ -47,7 +48,7 @@ class PurchaseRepositoryImpl(
     override suspend fun refreshPurchases(orgId: String) {
         if (orgId.isBlank()) return
         try {
-            val response = withTimeoutOrNull(2500L) { apiService.getPurchases(orgId = orgId) }
+            val response = withTimeoutOrNull(2500L.milliseconds) { apiService.getPurchases(orgId = orgId) }
             if (response != null && response.isSuccessful && response.body() != null) {
                 val dtos = response.body()!!
                 val purchases = dtos.map { dto ->
@@ -111,7 +112,7 @@ class PurchaseRepositoryImpl(
         purchaseDao.insertPurchase(purchase.toEntity(isSynced = false))
 
         try {
-            val payload = mutableMapOf<String, Any>(
+            val payload = mutableMapOf(
                 "store_id" to storeId,
                 "warehouse_id" to warehouseId,
                 "items" to items.map {
@@ -125,7 +126,7 @@ class PurchaseRepositoryImpl(
             if (supplierId.isNotBlank()) {
                 payload["supplier_id"] = supplierId
             }
-            val response = withTimeoutOrNull(2000L) {
+            val response = withTimeoutOrNull(2000L.milliseconds) {
                 apiService.createPurchase(payload = payload)
             }
             if (response != null && response.isSuccessful) {
@@ -165,15 +166,17 @@ class PurchaseRepositoryImpl(
                     )
                 }
 
+                val targetWarehouseId = stored.warehouseId.ifBlank { purchase.warehouseId }
+
                 val updatedProducts = mutableListOf<ProductEntity>()
-                for (item in items) {
-                    val product = productDao.getProductByIdDirect(item.productId)
+                for ((_, _, productId, productName, quantity) in items) {
+                    val product = productDao.getProductByIdDirect(productId)
                         ?: return@withTransaction PurchaseReceiveResult.Failed(
-                            "کالای «${item.productName.ifBlank { item.productId }}» در انبار تعریف نشده است؛ موجودی افزایش نکرد"
+                            "کالای «${productName.ifBlank { productId }}» در انبار تعریف نشده است؛ موجودی افزایش نکرد"
                         )
 
                     val stock = product.stockQuantityByWarehouse.toMutableMap()
-                    stock[purchase.warehouseId] = (stock[purchase.warehouseId] ?: 0) + item.quantity
+                    stock[targetWarehouseId] = (stock[targetWarehouseId] ?: 0) + quantity
                     updatedProducts += product.copy(
                         stockQuantityByWarehouse = stock,
                         isSynced = false
@@ -184,7 +187,20 @@ class PurchaseRepositoryImpl(
                 purchaseDao.insertPurchase(
                     stored.copy(status = "RECEIVED", items = items, isSynced = false)
                 )
-                PurchaseReceiveResult.Success(itemsCount = items.size, warehouseId = purchase.warehouseId)
+
+                val ledgerEntry = com.braveboy.resto.data.model.LedgerEntry(
+                    orgId = stored.orgId,
+                    storeId = stored.storeId,
+                    entryNumber = "PUR-${System.currentTimeMillis().toString().takeLast(6)}",
+                    type = com.braveboy.resto.data.model.LedgerType.DEBIT,
+                    category = com.braveboy.resto.data.model.LedgerCategory.PURCHASE,
+                    amount = stored.totalAmount,
+                    description = "فاکتور خرید کالا ${stored.purchaseNumber} از ${stored.supplierName.ifBlank { "تامین‌کننده" }}",
+                    referenceId = stored.id
+                )
+                database.ledgerDao().insertLedgerEntry(ledgerEntry.toEntity())
+
+                PurchaseReceiveResult.Success(itemsCount = items.size, warehouseId = targetWarehouseId)
             }
         } catch (error: Exception) {
             PurchaseReceiveResult.Failed(
@@ -194,7 +210,7 @@ class PurchaseRepositoryImpl(
 
         if (outcome is PurchaseReceiveResult.Success) {
             try {
-                withTimeoutOrNull(2000L) { apiService.receivePurchase(purchase.id) }
+                withTimeoutOrNull(2000L.milliseconds) { apiService.receivePurchase(purchase.id) }
             } catch (_: Exception) {
                 // Offline fallback — SyncManager later pushes RECEIVED state
             }
@@ -211,7 +227,7 @@ class PurchaseRepositoryImpl(
         }
 
         try {
-            withTimeoutOrNull(2000L) {
+            withTimeoutOrNull(2000L.milliseconds) {
                 apiService.payPurchase(purchaseId, amount, method)
             }
         } catch (_: Exception) {

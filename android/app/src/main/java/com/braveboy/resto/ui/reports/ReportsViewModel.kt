@@ -14,6 +14,9 @@ import com.braveboy.resto.data.model.CustomersReportData
 import com.braveboy.resto.data.model.Expense
 import com.braveboy.resto.data.model.ExpensesReportData
 import com.braveboy.resto.data.model.InventoryReportData
+import com.braveboy.resto.data.model.KardexEntry
+import com.braveboy.resto.data.model.KardexReportData
+import com.braveboy.resto.data.model.KardexType
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchasesReportData
@@ -122,6 +125,13 @@ class ReportsViewModel(
 
     private val _customDateRange = MutableStateFlow<Pair<Long, Long>?>(null)
     val customDateRange: StateFlow<Pair<Long, Long>?> = _customDateRange.asStateFlow()
+
+    private val _selectedKardexProductId = MutableStateFlow<String?>(null)
+    val selectedKardexProductId: StateFlow<String?> = _selectedKardexProductId.asStateFlow()
+
+    fun selectKardexProduct(productId: String?) {
+        _selectedKardexProductId.value = productId
+    }
 
     fun selectTab(tab: ReportTab) {
         _selectedTab.value = tab
@@ -313,6 +323,118 @@ class ReportsViewModel(
             }
         }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
+    val kardexData: StateFlow<KardexReportData> = combine(
+        salesOrders,
+        purchases,
+        products,
+        _selectedTimeFrame,
+        _selectedKardexProductId
+    ) { flows ->
+        @Suppress("UNCHECKED_CAST")
+        val orders = flows[0] as List<SalesOrder>
+        @Suppress("UNCHECKED_CAST")
+        val purchaseList = flows[1] as List<Purchase>
+        @Suppress("UNCHECKED_CAST")
+        val productList = flows[2] as List<Product>
+        val frame = flows[3] as ReportTimeFrame
+        val selectedProdId = flows[4] as String?
+
+        val (fromTime, toTime) = rangeFor(frame)
+        val productMap = productList.associateBy { it.id }
+
+        val rawEntries = mutableListOf<KardexEntry>()
+
+        // 1. Inward Entries from Received Purchases
+        purchaseList.filter { it.status == "RECEIVED" && it.createdAt in fromTime..toTime }.forEach { purchase ->
+            purchase.items.forEach { item ->
+                if (selectedProdId == null || item.productId == selectedProdId) {
+                    val prod = productMap[item.productId]
+                    val pName = prod?.name ?: item.productName
+                    val pSku = prod?.sku ?: ""
+                    rawEntries.add(
+                        KardexEntry(
+                            id = "pur_${purchase.id}_${item.productId}",
+                            timestamp = purchase.createdAt,
+                            dateShamsi = PersianFormatter.formatShamsiDateTime(purchase.createdAt),
+                            productId = item.productId,
+                            productName = pName,
+                            sku = pSku,
+                            type = KardexType.PURCHASE,
+                            referenceNumber = purchase.purchaseNumber,
+                            partyName = purchase.supplierName.ifBlank { "تامین‌کننده" },
+                            inwardQty = item.quantity,
+                            inwardUnitCost = item.unitCost,
+                            inwardTotalCost = item.totalCost
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. Outward Entries from Sales Orders
+        orders.filter { it.fulfillmentStatus != com.braveboy.resto.data.model.FulfillmentStatus.CANCELLED && it.createdAt in fromTime..toTime }.forEach { order ->
+            order.items.forEach { item ->
+                if (selectedProdId == null || item.productId == selectedProdId) {
+                    val prod = productMap[item.productId]
+                    val pName = prod?.name ?: item.productName
+                    val pSku = prod?.sku ?: ""
+                    rawEntries.add(
+                        KardexEntry(
+                            id = "ord_${order.id}_${item.productId}",
+                            timestamp = order.createdAt,
+                            dateShamsi = PersianFormatter.formatShamsiDateTime(order.createdAt),
+                            productId = item.productId,
+                            productName = pName,
+                            sku = pSku,
+                            type = KardexType.SALE,
+                            referenceNumber = order.orderNumber,
+                            partyName = order.customerName.ifBlank { "مشتری حضوری" },
+                            outwardQty = item.quantity,
+                            outwardUnitPrice = item.unitPrice,
+                            outwardTotalRevenue = item.totalPrice
+                        )
+                    )
+                }
+            }
+        }
+
+        val sortedEntries = rawEntries.sortedBy { it.timestamp }
+
+        val entriesWithBalance = if (selectedProdId != null) {
+            var runningStock = 0
+            sortedEntries.map { entry ->
+                runningStock += entry.inwardQty - entry.outwardQty
+                entry.copy(balanceAfter = runningStock)
+            }
+        } else {
+            sortedEntries
+        }
+
+        val totalInQty = sortedEntries.sumOf { it.inwardQty }
+        val totalInValue = sortedEntries.sumOf { it.inwardTotalCost }
+        val avgInCost = if (totalInQty > 0) totalInValue / totalInQty else 0.0
+
+        val totalOutQty = sortedEntries.sumOf { it.outwardQty }
+        val totalOutValue = sortedEntries.sumOf { it.outwardTotalRevenue }
+        val avgOutPrice = if (totalOutQty > 0) totalOutValue / totalOutQty else 0.0
+
+        KardexReportData(
+            selectedProductId = selectedProdId,
+            totalInwardQty = totalInQty,
+            totalInwardValue = totalInValue,
+            avgInwardUnitCost = avgInCost,
+            totalOutwardQty = totalOutQty,
+            totalOutwardValue = totalOutValue,
+            avgOutwardUnitPrice = avgOutPrice,
+            netQtyChange = totalInQty - totalOutQty,
+            entries = entriesWithBalance
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = KardexReportData()
+    )
+
     val salesData: StateFlow<SalesReportData> = combine(filteredOrders, _selectedTimeFrame) { ordersList, _ ->
         val totalRevenue = ordersList.sumOf { it.totalAmount }
         val count = ordersList.size
@@ -456,6 +578,32 @@ class ReportsViewModel(
                         }
                     )
                 }
+                ReportTab.KARDEX -> {
+                    val kar = kardexData.value
+                    ReportExportManager.exportToPdf(
+                        context = context,
+                        fileName = "Resto_Stock_Kardex_Report_${System.currentTimeMillis()}",
+                        title = "گزارش کاردکس کالا و انبار",
+                        subtitle = "بازه زمانی: $timeFrameStr | تعداد تراکنش‌ها: ${PersianFormatter.toPersianDigits(kar.entries.size)}",
+                        metricsSummary = listOf(
+                            "مجموع ورود (تامین)" to "${PersianFormatter.toPersianDigits(kar.totalInwardQty)} عدد (${PersianFormatter.formatTomans(kar.totalInwardValue)} تومان)",
+                            "مجموع خروج (فروش)" to "${PersianFormatter.toPersianDigits(kar.totalOutwardQty)} عدد (${PersianFormatter.formatTomans(kar.totalOutwardValue)} تومان)",
+                            "خالص تغییرات" to "${PersianFormatter.toPersianDigits(kar.netQtyChange)} عدد"
+                        ),
+                        tableHeaders = listOf("نوع تراکنش", "شماره سند", "نام کالا", "طرف حساب", "ورودی", "خروجی", "تاریخ"),
+                        tableRows = kar.entries.map { e ->
+                            listOf(
+                                e.type.labelFa,
+                                e.referenceNumber,
+                                e.productName,
+                                e.partyName,
+                                if (e.type.isInward) "${PersianFormatter.toPersianDigits(e.inwardQty)} عدد" else "-",
+                                if (!e.type.isInward) "${PersianFormatter.toPersianDigits(e.outwardQty)} عدد" else "-",
+                                e.dateShamsi
+                            )
+                        }
+                    )
+                }
                 ReportTab.INVENTORY -> {
                     val inv = inventoryData.value
                     ReportExportManager.exportToPdf(
@@ -588,6 +736,15 @@ class ReportsViewModel(
                         sb.append("${o.orderNumber},${o.customerName},${SalesChannel.fromCode(o.source).titleFa},${o.paymentMethod.displayName},${o.totalAmount}\n")
                     }
                     Pair("Resto_Sales_Report_${tf.name}", sb.toString())
+                }
+                ReportTab.KARDEX -> {
+                    val kar = kardexData.value
+                    val sb = StringBuilder()
+                    sb.append("نوع تراکنش,شماره سند,نام کالا,طرف حساب,ورودی,قیمت ورودی,خروجی,قیمت خروجی,تاریخ\n")
+                    kar.entries.forEach { e ->
+                        sb.append("${e.type.labelFa},${e.referenceNumber},${e.productName},${e.partyName},${e.inwardQty},${e.inwardUnitCost},${e.outwardQty},${e.outwardUnitPrice},${e.dateShamsi}\n")
+                    }
+                    Pair("Resto_Kardex_${tf.name}", sb.toString())
                 }
                 ReportTab.INVENTORY -> {
                     val inv = inventoryData.value
