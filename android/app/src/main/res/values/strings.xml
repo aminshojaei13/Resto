@@ -205,17 +205,17 @@
     <string name="discount_label">تخفیف:</string>
     <string name="tax_label">مالیات بر ارزش افزوده:</string>
     <string name="total_amount_payable">مبلغ کل قابل پرداخت:</string>
-    <string name="loading_orders">در حال بارگذاری لیست سفارش‌ها...</string>
+    <string name="loading_orders">در حال بارگذاری لیست سفارش‌ها…</string>
 
     <!-- Additional Financial &amp; Dashboard -->
     <string name="record_financial_doc">ثبت سند مالی</string>
     <string name="recent_financial_activity">گردش مالی و تراکنش‌های اخیر</string>
-    <string name="sales_and_expenses_sub">ثبت درآمدهای فروش و هزینه‌های عملیاتی</string>
+    <string name="sales_and_expenses_sub">ورود و خروج نقدینگی و هزینه‌های عملیاتی</string>
     <string name="record_transaction_title">ثبت سند مالی جدید</string>
     <string name="record_final_btn">ثبت نهایی</string>
-    <string name="income_inflow">+ درآمد / دریافتی</string>
-    <string name="expense_outflow">- هزینه / پرداختی</string>
-    <string name="sales_income_cat">درآمد فروش</string>
+    <string name="income_inflow">ورود نقدینگی</string>
+    <string name="expense_outflow">هزینه</string>
+    <string name="sales_income_cat">ورود نقدینگی</string>
     <string name="initial_stock_cat">موجودی اولیه کالا</string>
     <string name="stock_adjustment_cat">اصلاح موجودی</string>
     <string name="operating_expense_cat">هزینه‌های جاری</string>

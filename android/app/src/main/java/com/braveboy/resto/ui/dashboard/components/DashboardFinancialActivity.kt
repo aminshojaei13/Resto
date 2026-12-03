@@ -204,21 +204,53 @@ fun ModernLedgerCardItem(
     val dateStr = PersianFormatter.formatShamsiDateTime(entry.createdAt)
 
     val formattedAmount =
-        "${if (isCredit) "+" else "-"}${PersianFormatter.formatTomans(entry.amount)} $currencyUnit"
+        "${PersianFormatter.formatTomans(entry.amount)} $currencyUnit"
 
     val categoryTitle = when {
-        entry.category == LedgerCategory.INITIAL_STOCK || entry.entryNumber.startsWith("INIT-") || entry.description.contains(
-            "موجودی اولیه"
-        ) ->
+        entry.category == LedgerCategory.PURCHASE ||
+        entry.entryNumber.startsWith("PUR-") ||
+        entry.description.contains("فاکتور خرید") ||
+        entry.description.contains("خرید کالا") ->
+            "فاکتور خرید کالا"
+
+        entry.category == LedgerCategory.SALES ||
+        entry.entryNumber.startsWith("ORD-") ||
+        entry.description.contains("Sales Order") ||
+        entry.description.contains("فروش") ->
+            "فاکتور فروش"
+
+        entry.category == LedgerCategory.INITIAL_STOCK ||
+        entry.entryNumber.startsWith("INIT-") ||
+        entry.description.contains("موجودی اولیه") ->
             stringResource(R.string.initial_stock_cat)
 
-        entry.category == LedgerCategory.SALES -> stringResource(R.string.sales_income_cat)
-        entry.category == LedgerCategory.INVENTORY_ADJUSTMENT -> stringResource(R.string.stock_adjustment_cat)
-        entry.category == LedgerCategory.EXPENSE -> stringResource(R.string.operating_expense_cat)
-        entry.category == LedgerCategory.CASH_IN -> stringResource(R.string.cash_in_cat)
-        entry.category == LedgerCategory.CASH_OUT -> stringResource(R.string.cash_out_cat)
-        entry.category == LedgerCategory.REFUND -> stringResource(R.string.customer_refund_cat)
-        else -> entry.category.displayName
+        entry.entryNumber.startsWith("SIN-") ||
+        entry.description.contains("افزایش موجودی") ->
+            "افزایش موجودی انبار"
+
+        entry.category == LedgerCategory.INVENTORY_ADJUSTMENT ||
+        entry.entryNumber.startsWith("ADJ-") ->
+            stringResource(R.string.stock_adjustment_cat)
+
+        entry.category == LedgerCategory.EXPENSE ||
+        entry.entryNumber.startsWith("EXP-") ->
+            stringResource(R.string.operating_expense_cat)
+
+        entry.category == LedgerCategory.CASH_IN ->
+            stringResource(R.string.cash_in_cat)
+
+        entry.category == LedgerCategory.CASH_OUT ->
+            stringResource(R.string.cash_out_cat)
+
+        entry.category == LedgerCategory.REFUND ->
+            stringResource(R.string.customer_refund_cat)
+
+        else -> {
+            val customTitle = entry.description.split(" - ").firstOrNull()?.trim().orEmpty()
+            if (customTitle.isNotBlank() && !customTitle.startsWith("MAN-")) customTitle
+            else if (isCredit) stringResource(R.string.cash_in_cat)
+            else stringResource(R.string.operating_expense_cat)
+        }
     }
 
     val icon = if (isCredit) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward
@@ -261,7 +293,7 @@ fun ModernLedgerCardItem(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = categoryTitle,
-                        fontSize = 15.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -335,6 +367,50 @@ fun DashboardFinancialActivityPreview() {
                     ledgerEntries = emptyList(),
                     currencyUnit = "تومان",
                     onNewEntryClick = {}
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun ModernLedgerCardItemPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ModernLedgerCardItem(
+                    entry = LedgerEntry(
+                        id = "preview_1",
+                        orgId = "org_1",
+                        storeId = "store_1",
+                        entryNumber = "ORD-1001",
+                        type = LedgerType.CREDIT,
+                        category = LedgerCategory.SALES,
+                        amount = 450000.0,
+                        description = "Sales Order #1001 via Card",
+                        createdAt = System.currentTimeMillis()
+                    ),
+                    currencyUnit = "تومان",
+                    onClick = {}
+                )
+                ModernLedgerCardItem(
+                    entry = LedgerEntry(
+                        id = "preview_2",
+                        orgId = "org_1",
+                        storeId = "store_1",
+                        entryNumber = "EXP-2001",
+                        type = LedgerType.DEBIT,
+                        category = LedgerCategory.EXPENSE,
+                        amount = 120000.0,
+                        description = "خرید لوازم مصرفی",
+                        createdAt = System.currentTimeMillis() - 3600000L
+                    ),
+                    currencyUnit = "تومان",
+                    onClick = {}
                 )
             }
         }

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.braveboy.resto.data.model.TenantState
 import kotlinx.coroutines.flow.Flow
@@ -15,10 +16,6 @@ private val Context.tenantDataStore: DataStore<Preferences> by preferencesDataSt
 
 /**
  * Which business, store and warehouse the person is currently working in.
- *
- * This deliberately holds no identity: the person's name and role come from the
- * authenticated profile, never from this file. "Signed in" is decided by
- * [SessionStore], not by whether a business happens to be selected.
  */
 class TenantPreferences(private val context: Context) {
 
@@ -37,6 +34,8 @@ class TenantPreferences(private val context: Context) {
         val DEFAULT_TAX_RATE = stringPreferencesKey("default_tax_rate")
         val CUSTOM_MESSAGE_TEMPLATES = stringPreferencesKey("custom_message_templates")
         val IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
+        val FINANCIAL_INFLOW_CATEGORIES = stringSetPreferencesKey("financial_inflow_categories")
+        val FINANCIAL_OUTFLOW_CATEGORIES = stringSetPreferencesKey("financial_outflow_categories")
     }
 
     val isDarkMode: Flow<Boolean> = context.tenantDataStore.data.map { prefs ->
@@ -56,6 +55,48 @@ class TenantPreferences(private val context: Context) {
     suspend fun setDefaultTaxRate(rate: Double) {
         context.tenantDataStore.edit { prefs ->
             prefs[PreferenceKeys.DEFAULT_TAX_RATE] = rate.toString()
+        }
+    }
+
+    val inflowCategories: Flow<List<String>> = context.tenantDataStore.data.map { prefs ->
+        val set = prefs[PreferenceKeys.FINANCIAL_INFLOW_CATEGORIES]
+        val list = set?.toList() ?: listOf("ورود نقدینگی", "شارژ حساب", "تزریق سرمایه", "دریافت وام")
+        list.filter { it.isNotBlank() }.distinct()
+    }
+
+    val outflowCategories: Flow<List<String>> = context.tenantDataStore.data.map { prefs ->
+        val set = prefs[PreferenceKeys.FINANCIAL_OUTFLOW_CATEGORIES]
+        val list = set?.toList() ?: listOf("خروج نقدینگی", "قبوض و شارژ", "اجاره دفتر/مغازه", "حقوق و دستمزد", "خرید ملزومات")
+        list.filter { it.isNotBlank() }.distinct()
+    }
+
+    suspend fun saveInflowCategory(category: String) {
+        if (category.isBlank()) return
+        context.tenantDataStore.edit { prefs ->
+            val current = prefs[PreferenceKeys.FINANCIAL_INFLOW_CATEGORIES] ?: setOf("ورود نقدینگی", "شارژ حساب", "تزریق سرمایه", "دریافت وام")
+            prefs[PreferenceKeys.FINANCIAL_INFLOW_CATEGORIES] = current + category.trim()
+        }
+    }
+
+    suspend fun deleteInflowCategory(category: String) {
+        context.tenantDataStore.edit { prefs ->
+            val current = prefs[PreferenceKeys.FINANCIAL_INFLOW_CATEGORIES] ?: setOf("ورود نقدینگی", "شارژ حساب", "تزریق سرمایه", "دریافت وام")
+            prefs[PreferenceKeys.FINANCIAL_INFLOW_CATEGORIES] = current - category.trim()
+        }
+    }
+
+    suspend fun saveOutflowCategory(category: String) {
+        if (category.isBlank()) return
+        context.tenantDataStore.edit { prefs ->
+            val current = prefs[PreferenceKeys.FINANCIAL_OUTFLOW_CATEGORIES] ?: setOf("خروج نقدینگی", "قبوض و شارژ", "اجاره دفتر/مغازه", "حقوق و دستمزد", "خرید ملزومات")
+            prefs[PreferenceKeys.FINANCIAL_OUTFLOW_CATEGORIES] = current + category.trim()
+        }
+    }
+
+    suspend fun deleteOutflowCategory(category: String) {
+        context.tenantDataStore.edit { prefs ->
+            val current = prefs[PreferenceKeys.FINANCIAL_OUTFLOW_CATEGORIES] ?: setOf("خروج نقدینگی", "قبوض و شارژ", "اجاره دفتر/مغازه", "حقوق و دستمزد", "خرید ملزومات")
+            prefs[PreferenceKeys.FINANCIAL_OUTFLOW_CATEGORIES] = current - category.trim()
         }
     }
 

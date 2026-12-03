@@ -91,16 +91,37 @@ class InventoryViewModel(
     private val _selectedCategory = MutableStateFlow<String?>(null)
     val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
 
+    private val _showOnlyLowStock = MutableStateFlow(false)
+    val showOnlyLowStock: StateFlow<Boolean> = _showOnlyLowStock.asStateFlow()
+
+    fun filterLowStock(onlyLowStock: Boolean) {
+        _showOnlyLowStock.value = onlyLowStock
+        if (onlyLowStock) {
+            _selectedCategory.value = null
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val products: StateFlow<List<Product>> = combine(
         tenantState,
         _searchQuery,
-        _selectedCategory
-    ) { state, query, category ->
-        Triple(state.activeOrgId, query, category)
-    }.flatMapLatest { (orgId, query, category) ->
+        _selectedCategory,
+        _showOnlyLowStock
+    ) { state, query, category, onlyLowStock ->
+        listOf(state.activeOrgId as Any, query as Any, category as Any?, onlyLowStock as Any)
+    }.flatMapLatest { params ->
+        val orgId = params[0] as String
+        val query = params[1] as String
+        @Suppress("UNCHECKED_CAST")
+        val category = params[2] as String?
+        val onlyLowStock = params[3] as Boolean
+
         productRepository.searchProducts(orgId, query).map { list ->
-            if (category == null) list else list.filter { it.category.equals(category, ignoreCase = true) }
+            list.filter { prod ->
+                val matchCategory = (category == null || prod.category.equals(category, ignoreCase = true))
+                val matchLowStock = (!onlyLowStock || prod.getTotalStock() <= 9)
+                matchCategory && matchLowStock
+            }
         }
     }.stateIn(
         scope = viewModelScope,
@@ -303,6 +324,9 @@ class InventoryViewModel(
 
     fun selectCategory(category: String?) {
         _selectedCategory.value = if (_selectedCategory.value == category) null else category
+        if (_selectedCategory.value != null) {
+            _showOnlyLowStock.value = false
+        }
     }
 
     fun openStockAdjustment(product: Product) {

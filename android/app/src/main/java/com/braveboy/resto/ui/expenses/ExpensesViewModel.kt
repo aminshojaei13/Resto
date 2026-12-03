@@ -4,8 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.braveboy.resto.data.model.Expense
+import com.braveboy.resto.data.model.LedgerCategory
+import com.braveboy.resto.data.model.LedgerEntry
+import com.braveboy.resto.data.model.LedgerType
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.ExpenseRepository
+import com.braveboy.resto.data.repository.LedgerRepository
 import com.braveboy.resto.data.repository.TenantRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +27,8 @@ import kotlinx.coroutines.flow.firstOrNull
 
 class ExpensesViewModel(
     tenantRepository: TenantRepository,
-    private val expenseRepository: ExpenseRepository
+    private val expenseRepository: ExpenseRepository,
+    private val ledgerRepository: LedgerRepository? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -149,6 +154,21 @@ class ExpensesViewModel(
                     userId = state.userId
                 )
                 expenseRepository.addExpense(expense)
+
+                if (ledgerRepository != null) {
+                    val entryNumber = "EXP-${System.currentTimeMillis().toString().takeLast(6)}"
+                    val ledgerEntry = LedgerEntry(
+                        orgId = state.activeOrgId,
+                        storeId = state.activeStoreId,
+                        entryNumber = entryNumber,
+                        type = LedgerType.DEBIT,
+                        category = LedgerCategory.EXPENSE,
+                        amount = amount,
+                        description = if (notes.isNotBlank()) "$category - $notes" else category
+                    )
+                    ledgerRepository.recordEntry(ledgerEntry)
+                }
+
                 _snackbarMessage.value = "هزینه '$category' ثبت شد"
                 _isCreateExpenseDialogOpen.value = false
             } catch (e: Exception) {
@@ -196,11 +216,12 @@ class ExpensesViewModel(
 
     class Factory(
         private val tenantRepository: TenantRepository,
-        private val expenseRepository: ExpenseRepository
+        private val expenseRepository: ExpenseRepository,
+        private val ledgerRepository: LedgerRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ExpensesViewModel(tenantRepository, expenseRepository) as T
+            return ExpensesViewModel(tenantRepository, expenseRepository, ledgerRepository) as T
         }
     }
 }

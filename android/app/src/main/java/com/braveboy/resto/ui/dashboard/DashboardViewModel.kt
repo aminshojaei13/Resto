@@ -3,6 +3,8 @@ package com.braveboy.resto.ui.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.braveboy.resto.data.local.datastore.TenantPreferences
+import com.braveboy.resto.data.model.Expense
 import com.braveboy.resto.data.model.LedgerCategory
 import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
@@ -10,6 +12,7 @@ import com.braveboy.resto.data.model.MetricsSummary
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.AccountingReportRepository
+import com.braveboy.resto.data.repository.ExpenseRepository
 import com.braveboy.resto.data.repository.LedgerRepository
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.SalesOrderRepository
@@ -17,6 +20,7 @@ import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.domain.report.ProfitReport
+import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,7 +39,9 @@ class DashboardViewModel(
     private val productRepository: ProductRepository,
     private val supplierRepository: SupplierRepository,
     private val salesOrderRepository: SalesOrderRepository,
-    private val accountingReportRepository: AccountingReportRepository
+    private val accountingReportRepository: AccountingReportRepository,
+    private val expenseRepository: ExpenseRepository? = null,
+    private val tenantPreferences: TenantPreferences? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -49,6 +55,38 @@ class DashboardViewModel(
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
+    val inflowCategories: StateFlow<List<String>> = tenantPreferences?.inflowCategories?.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = listOf("ورود نقدینگی", "شارژ حساب", "تزریق سرمایه", "دریافت وام")
+    ) ?: MutableStateFlow(listOf("ورود نقدینگی", "شارژ حساب", "تزریق سرمایه", "دریافت وام"))
+
+    val outflowCategories: StateFlow<List<String>> = tenantPreferences?.outflowCategories?.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = listOf("خروج نقدینگی", "قبوض و شارژ", "اجاره دفتر/مغازه", "حقوق و دستمزد", "خرید ملزومات")
+    ) ?: MutableStateFlow(listOf("خروج نقدینگی", "قبوض و شارژ", "اجاره دفتر/مغازه", "حقوق و دستمزد", "خرید ملزومات"))
+
+    fun saveFinancialCategory(isCredit: Boolean, categoryName: String) {
+        viewModelScope.launch {
+            if (isCredit) {
+                tenantPreferences?.saveInflowCategory(categoryName)
+            } else {
+                tenantPreferences?.saveOutflowCategory(categoryName)
+            }
+        }
+    }
+
+    fun deleteFinancialCategory(isCredit: Boolean, categoryName: String) {
+        viewModelScope.launch {
+            if (isCredit) {
+                tenantPreferences?.deleteInflowCategory(categoryName)
+            } else {
+                tenantPreferences?.deleteOutflowCategory(categoryName)
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -91,7 +129,6 @@ class DashboardViewModel(
         },
         liveMonthProfit
     ) { legacy, live ->
-        // AC4: سود داشبورد و گزارش از یک منبع؛ اگر فروش مدل جدید وجود دارد همان مرجع است.
         if (live != null && (live.grossSales > 0L || live.cogs > 0L)) {
             legacy.copy(
                 totalRevenue = MoneyAdapter.toDouble(live.grossSales),
@@ -168,6 +205,24 @@ class DashboardViewModel(
                     description = description
                 )
                 ledgerRepository.recordEntry(entry)
+
+                // در صورتی که خروج نقدینگی / هزینه باشد، در expenseRepository نیز درج شود تا در گزارشات محاسبه گردد.
+                if (type == LedgerType.DEBIT && expenseRepository != null) {
+                    val catName = description.split(" - ").firstOrNull()?.ifBlank { "هزینه‌های جاری" } ?: "هزینه‌های جاری"
+                    val expense = Expense(
+                        id = java.util.UUID.randomUUID().toString(),
+                        orgId = state.activeOrgId,
+                        storeId = state.activeStoreId,
+                        category = catName,
+                        amount = amount,
+                        paymentMethod = "نقد / کارت",
+                        date = PersianFormatter.formatShamsiDate(System.currentTimeMillis()),
+                        occurredOn = System.currentTimeMillis(),
+                        notes = description
+                    )
+                    expenseRepository.addExpense(expense)
+                }
+
                 _snackbarMessage.value = "تراکنش $entryNumber ثبت شد"
                 _isRecordEntryDialogOpen.value = false
             } catch (e: Exception) {
@@ -188,7 +243,9 @@ class DashboardViewModel(
         private val productRepository: ProductRepository,
         private val supplierRepository: SupplierRepository,
         private val salesOrderRepository: SalesOrderRepository,
-        private val accountingReportRepository: AccountingReportRepository
+        private val accountingReportRepository: AccountingReportRepository,
+        private val expenseRepository: ExpenseRepository? = null,
+        private val tenantPreferences: TenantPreferences? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -198,7 +255,9 @@ class DashboardViewModel(
                 productRepository,
                 supplierRepository,
                 salesOrderRepository,
-                accountingReportRepository
+                accountingReportRepository,
+                expenseRepository,
+                tenantPreferences
             ) as T
         }
     }

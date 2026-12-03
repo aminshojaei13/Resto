@@ -228,7 +228,8 @@ fun MainAppScreen(
     val expensesViewModel: ExpensesViewModel = viewModel(
         factory = ExpensesViewModel.Factory(
             appContainer.tenantRepository,
-            appContainer.expenseRepository
+            appContainer.expenseRepository,
+            appContainer.ledgerRepository
         )
     )
 
@@ -257,7 +258,9 @@ fun MainAppScreen(
             appContainer.productRepository,
             appContainer.supplierRepository,
             appContainer.salesOrderRepository,
-            appContainer.accountingReportRepository
+            appContainer.accountingReportRepository,
+            appContainer.expenseRepository,
+            appContainer.tenantPreferences
         )
     )
 
@@ -362,9 +365,12 @@ fun MainAppScreen(
                                 quickGroups = dashboardQuickGroups,
                                 isQuickPanelExpanded = isQuickPanelExpanded,
                                 onQuickPanelExpandedChange = { isQuickPanelExpanded = it },
-                                onNavigateToDestination = { dest, openAddProduct ->
+                                onNavigateToDestination = { dest, openAddProduct, openLowStockFilter ->
                                     if (openAddProduct) {
                                         inventoryViewModel.openAddProductDialog()
+                                    }
+                                    if (openLowStockFilter) {
+                                        inventoryViewModel.filterLowStock(true)
                                     }
                                     navigateTo(dest)
                                 }

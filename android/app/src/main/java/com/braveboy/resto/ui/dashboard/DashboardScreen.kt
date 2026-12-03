@@ -14,15 +14,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import com.braveboy.resto.ui.components.RestoChip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -44,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.local.datastore.TenantPreferences
 import com.braveboy.resto.data.model.LedgerCategory
@@ -79,7 +87,7 @@ fun DashboardScreen(
     quickGroups: List<DashboardQuickActionGroup> = emptyList(),
     isQuickPanelExpanded: Boolean = false,
     onQuickPanelExpandedChange: (Boolean) -> Unit = {},
-    onNavigateToDestination: (destination: MainDestination, openAddProduct: Boolean) -> Unit = { _, _ -> }
+    onNavigateToDestination: (destination: MainDestination, openAddProduct: Boolean, openLowStockFilter: Boolean) -> Unit = { _, _, _ -> }
 ) {
     val tenantState by viewModel.tenantState.collectAsState()
     val metrics by viewModel.metricsSummary.collectAsState()
@@ -88,6 +96,8 @@ fun DashboardScreen(
     val isRecordEntryDialogOpen by viewModel.isRecordEntryDialogOpen.collectAsState()
     val snackBarMessage by viewModel.snackbarMessage.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val inflowCategories by viewModel.inflowCategories.collectAsState()
+    val outflowCategories by viewModel.outflowCategories.collectAsState()
 
     val isDarkModeState = tenantPreferences?.isDarkMode?.collectAsState(initial = null)
     val isDarkMode = isDarkModeState?.value ?: isSystemInDarkTheme()
@@ -102,6 +112,10 @@ fun DashboardScreen(
         snackBarMessage = snackBarMessage,
         isSaving = isSaving,
         isDarkMode = isDarkMode,
+        inflowCategories = inflowCategories,
+        outflowCategories = outflowCategories,
+        onSaveCategory = { isCredit, cat -> viewModel.saveFinancialCategory(isCredit, cat) },
+        onDeleteCategory = { isCredit, cat -> viewModel.deleteFinancialCategory(isCredit, cat) },
         quickGroups = quickGroups,
         isQuickPanelExpanded = isQuickPanelExpanded,
         onQuickPanelExpandedChange = onQuickPanelExpandedChange,
@@ -133,11 +147,15 @@ fun DashboardScreenContent(
     snackBarMessage: String?,
     isSaving: Boolean = false,
     isDarkMode: Boolean = true,
+    inflowCategories: List<String> = emptyList(),
+    outflowCategories: List<String> = emptyList(),
+    onSaveCategory: (isCredit: Boolean, categoryName: String) -> Unit = { _, _ -> },
+    onDeleteCategory: (isCredit: Boolean, categoryName: String) -> Unit = { _, _ -> },
     quickGroups: List<DashboardQuickActionGroup> = emptyList(),
     isQuickPanelExpanded: Boolean = false,
     onQuickPanelExpandedChange: (Boolean) -> Unit = {},
     onToggleTheme: () -> Unit = {},
-    onNavigateToDestination: (destination: MainDestination, openAddProduct: Boolean) -> Unit = { _, _ -> },
+    onNavigateToDestination: (destination: MainDestination, openAddProduct: Boolean, openLowStockFilter: Boolean) -> Unit = { _, _, _ -> },
     onClearSnackbarMessage: () -> Unit = {},
     onOpenRecordEntryDialog: () -> Unit = {},
     onCloseRecordEntryDialog: () -> Unit = {},
@@ -165,7 +183,7 @@ fun DashboardScreenContent(
                 isDarkMode = isDarkMode,
                 onToggleTheme = onToggleTheme,
                 onProfileClick = {
-                    onNavigateToDestination(MainDestination.SETTINGS, false)
+                    onNavigateToDestination(MainDestination.SETTINGS, false, false)
                 }
             )
         },
@@ -205,7 +223,10 @@ fun DashboardScreenContent(
             item {
                 if (metrics.lowStockCount > 0) {
                     RestoCard(
-                        containerColor = RestoTheme.colors.warningContainer
+                        containerColor = RestoTheme.colors.warningContainer,
+                        onClick = {
+                            onNavigateToDestination(MainDestination.INVENTORY, false, true)
+                        }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -269,6 +290,7 @@ fun DashboardScreenContent(
                     modifier = Modifier.clickable {
                         onNavigateToDestination(
                             MainDestination.REPORTS,
+                            false,
                             false
                         )
                     },
@@ -286,10 +308,10 @@ fun DashboardScreenContent(
                     orders = recentSalesOrders.take(5),
                     currencySymbol = currencyUnit,
                     onSeeAllClick = {
-                        onNavigateToDestination(MainDestination.ORDERS, false)
+                        onNavigateToDestination(MainDestination.ORDERS, false, false)
                     },
                     onOrderClick = {
-                        onNavigateToDestination(MainDestination.ORDERS, false)
+                        onNavigateToDestination(MainDestination.ORDERS, false, false)
                     }
                 )
             }
@@ -308,7 +330,7 @@ fun DashboardScreenContent(
                 isOpen = isQuickPanelExpanded,
                 onDismiss = { onQuickPanelExpandedChange(false) },
                 primaryLabel = stringResource(R.string.quick_new_manual_order),
-                onPrimaryClick = { onNavigateToDestination(MainDestination.POS, false) },
+                onPrimaryClick = { onNavigateToDestination(MainDestination.POS, false, false) },
                 groups = quickGroups
             )
         }
@@ -316,6 +338,10 @@ fun DashboardScreenContent(
 
     if (isRecordEntryDialogOpen) {
         ModernRecordEntryDialog(
+            inflowCategories = inflowCategories,
+            outflowCategories = outflowCategories,
+            onSaveCategory = onSaveCategory,
+            onDeleteCategory = onDeleteCategory,
             onSubmit = onRecordLedgerEntry,
             onDismiss = onCloseRecordEntryDialog,
             currencyUnit = currencyUnit,
@@ -327,19 +353,32 @@ fun DashboardScreenContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModernRecordEntryDialog(
+    inflowCategories: List<String> = emptyList(),
+    outflowCategories: List<String> = emptyList(),
+    onSaveCategory: (isCredit: Boolean, categoryName: String) -> Unit = { _, _ -> },
+    onDeleteCategory: (isCredit: Boolean, categoryName: String) -> Unit = { _, _ -> },
     onSubmit: (type: LedgerType, category: LedgerCategory, amount: Double, description: String) -> Unit,
     onDismiss: () -> Unit,
     currencyUnit: String,
     confirmLoading: Boolean = false
 ) {
-    var selectedType by remember { mutableStateOf(LedgerType.DEBIT) }
-    var selectedCategory by remember { mutableStateOf(LedgerCategory.EXPENSE) }
-    var categoryDropdownExpanded by remember { mutableStateOf(false) }
+    var selectedType by remember { mutableStateOf(LedgerType.CREDIT) }
+    var selectedCategoryText by remember { mutableStateOf("") }
+    var newCategoryInputText by remember { mutableStateOf("") }
+    var isAddingNewCategory by remember { mutableStateOf(false) }
+    var dropdownExpanded by remember { mutableStateOf(false) }
 
     var amountText by remember { mutableStateOf("") }
     var descriptionText by remember { mutableStateOf("") }
 
-    val categories = LedgerCategory.entries
+    val isCredit = selectedType == LedgerType.CREDIT
+    val currentCategoryList = if (isCredit) inflowCategories else outflowCategories
+
+    LaunchedEffect(selectedType, currentCategoryList) {
+        if (selectedCategoryText.isBlank() && currentCategoryList.isNotEmpty()) {
+            selectedCategoryText = currentCategoryList.first()
+        }
+    }
 
     RestoDialog(
         title = stringResource(R.string.record_transaction_title),
@@ -347,14 +386,33 @@ private fun ModernRecordEntryDialog(
         confirmLoading = confirmLoading,
         onConfirm = {
             val amt = PersianFormatter.parsePrice(amountText)
-            if (amt > 0 && descriptionText.isNotBlank()) {
-                onSubmit(selectedType, selectedCategory, amt, descriptionText.trim())
+            val categoryName = if (isAddingNewCategory) {
+                newCategoryInputText.trim()
+            } else {
+                selectedCategoryText.trim()
+            }.ifBlank { if (isCredit) "ورود نقدینگی" else "خروج نقدینگی" }
+
+            // ذخیره همیشگی دسته‌بندی جدید در DataStore برای استفاده‌های بعدی
+            if (categoryName.isNotBlank()) {
+                onSaveCategory(isCredit, categoryName)
+            }
+
+            val finalDesc = if (descriptionText.isNotBlank()) {
+                "$categoryName - ${descriptionText.trim()}"
+            } else {
+                categoryName
+            }
+            val ledgerCategory = if (isCredit) LedgerCategory.CASH_IN else LedgerCategory.EXPENSE
+
+            if (amt > 0) {
+                onSubmit(selectedType, ledgerCategory, amt, finalDesc)
             }
         },
-        confirmEnabled = PersianFormatter.parsePrice(amountText) > 0 && descriptionText.isNotBlank(),
+        confirmEnabled = PersianFormatter.parsePrice(amountText) > 0,
         onDismissRequest = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.md)) {
+            // 1. انتخاب نوع سند (+ ورود نقدینگی / - خروج نقدینگی)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm)
@@ -363,7 +421,7 @@ private fun ModernRecordEntryDialog(
                     text = stringResource(R.string.income_inflow),
                     onClick = {
                         selectedType = LedgerType.CREDIT
-                        selectedCategory = LedgerCategory.CASH_IN
+                        isAddingNewCategory = false
                     },
                     variant = if (selectedType == LedgerType.CREDIT) RestoButtonVariant.Primary else RestoButtonVariant.Outlined,
                     modifier = Modifier.weight(1f)
@@ -373,64 +431,129 @@ private fun ModernRecordEntryDialog(
                     text = stringResource(R.string.expense_outflow),
                     onClick = {
                         selectedType = LedgerType.DEBIT
-                        selectedCategory = LedgerCategory.EXPENSE
+                        isAddingNewCategory = false
                     },
                     variant = if (selectedType == LedgerType.DEBIT) RestoButtonVariant.Destructive else RestoButtonVariant.Outlined,
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            ExposedDropdownMenuBox(
-                expanded = categoryDropdownExpanded,
-                onExpandedChange = { categoryDropdownExpanded = it }
-            ) {
-                val categoryName = when (selectedCategory) {
-                    LedgerCategory.SALES -> stringResource(R.string.sales_income_cat)
-                    LedgerCategory.INITIAL_STOCK -> stringResource(R.string.initial_stock_cat)
-                    LedgerCategory.INVENTORY_ADJUSTMENT -> stringResource(R.string.stock_adjustment_cat)
-                    LedgerCategory.EXPENSE -> stringResource(R.string.operating_expense_cat)
-                    LedgerCategory.CASH_IN -> stringResource(R.string.cash_in_cat)
-                    LedgerCategory.CASH_OUT -> stringResource(R.string.cash_out_cat)
-                    LedgerCategory.REFUND -> stringResource(R.string.customer_refund_cat)
-                }
-
-                OutlinedTextField(
-                    value = categoryName,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(stringResource(R.string.ledger_category_label)) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryDropdownExpanded) },
-                    shape = RestoShapes.medium,
-                    modifier = Modifier
-                        .menuAnchor()
-                        .fillMaxWidth()
-                )
-
-                ExposedDropdownMenu(
-                    expanded = categoryDropdownExpanded,
-                    onDismissRequest = { categoryDropdownExpanded = false }
+            // 2. Dropdown منوی کشویی انتخاب دسته‌بندی با امکان حذف هر آیتم
+            if (!isAddingNewCategory) {
+                ExposedDropdownMenuBox(
+                    expanded = dropdownExpanded,
+                    onExpandedChange = { dropdownExpanded = it }
                 ) {
-                    categories.forEach { cat ->
-                        val catLabel = when (cat) {
-                            LedgerCategory.SALES -> stringResource(R.string.sales_income_cat)
-                            LedgerCategory.INITIAL_STOCK -> stringResource(R.string.initial_stock_cat)
-                            LedgerCategory.INVENTORY_ADJUSTMENT -> stringResource(R.string.stock_adjustment_cat)
-                            LedgerCategory.EXPENSE -> stringResource(R.string.operating_expense_cat)
-                            LedgerCategory.CASH_IN -> stringResource(R.string.cash_in_cat)
-                            LedgerCategory.CASH_OUT -> stringResource(R.string.cash_out_cat)
-                            LedgerCategory.REFUND -> stringResource(R.string.customer_refund_cat)
+                    OutlinedTextField(
+                        value = selectedCategoryText.ifBlank { "انتخاب دسته‌بندی..." },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("دسته‌بندی (انتخاب یا حذف)") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                        shape = RestoShapes.medium,
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+
+                    ExposedDropdownMenu(
+                        expanded = dropdownExpanded,
+                        onDismissRequest = { dropdownExpanded = false }
+                    ) {
+                        currentCategoryList.forEach { cat ->
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = cat,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (selectedCategoryText == cat) FontWeight.Bold else FontWeight.Normal,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                onDeleteCategory(isCredit, cat)
+                                                if (selectedCategoryText == cat) {
+                                                    selectedCategoryText = ""
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "حذف دسته‌بندی",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    selectedCategoryText = cat
+                                    dropdownExpanded = false
+                                }
+                            )
                         }
+
+                        HorizontalDivider()
+
                         DropdownMenuItem(
-                            text = { Text(catLabel) },
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "تعریف دسته‌بندی جدید",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            },
                             onClick = {
-                                selectedCategory = cat
-                                categoryDropdownExpanded = false
+                                dropdownExpanded = false
+                                isAddingNewCategory = true
+                                newCategoryInputText = ""
                             }
                         )
                     }
                 }
+            } else {
+                // فیلد اختصاصی تعریف دسته‌بندی جدید
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RestoTextField(
+                        value = newCategoryInputText,
+                        onValueChange = { newCategoryInputText = it },
+                        label = "نام دسته‌بندی جدید",
+                        placeholder = "مثلاً: تزریق سرمایه، وام، اجاره...",
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    RestoButton(
+                        text = "لیست",
+                        onClick = { isAddingNewCategory = false },
+                        variant = RestoButtonVariant.Outlined,
+                        compact = true
+                    )
+                }
             }
 
+            // مبلغ تراکنش
             RestoTextField(
                 value = amountText,
                 onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
@@ -442,13 +565,14 @@ private fun ModernRecordEntryDialog(
                 placeholder = "0"
             )
 
+            // توضیحات اختیاری
             RestoTextField(
                 value = descriptionText,
                 onValueChange = { descriptionText = it },
                 label = stringResource(R.string.notes_description_label),
-                placeholder = stringResource(R.string.office_bill_placeholder),
+                placeholder = "توضیحات اختیاری...",
                 singleLine = false,
-                maxLines = 3
+                maxLines = 2
             )
         }
     }

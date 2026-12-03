@@ -111,12 +111,15 @@ fun InventoryScreen(
     val availableUnits by viewModel.availableUnits.collectAsState()
     val availableCategories by viewModel.availableCategories.collectAsState()
     val openLayersByProduct by viewModel.openLayersByProduct.collectAsState()
+    val showOnlyLowStock by viewModel.showOnlyLowStock.collectAsState()
 
     InventoryScreenContent(
         tenantState = tenantState,
         searchQuery = searchQuery,
         selectedCategory = selectedCategory,
         products = products,
+        showOnlyLowStock = showOnlyLowStock,
+        onFilterLowStock = { viewModel.filterLowStock(it) },
         openLayersByProduct = openLayersByProduct,
         warehouses = warehouses,
         selectedProductForAdjustment = selectedProductForAdjustment,
@@ -183,6 +186,8 @@ fun CompactInventoryStatsBar(
     totalStockUnits: Int,
     lowStockCount: Int,
     outOfStockCount: Int,
+    showOnlyLowStock: Boolean = false,
+    onFilterLowStock: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val alertTotal = lowStockCount + outOfStockCount
@@ -205,29 +210,28 @@ fun CompactInventoryStatsBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Inventory,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
                 Column {
-                    Text(
-                        text = "تنوع کالا",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            modifier = Modifier.size(10.dp),
+                            imageVector = Icons.Rounded.Inventory,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        Text(
+                            text = "تنوع کالا",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = "${PersianFormatter.toPersianDigits(totalSkus)} کالا",
                         fontSize = 11.sp,
@@ -253,29 +257,28 @@ fun CompactInventoryStatsBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Inventory2,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
                 Column {
-                    Text(
-                        text = "موجودی انبار",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            modifier = Modifier.size(10.dp),
+                            imageVector = Icons.Rounded.Inventory2,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        Text(
+                            text = "موجودی انبار",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = "${PersianFormatter.toPersianDigits(totalStockUnits)} عدد",
                         fontSize = 11.sp,
@@ -295,13 +298,17 @@ fun CompactInventoryStatsBar(
                     .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             )
 
-            // Stat 3: هشدار موجودی
+            // Stat 3: هشدار موجودی (قابل کلیک برای فیلتر کردن کالاهای دارای کمبود)
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onFilterLowStock(!showOnlyLowStock) }
+                    .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                val hasAlert = alertTotal > 0
+                val hasAlert = alertTotal > 0 || showOnlyLowStock
                 val iconBg =
                     if (hasAlert) RestoTheme.colors.warningContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                 val iconTint =
@@ -309,29 +316,26 @@ fun CompactInventoryStatsBar(
                 val textColor =
                     if (hasAlert) RestoTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant
 
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(iconBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Warning,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
                 Column {
-                    Text(
-                        text = "هشدار موجودی",
-                        fontSize = 10.sp,
-                        color = textColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            modifier = Modifier.size(10.dp),
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = iconTint
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "هشدار موجودی",
+                            fontSize = 10.sp,
+                            color = textColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = "${PersianFormatter.toPersianDigits(alertTotal)} کالا",
                         fontSize = 11.sp,
@@ -353,6 +357,8 @@ fun InventoryScreenContent(
     searchQuery: String,
     selectedCategory: String?,
     products: List<Product>,
+    showOnlyLowStock: Boolean = false,
+    onFilterLowStock: (Boolean) -> Unit = {},
     openLayersByProduct: Map<String, List<StockLayerEntity>> = emptyMap(),
     warehouses: List<Warehouse>,
     selectedProductForAdjustment: Product?,
@@ -477,14 +483,16 @@ fun InventoryScreenContent(
             contentPadding = PaddingValues(bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. STATS SUMMARY BAR (COMPACT REDESIGN)
+            // 1. STATS SUMMARY BAR (COMPACT REDESIGN - CLICKABLE FOR LOW STOCK FILTER)
             item {
                 Spacer(modifier = Modifier.height(2.dp))
                 CompactInventoryStatsBar(
                     totalSkus = totalSkus,
                     totalStockUnits = totalStockUnits,
                     lowStockCount = lowStockCount,
-                    outOfStockCount = outOfStockCount
+                    outOfStockCount = outOfStockCount,
+                    showOnlyLowStock = showOnlyLowStock,
+                    onFilterLowStock = onFilterLowStock
                 )
             }
 
@@ -513,14 +521,28 @@ fun InventoryScreenContent(
                             item {
                                 RestoChip(
                                     text = stringResource(R.string.all_categories_chip),
-                                    selected = selectedCategory == null,
-                                    onClick = { onSelectCategory(null) }
+                                    selected = selectedCategory == null && !showOnlyLowStock,
+                                    onClick = {
+                                        onFilterLowStock(false)
+                                        onSelectCategory(null)
+                                    }
                                 )
                             }
+
+                            if (lowStockCount > 0 || outOfStockCount > 0 || showOnlyLowStock) {
+                                item {
+                                    RestoChip(
+                                        text = "کمبود موجودی ⚠️",
+                                        selected = showOnlyLowStock,
+                                        onClick = { onFilterLowStock(!showOnlyLowStock) }
+                                    )
+                                }
+                            }
+
                             items(categories) { category ->
                                 RestoChip(
                                     text = category,
-                                    selected = selectedCategory == category,
+                                    selected = selectedCategory == category && !showOnlyLowStock,
                                     onClick = { onSelectCategory(category) }
                                 )
                             }

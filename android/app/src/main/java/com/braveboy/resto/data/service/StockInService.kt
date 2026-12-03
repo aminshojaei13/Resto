@@ -169,9 +169,9 @@ class StockInService(
                         storeId = request.storeId,
                         entryNumber = "SIN-${now.toString().takeLast(6)}",
                         type = LedgerType.CREDIT,
-                        category = LedgerCategory.INVENTORY_ADJUSTMENT,
+                        category = LedgerCategory.PURCHASE,
                         amount = request.unitCostToman.toDouble() * request.qty,
-                        description = "ورود ${request.qty} ${product.unit} از ${product.name}",
+                        description = "افزایش موجودی ${request.qty} ${product.unit} از ${product.name}",
                         referenceId = request.productId
                     ).toEntity()
                 )

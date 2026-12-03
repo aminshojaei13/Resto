@@ -156,7 +156,7 @@ fun DashboardQuickSheet(
                                 }
 
                                 Text(
-                                    text = "میانبرهای دسترسی سریع",
+                                    text = "میز کار",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface

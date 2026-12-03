@@ -268,9 +268,9 @@ class PurchaseService(
                         storeId = request.storeId,
                         entryNumber = "PUR-${now.toString().takeLast(6)}",
                         type = LedgerType.DEBIT,
-                        category = LedgerCategory.INVENTORY_ADJUSTMENT,
+                        category = LedgerCategory.PURCHASE,
                         amount = grandTotal.toDouble(),
-                        description = "فاکتور خرید $purchaseNumber با ${request.lines.size} قلم",
+                        description = "فاکتور خرید کالا $purchaseNumber با ${request.lines.size} قلم",
                         referenceId = purchaseId
                     ).toEntity()
                 )

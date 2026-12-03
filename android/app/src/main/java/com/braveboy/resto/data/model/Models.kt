@@ -54,6 +54,7 @@ enum class LedgerType {
 
 enum class LedgerCategory(val displayName: String) {
     SALES("Sales Income"),
+    PURCHASE("Supplier Purchase"),
     INITIAL_STOCK("Initial Inventory"),
     INVENTORY_ADJUSTMENT("Stock Adjustment"),
     EXPENSE("Operating Expense"),
