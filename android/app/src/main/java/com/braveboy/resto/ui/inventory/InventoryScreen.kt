@@ -154,7 +154,7 @@ fun InventoryScreen(
         onOpenStockIn = { viewModel.openStockIn(it) },
         onCloseStockIn = { viewModel.closeStockIn() },
         onSubmitStockIn = { supplierId, supplierName, warehouseId, qty, unitCost, salePrice, updatePrice ->
-            viewModel.submitStockIn(supplierId, supplierName, warehouseId, qty, unitCost)
+            viewModel.submitStockIn(supplierId, supplierName, warehouseId, qty, unitCost, salePrice, updatePrice)
         },
         onAddSupplier = { name, email, phone, address ->
             viewModel.addSupplier(name, email, phone, address)

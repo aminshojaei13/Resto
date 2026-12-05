@@ -2,25 +2,27 @@ package com.braveboy.resto.ui.pos
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -28,20 +30,18 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingCartCheckout
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.Button
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,17 +51,11 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.border
-import com.braveboy.resto.ui.components.RestoDialog
-import com.braveboy.resto.ui.components.RestoTextField
-import com.braveboy.resto.ui.components.scrollOnFocus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +71,9 @@ import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.domain.inventory.Allocation
+import com.braveboy.resto.ui.components.RestoDialog
+import com.braveboy.resto.ui.components.RestoTextField
+import com.braveboy.resto.ui.components.scrollOnFocus
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
 
@@ -94,9 +91,7 @@ fun CartPanel(
     invoiceNumber: String = "",
     onInvoiceNumberChange: (String) -> Unit = {},
     onUpdateQuantity: (CartItem, Int) -> Unit,
-    onApplyDiscount: (String, Double) -> Unit,
     onRemoveItem: (String) -> Unit,
-    onClearCart: () -> Unit,
     onCheckoutClick: () -> Unit,
     onEditItemPricing: (CartItem, Double, Double, Double) -> Unit = { _, _, _, _ -> },
     layerSplits: Map<String, List<Allocation>> = emptyMap(),
@@ -167,7 +162,12 @@ fun CartPanel(
                     OutlinedTextField(
                         value = invoiceNumber,
                         onValueChange = onInvoiceNumberChange,
-                        label = { Text("شماره فاکتور", style = MaterialTheme.typography.labelSmall) },
+                        label = {
+                            Text(
+                                "شماره فاکتور",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
                         singleLine = true,
                         modifier = Modifier
                             .width(140.dp)
@@ -216,7 +216,6 @@ fun CartPanel(
                         currencyUnit = currencyUnit,
                         onQuantityChange = { delta -> onUpdateQuantity(item, delta) },
                         onRemove = { onRemoveItem(item.id) },
-                        onApplyDiscount = { percent -> onApplyDiscount(item.id, percent) },
                         onEditClick = { editingCartItem = item }
                     )
                 }
@@ -273,7 +272,11 @@ fun CartPanel(
                                 color = MaterialTheme.colorScheme.tertiary
                             )
                             Text(
-                                text = "-${com.braveboy.resto.util.PersianFormatter.formatTomans(discountTotal)} $currencyUnit",
+                                text = "-${
+                                    com.braveboy.resto.util.PersianFormatter.formatTomans(
+                                        discountTotal
+                                    )
+                                } $currencyUnit",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.tertiary
                             )
@@ -290,7 +293,11 @@ fun CartPanel(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(taxTotal)} $currencyUnit",
+                                text = "${
+                                    com.braveboy.resto.util.PersianFormatter.formatTomans(
+                                        taxTotal
+                                    )
+                                } $currencyUnit",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -311,7 +318,11 @@ fun CartPanel(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(grandTotal)} $currencyUnit",
+                            text = "${
+                                com.braveboy.resto.util.PersianFormatter.formatTomans(
+                                    grandTotal
+                                )
+                            } $currencyUnit",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -335,7 +346,10 @@ fun CartPanel(
                         containerColor = MaterialTheme.colorScheme.primary
                     )
                 ) {
-                    Icon(imageVector = Icons.Rounded.ShoppingCartCheckout, contentDescription = null)
+                    Icon(
+                        imageVector = Icons.Rounded.ShoppingCartCheckout,
+                        contentDescription = null
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(
@@ -371,7 +385,6 @@ fun CartItemRow(
     item: CartItem,
     onQuantityChange: (Int) -> Unit,
     onRemove: () -> Unit,
-    onApplyDiscount: (Double) -> Unit,
     onEditClick: () -> Unit = {},
     layerSplits: List<Allocation> = emptyList(),
     currencyUnit: String = stringResource(R.string.currency_unit)
@@ -467,12 +480,20 @@ fun CartItemRow(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${toPersianDigits(split.qty)} × ${com.braveboy.resto.util.PersianFormatter.formatTomans(item.price)}",
+                                text = "${toPersianDigits(split.qty)} × ${
+                                    com.braveboy.resto.util.PersianFormatter.formatTomans(
+                                        item.price
+                                    )
+                                }",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "خرید ${com.braveboy.resto.util.PersianFormatter.formatTomans(split.unitCost.toDouble())}",
+                                text = "خرید ${
+                                    com.braveboy.resto.util.PersianFormatter.formatTomans(
+                                        split.unitCost.toDouble()
+                                    )
+                                }",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -559,8 +580,7 @@ fun CartItemRowPreview() {
                     quantity = 2
                 ),
                 onQuantityChange = {},
-                onRemove = {},
-                onApplyDiscount = {}
+                onRemove = {}
             )
         }
     }
@@ -610,9 +630,7 @@ fun CartPanelPreview() {
             ),
             invoiceNumber = "1025",
             onUpdateQuantity = { _, _ -> },
-            onApplyDiscount = { _, _ -> },
             onRemoveItem = {},
-            onClearCart = {},
             onCheckoutClick = {}
         )
     }
@@ -829,7 +847,12 @@ fun InvoiceOption1HeaderPreview() {
                 OutlinedTextField(
                     value = "1025",
                     onValueChange = {},
-                    label = { Text("شماره فاکتور (پیش‌فرض: ۱۰۲۵)", style = MaterialTheme.typography.labelSmall) },
+                    label = {
+                        Text(
+                            "شماره فاکتور (پیش‌فرض: ۱۰۲۵)",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier.width(180.dp)
                 )
@@ -901,7 +924,12 @@ fun InvoiceOption3SummaryPreview() {
                         OutlinedTextField(
                             value = "1025",
                             onValueChange = {},
-                            label = { Text("پیش‌فرض: ۱۰۲۵", style = MaterialTheme.typography.labelSmall) },
+                            label = {
+                                Text(
+                                    "پیش‌فرض: ۱۰۲۵",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.width(170.dp)
                         )
@@ -913,8 +941,17 @@ fun InvoiceOption3SummaryPreview() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("مبلغ کل:", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("۷۰۹,۵۹۰ تومان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                        Text(
+                            "مبلغ کل:",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "۷۰۹,۵۹۰ تومان",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -931,7 +968,6 @@ private fun String.onlyDigits(): String = buildString {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditCartItemDialog(
     item: CartItem,
@@ -940,9 +976,24 @@ fun EditCartItemDialog(
     onDismiss: () -> Unit,
     onSubmit: (newPrice: Double, discountPercent: Double, taxRate: Double) -> Unit
 ) {
-    var priceText by remember { mutableStateOf(com.braveboy.resto.util.PersianFormatter.formatPriceInput(item.price.toLong().toString(), true)) }
-    var discountText by remember { mutableStateOf(if (item.discountPercent > 0) item.discountPercent.toInt().toString() else "0") }
-    var taxRateText by remember { mutableStateOf(if (item.taxRate > 0) (item.taxRate * 100).toInt().toString() else "0") }
+    var priceText by remember {
+        mutableStateOf(
+            com.braveboy.resto.util.PersianFormatter.formatPriceInput(
+                item.price.toLong().toString(),
+                true
+            )
+        )
+    }
+    var discountText by remember {
+        mutableStateOf(
+            if (item.discountPercent > 0) item.discountPercent.toInt().toString() else "0"
+        )
+    }
+    var taxRateText by remember {
+        mutableStateOf(
+            if (item.taxRate > 0) (item.taxRate * 100).toInt().toString() else "0"
+        )
+    }
 
     val newPrice = priceText.onlyDigits().toDoubleOrNull() ?: item.price
     val discountPercent = discountText.onlyDigits().toDoubleOrNull() ?: 0.0
@@ -973,6 +1024,7 @@ fun EditCartItemDialog(
 
 @Composable
 fun EditCartItemDialogContent(
+    modifier: Modifier = Modifier,
     item: CartItem,
     listPrice: Double = item.price,
     currencyUnit: String = "تومان",
@@ -981,8 +1033,7 @@ fun EditCartItemDialogContent(
     discountText: String,
     onDiscountTextChange: (String) -> Unit,
     taxRateText: String,
-    onTaxRateTextChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onTaxRateTextChange: (String) -> Unit
 ) {
     val newPrice = priceText.onlyDigits().toDoubleOrNull() ?: item.price
     val discountPercent = discountText.onlyDigits().toDoubleOrNull() ?: 0.0
@@ -1003,7 +1054,10 @@ fun EditCartItemDialogContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+                .background(
+                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                    RoundedCornerShape(12.dp)
+                )
                 .padding(12.dp)
         ) {
             Column {
@@ -1027,7 +1081,14 @@ fun EditCartItemDialogContent(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             RestoTextField(
                 value = priceText,
-                onValueChange = { onPriceTextChange(com.braveboy.resto.util.PersianFormatter.formatPriceInput(it.onlyDigits(), true)) },
+                onValueChange = {
+                    onPriceTextChange(
+                        com.braveboy.resto.util.PersianFormatter.formatPriceInput(
+                            it.onlyDigits(),
+                            true
+                        )
+                    )
+                },
                 label = "قیمت فروش هر واحد",
                 helperText = currencyUnit,
                 singleLine = true,
@@ -1038,9 +1099,17 @@ fun EditCartItemDialogContent(
                 val isDiscounted = priceDiff < 0
                 Text(
                     text = if (isDiscounted)
-                        "تفاوت: ${com.braveboy.resto.util.PersianFormatter.formatTomans(-priceDiff)} $currencyUnit تخفیف نسبت به لیست (${com.braveboy.resto.util.PersianFormatter.formatTomans(listPrice)})"
+                        "تفاوت: ${com.braveboy.resto.util.PersianFormatter.formatTomans(-priceDiff)} $currencyUnit تخفیف نسبت به لیست (${
+                            com.braveboy.resto.util.PersianFormatter.formatTomans(
+                                listPrice
+                            )
+                        })"
                     else
-                        "تفاوت: ${com.braveboy.resto.util.PersianFormatter.formatTomans(priceDiff)} $currencyUnit افزایش نسبت به لیست (${com.braveboy.resto.util.PersianFormatter.formatTomans(listPrice)})",
+                        "تفاوت: ${com.braveboy.resto.util.PersianFormatter.formatTomans(priceDiff)} $currencyUnit افزایش نسبت به لیست (${
+                            com.braveboy.resto.util.PersianFormatter.formatTomans(
+                                listPrice
+                            )
+                        })",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isDiscounted) RestoTheme.colors.success else MaterialTheme.colorScheme.primary
@@ -1123,7 +1192,11 @@ fun EditCartItemDialogContent(
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isExempt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, if (isExempt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .border(
+                            1.dp,
+                            if (isExempt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(8.dp)
+                        )
                         .clickable { onTaxRateTextChange("0") }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
@@ -1141,7 +1214,11 @@ fun EditCartItemDialogContent(
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isStandardTax) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, if (isStandardTax) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                        .border(
+                            1.dp,
+                            if (isStandardTax) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(8.dp)
+                        )
                         .clickable { onTaxRateTextChange("10") }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center
@@ -1160,7 +1237,10 @@ fun EditCartItemDialogContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(12.dp))
+                .background(
+                    MaterialTheme.colorScheme.surfaceContainerLow,
+                    RoundedCornerShape(12.dp)
+                )
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                 .padding(12.dp)
         ) {
@@ -1171,32 +1251,83 @@ fun EditCartItemDialogContent(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("مبلغ خام ردیف:", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(subtotal)} $currencyUnit", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "مبلغ خام ردیف:",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "${com.braveboy.resto.util.PersianFormatter.formatTomans(subtotal)} $currencyUnit",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 if (discountAmount > 0) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("− تخفیف (${toPersianDigits(discountPercent.toInt())}٪):", fontSize = 11.sp, color = RestoTheme.colors.success)
-                        Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(discountAmount)} $currencyUnit-", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = RestoTheme.colors.success)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "− تخفیف (${toPersianDigits(discountPercent.toInt())}٪):",
+                            fontSize = 11.sp,
+                            color = RestoTheme.colors.success
+                        )
+                        Text(
+                            "${com.braveboy.resto.util.PersianFormatter.formatTomans(discountAmount)} $currencyUnit-",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = RestoTheme.colors.success
+                        )
                     }
                 }
                 if (taxAmount > 0) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("+ مالیات (${toPersianDigits(taxRatePercent.toInt())}٪):", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(taxAmount)} $currencyUnit+", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "+ مالیات (${toPersianDigits(taxRatePercent.toInt())}٪):",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "${com.braveboy.resto.util.PersianFormatter.formatTomans(taxAmount)} $currencyUnit+",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp)
-                        .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(6.dp))
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            RoundedCornerShape(6.dp)
+                        )
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("🎯 مبلغ نهایی این ردیف:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("${com.braveboy.resto.util.PersianFormatter.formatTomans(finalTotal)} $currencyUnit", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "🎯 مبلغ نهایی این ردیف:",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            "${com.braveboy.resto.util.PersianFormatter.formatTomans(finalTotal)} $currencyUnit",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
                 }
             }

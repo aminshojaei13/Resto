@@ -50,8 +50,19 @@ class DashboardViewModel(
         initialValue = TenantState()
     )
 
-    private val _isLoading = MutableStateFlow(false)
-    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+    private val _isRefreshing = MutableStateFlow(true)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val isLoading: StateFlow<Boolean> = combine(
+        tenantState,
+        _isRefreshing
+    ) { state, refreshing ->
+        state.activeOrgId.isBlank() || refreshing
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true
+    )
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
@@ -92,6 +103,7 @@ class DashboardViewModel(
         viewModelScope.launch {
             tenantState.collect { state ->
                 if (state.activeOrgId.isNotBlank()) {
+                    _isRefreshing.value = true
                     viewModelScope.launch {
                         try {
                             salesOrderRepository.refreshOrders(state.activeOrgId)
@@ -101,6 +113,13 @@ class DashboardViewModel(
                         try {
                             productRepository.refreshProducts(state.activeOrgId)
                         } catch (_: Exception) {}
+                    }
+                    viewModelScope.launch {
+                        try {
+                            kotlinx.coroutines.delay(600L)
+                        } finally {
+                            _isRefreshing.value = false
+                        }
                     }
                 }
             }

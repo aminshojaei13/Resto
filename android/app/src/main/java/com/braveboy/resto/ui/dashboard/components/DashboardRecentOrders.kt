@@ -44,6 +44,7 @@ fun DashboardRecentOrders(
     orders: List<SalesOrder>,
     modifier: Modifier = Modifier,
     currencySymbol: String = stringResource(R.string.currency_unit),
+    isLoading: Boolean = false,
     onSeeAllClick: () -> Unit = {},
     onOrderClick: (SalesOrder) -> Unit = {}
 ) {
@@ -73,7 +74,12 @@ fun DashboardRecentOrders(
             }
         }
 
-        if (orders.isEmpty()) {
+        if (isLoading) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.braveboy.resto.ui.components.RestoSkeletonItem()
+                com.braveboy.resto.ui.components.RestoSkeletonItem()
+            }
+        } else if (orders.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

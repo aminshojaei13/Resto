@@ -320,14 +320,7 @@ fun PosScreen(
                                     delta
                                 )
                             },
-                            onApplyDiscount = { itemId, pct ->
-                                viewModel.applyCartItemDiscount(
-                                    itemId,
-                                    pct
-                                )
-                            },
                             onRemoveItem = { viewModel.removeFromCart(it) },
-                            onClearCart = { viewModel.clearCart() },
                             onCheckoutClick = { handleCheckoutClick() },
                             onEditItemPricing = { item, newPrice, discountPercent, taxRate ->
                                 viewModel.updateCartItemPricing(item, newPrice, discountPercent, taxRate)
@@ -358,14 +351,7 @@ fun PosScreen(
                     invoiceNumber = customInvoiceNumber,
                     onInvoiceNumberChange = { viewModel.setCustomInvoiceNumber(it) },
                     onUpdateQuantity = { item, delta -> viewModel.updateCartQuantity(item, delta) },
-                    onApplyDiscount = { itemId, pct ->
-                        viewModel.applyCartItemDiscount(
-                            itemId,
-                            pct
-                        )
-                    },
                     onRemoveItem = { viewModel.removeFromCart(it) },
-                    onClearCart = { viewModel.clearCart() },
                     onCheckoutClick = {
                         isMobileCartSheetOpen = false
                         handleCheckoutClick()

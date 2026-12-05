@@ -149,8 +149,26 @@ class PosViewModel(
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val cartItems: StateFlow<List<CartItem>> = tenantState.flatMapLatest { state ->
-        cartRepository.getCart(state.activeOrgId, state.activeStoreId)
+    val cartItems: StateFlow<List<CartItem>> = combine(
+        tenantState.flatMapLatest { state ->
+            cartRepository.getCart(state.activeOrgId, state.activeStoreId)
+        },
+        tenantState.flatMapLatest { state ->
+            productRepository.getProducts(state.activeOrgId)
+        }
+    ) { rawCartItems, productList ->
+        val productMap = productList.associateBy { it.id }
+        rawCartItems.map { item ->
+            val product = productMap[item.productId]
+            if (product != null && (item.price != product.price || item.productName != product.name)) {
+                item.copy(
+                    price = product.price,
+                    productName = product.name
+                )
+            } else {
+                item
+            }
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),

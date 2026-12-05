@@ -52,6 +52,7 @@ fun DashboardFinancialActivity(
     currencyUnit: String,
     onNewEntryClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
     onEntryClick: (LedgerEntry) -> Unit = {}
 ) {
     Column(
@@ -110,7 +111,12 @@ fun DashboardFinancialActivity(
             }
         }
 
-        if (ledgerEntries.isEmpty()) {
+        if (isLoading) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.braveboy.resto.ui.components.RestoSkeletonItem()
+                com.braveboy.resto.ui.components.RestoSkeletonItem()
+            }
+        } else if (ledgerEntries.isEmpty()) {
             // Dribble-style Empty State Card
             Box(
                 modifier = Modifier

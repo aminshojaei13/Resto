@@ -191,7 +191,9 @@ data class PurchaseItem(
     val productName: String = "",
     val quantity: Int,
     val unitCost: Double,
-    val totalCost: Double = Math.round(quantity * unitCost * 100.0) / 100.0
+    val totalCost: Double = Math.round(quantity * unitCost * 100.0) / 100.0,
+    val newSalePrice: Double? = null,
+    val updateSalePrice: Boolean = false
 )
 
 data class Purchase(

@@ -96,6 +96,7 @@ fun DashboardScreen(
     val isRecordEntryDialogOpen by viewModel.isRecordEntryDialogOpen.collectAsState()
     val snackBarMessage by viewModel.snackbarMessage.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
     val inflowCategories by viewModel.inflowCategories.collectAsState()
     val outflowCategories by viewModel.outflowCategories.collectAsState()
 
@@ -111,6 +112,7 @@ fun DashboardScreen(
         isRecordEntryDialogOpen = isRecordEntryDialogOpen,
         snackBarMessage = snackBarMessage,
         isSaving = isSaving,
+        isLoading = isLoading,
         isDarkMode = isDarkMode,
         inflowCategories = inflowCategories,
         outflowCategories = outflowCategories,
@@ -146,6 +148,7 @@ fun DashboardScreenContent(
     isRecordEntryDialogOpen: Boolean,
     snackBarMessage: String?,
     isSaving: Boolean = false,
+    isLoading: Boolean = false,
     isDarkMode: Boolean = true,
     inflowCategories: List<String> = emptyList(),
     outflowCategories: List<String> = emptyList(),
@@ -307,6 +310,7 @@ fun DashboardScreenContent(
                 DashboardRecentOrders(
                     orders = recentSalesOrders.take(5),
                     currencySymbol = currencyUnit,
+                    isLoading = isLoading,
                     onSeeAllClick = {
                         onNavigateToDestination(MainDestination.ORDERS, false, false)
                     },
@@ -320,6 +324,7 @@ fun DashboardScreenContent(
                 DashboardFinancialActivity(
                     ledgerEntries = ledgerEntries,
                     currencyUnit = currencyUnit,
+                    isLoading = isLoading,
                     onNewEntryClick = onOpenRecordEntryDialog
                 )
             }

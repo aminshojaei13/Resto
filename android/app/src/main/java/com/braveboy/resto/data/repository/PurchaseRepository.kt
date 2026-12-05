@@ -5,9 +5,12 @@ import com.braveboy.resto.data.local.db.AppDatabase
 import com.braveboy.resto.data.local.db.dao.ProductDao
 import com.braveboy.resto.data.local.db.dao.PurchaseDao
 import com.braveboy.resto.data.local.db.entity.ProductEntity
+import com.braveboy.resto.data.local.db.entity.StockLayerEntity
+import com.braveboy.resto.data.local.db.entity.StockMoveEntity
 import com.braveboy.resto.data.local.db.entity.toEntity
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
+import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.data.remote.RestoApiService
 import com.braveboy.resto.data.remote.NetworkModule
 import kotlinx.coroutines.flow.Flow
@@ -167,23 +170,76 @@ class PurchaseRepositoryImpl(
                 }
 
                 val targetWarehouseId = stored.warehouseId.ifBlank { purchase.warehouseId }
+                val now = System.currentTimeMillis()
 
                 val updatedProducts = mutableListOf<ProductEntity>()
-                for ((_, _, productId, productName, quantity) in items) {
-                    val product = productDao.getProductByIdDirect(productId)
+                val newLayers = mutableListOf<StockLayerEntity>()
+                val newMoves = mutableListOf<StockMoveEntity>()
+
+                for (item in items) {
+                    val product = productDao.getProductByIdDirect(item.productId)
                         ?: return@withTransaction PurchaseReceiveResult.Failed(
-                            "کالای «${productName.ifBlank { productId }}» در انبار تعریف نشده است؛ موجودی افزایش نکرد"
+                            "کالای «${item.productName.ifBlank { item.productId }}» در انبار تعریف نشده است؛ موجودی افزایش نکرد"
                         )
 
+                    val unitCostToman = MoneyAdapter.toLong(item.unitCost)
+
+                    val newSalePrice = if (item.newSalePrice != null && item.newSalePrice > 0.0) {
+                        item.newSalePrice
+                    } else {
+                        product.price
+                    }
+                    val salePriceToman = MoneyAdapter.toLong(newSalePrice)
+
+                    val layerId = UUID.randomUUID().toString()
+                    val layer = StockLayerEntity(
+                        id = layerId,
+                        productId = item.productId,
+                        warehouseId = targetWarehouseId,
+                        receivedAt = now,
+                        createdAt = now,
+                        qtyIn = item.quantity,
+                        qtyRemaining = item.quantity,
+                        unitCost = unitCostToman,
+                        listSalePrice = salePriceToman,
+                        sourceType = "PURCHASE",
+                        sourceId = stored.id,
+                        note = "فاکتور خرید ${stored.purchaseNumber} از ${stored.supplierName.ifBlank { "تأمین‌کننده" }}"
+                    )
+                    newLayers += layer
+
+                    newMoves += StockMoveEntity(
+                        id = UUID.randomUUID().toString(),
+                        layerId = layerId,
+                        productId = item.productId,
+                        type = "IN",
+                        qty = item.quantity,
+                        unitCost = unitCostToman,
+                        unitSalePrice = salePriceToman,
+                        refType = "PURCHASE",
+                        refId = stored.id,
+                        occurredAt = now,
+                        createdAt = now,
+                        reason = "فاکتور خرید ${stored.purchaseNumber}"
+                    )
+
                     val stock = product.stockQuantityByWarehouse.toMutableMap()
-                    stock[targetWarehouseId] = (stock[targetWarehouseId] ?: 0) + quantity
+                    stock[targetWarehouseId] = (stock[targetWarehouseId] ?: 0) + item.quantity
+
+                    val newCostPrice = if (item.unitCost > 0) item.unitCost else product.costPrice
+
                     updatedProducts += product.copy(
+                        costPrice = newCostPrice,
+                        price = newSalePrice,
                         stockQuantityByWarehouse = stock,
                         isSynced = false
                     )
                 }
 
+                database.stockLayerDao().insertLayers(newLayers)
+                database.stockLayerDao().insertMoves(newMoves)
                 productDao.insertProducts(updatedProducts)
+
                 purchaseDao.insertPurchase(
                     stored.copy(status = "RECEIVED", items = items, isSynced = false)
                 )

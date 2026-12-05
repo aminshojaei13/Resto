@@ -464,7 +464,9 @@ class InventoryViewModel(
         supplierName: String,
         warehouseId: String,
         qty: Int,
-        unitCostToman: Long
+        unitCostToman: Long,
+        salePriceToman: Long,
+        updateProductSalePrice: Boolean
     ) {
         val product = _selectedProductForStockIn.value ?: return
         viewModelScope.launch {
@@ -472,9 +474,8 @@ class InventoryViewModel(
             try {
                 val state = tenantState.value
                 val finalSupplierName = supplierName.ifBlank { "تامین‌کننده (سیستمی)" }
+                val salePriceDouble = MoneyAdapter.toDouble(salePriceToman)
 
-                // Create a purchase order to hold this stock in, treating it exactly like a purchase.
-                // It will be created in ORDERED state, and must be received from Purchases section.
                 purchaseRepository.createPurchase(
                     orgId = state.activeOrgId,
                     storeId = state.activeStoreId,
@@ -487,13 +488,15 @@ class InventoryViewModel(
                             productName = product.name,
                             quantity = qty,
                             unitCost = MoneyAdapter.toDouble(unitCostToman),
-                            totalCost = MoneyAdapter.toDouble(unitCostToman * qty)
+                            totalCost = MoneyAdapter.toDouble(unitCostToman * qty),
+                            newSalePrice = salePriceDouble,
+                            updateSalePrice = updateProductSalePrice
                         )
                     )
                 )
 
                 _snackbarMessage.value =
-                    "سند افزایش موجودی (به عنوان خرید) ثبت شد. برای تایید ورود کالا به انبار، به بخش خریدها مراجعه کنید."
+                    "سند افزایش موجودی (به عنوان خرید) ثبت شد. برای تایید ورود کالا و به‌روزرسانی قیمت، به بخش خریدها مراجعه کنید."
                 _selectedProductForStockIn.value = null
 
             } catch (e: Exception) {

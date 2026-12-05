@@ -32,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -135,6 +136,7 @@ fun StockInScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StockInSheetContent(
+    modifier: Modifier = Modifier,
     product: Product,
     warehouses: List<Warehouse>,
     suppliers: List<com.braveboy.resto.data.model.Supplier>,
@@ -144,11 +146,10 @@ fun StockInSheetContent(
     onDismiss: () -> Unit,
     onAddSupplierClick: () -> Unit = {},
     onSubmit: (StockInInput) -> Unit,
-    modifier: Modifier = Modifier,
     roundTo: Long = 1_000
 ) {
-    var qtyText by remember { mutableStateOf("۰") }
-    var unitCostText by remember { mutableStateOf("۰") }
+    var qtyText by remember { mutableStateOf("") }
+    var unitCostText by remember { mutableStateOf("") }
     var salePriceText by remember { mutableStateOf("") }
     var salePriceTouched by remember { mutableStateOf(false) }
     var updateSalePrice by remember { mutableStateOf(true) }
@@ -187,7 +188,8 @@ fun StockInSheetContent(
     val currentStock = selectedWarehouse?.let { product.stockQuantityByWarehouse[it.id] ?: 0 } ?: 0
     val isQtyValid = qty > 0
     val isUnitCostValid = unitCost > 0L
-    val isSalePriceValid = salePrice > 0L
+    val effectiveSalePrice = if (salePrice > 0L) salePrice else if (suggestedPrice > 0L) suggestedPrice else com.braveboy.resto.domain.money.MoneyAdapter.toLong(product.price)
+    val isSalePriceValid = effectiveSalePrice > 0L
     val canSubmit =
         isQtyValid && isUnitCostValid && isSalePriceValid && selectedWarehouse != null && !isSaving
 
@@ -718,7 +720,7 @@ fun StockInSheetContent(
                         warehouseId = warehouse.id,
                         qty = qty,
                         unitCostToman = unitCost,
-                        salePriceToman = salePrice,
+                        salePriceToman = effectiveSalePrice,
                         updateProductSalePrice = updateSalePrice
                     )
                 )

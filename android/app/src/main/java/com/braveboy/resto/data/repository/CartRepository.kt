@@ -46,18 +46,21 @@ class CartRepositoryImpl(
     ) {
         val cartItemId = "${product.id}_${variant?.id ?: "base"}"
         val existingItemEntity = cartDao.getCartItemById(cartItemId)
+        val currentPrice = variant?.price ?: product.price
+        val currentSku = variant?.sku ?: product.sku
+        val currentBarcode = variant?.barcode ?: product.barcode
 
         if (existingItemEntity != null) {
             val updated = existingItemEntity.toDomain().copy(
+                price = currentPrice,
+                productName = product.name,
+                sku = currentSku,
+                barcode = currentBarcode,
                 quantity = existingItemEntity.quantity + quantity,
                 taxRate = taxRate
             )
             cartDao.insertOrUpdateCartItem(updated.toEntity())
         } else {
-            val price = variant?.price ?: product.price
-            val sku = variant?.sku ?: product.sku
-            val barcode = variant?.barcode ?: product.barcode
-
             val newItem = CartItem(
                 id = cartItemId,
                 orgId = orgId,
@@ -66,9 +69,9 @@ class CartRepositoryImpl(
                 variantId = variant?.id,
                 productName = product.name,
                 variantName = variant?.name,
-                sku = sku,
-                barcode = barcode,
-                price = price,
+                sku = currentSku,
+                barcode = currentBarcode,
+                price = currentPrice,
                 quantity = quantity,
                 discountPercent = 0.0,
                 taxRate = taxRate,
