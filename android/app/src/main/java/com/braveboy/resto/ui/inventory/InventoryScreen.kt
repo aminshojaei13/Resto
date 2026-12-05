@@ -112,6 +112,7 @@ fun InventoryScreen(
     val availableCategories by viewModel.availableCategories.collectAsState()
     val openLayersByProduct by viewModel.openLayersByProduct.collectAsState()
     val showOnlyLowStock by viewModel.showOnlyLowStock.collectAsState()
+    val suppliers by viewModel.suppliers.collectAsState()
 
     InventoryScreenContent(
         tenantState = tenantState,
@@ -122,6 +123,7 @@ fun InventoryScreen(
         onFilterLowStock = { viewModel.filterLowStock(it) },
         openLayersByProduct = openLayersByProduct,
         warehouses = warehouses,
+        suppliers = suppliers,
         selectedProductForAdjustment = selectedProductForAdjustment,
         selectedProductForEdit = selectedProductForEdit,
         selectedProductForDelete = selectedProductForDelete,
@@ -151,12 +153,15 @@ fun InventoryScreen(
         oldPricePrompt = oldPricePrompt,
         onOpenStockIn = { viewModel.openStockIn(it) },
         onCloseStockIn = { viewModel.closeStockIn() },
-        onSubmitStockIn = { warehouseId, qty, unitCost, salePrice, updatePrice ->
-            viewModel.submitStockIn(warehouseId, qty, unitCost, salePrice, updatePrice)
+        onSubmitStockIn = { supplierId, supplierName, warehouseId, qty, unitCost, salePrice, updatePrice ->
+            viewModel.submitStockIn(supplierId, supplierName, warehouseId, qty, unitCost)
+        },
+        onAddSupplier = { name, email, phone, address ->
+            viewModel.addSupplier(name, email, phone, address)
         },
         onApplyPriceToPreviousStock = { viewModel.applyPriceToPreviousStock() },
         onDismissOldPricePrompt = { viewModel.keepOldPriceForPreviousStock() },
-        onAddProduct = { name, sku, barcode, price, costPrice, category, unit, description, initialStock, warehouseId, imageUrl ->
+        onAddProduct = { name, sku, barcode, price, costPrice, category, unit, description, warehouseId, imageUrl ->
             viewModel.addProduct(
                 name = name,
                 sku = sku,
@@ -166,7 +171,6 @@ fun InventoryScreen(
                 category = category,
                 unit = unit,
                 description = description,
-                initialStock = initialStock,
                 warehouseId = warehouseId,
                 imageUrl = imageUrl
             )
@@ -182,13 +186,13 @@ fun InventoryScreen(
 
 @Composable
 fun CompactInventoryStatsBar(
+    modifier: Modifier = Modifier,
     totalSkus: Int,
     totalStockUnits: Int,
     lowStockCount: Int,
     outOfStockCount: Int,
     showOnlyLowStock: Boolean = false,
-    onFilterLowStock: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier
+    onFilterLowStock: (Boolean) -> Unit = {}
 ) {
     val alertTotal = lowStockCount + outOfStockCount
 
@@ -309,8 +313,6 @@ fun CompactInventoryStatsBar(
                 horizontalArrangement = Arrangement.Center
             ) {
                 val hasAlert = alertTotal > 0 || showOnlyLowStock
-                val iconBg =
-                    if (hasAlert) RestoTheme.colors.warningContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                 val iconTint =
                     if (hasAlert) RestoTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant
                 val textColor =
@@ -361,6 +363,7 @@ fun InventoryScreenContent(
     onFilterLowStock: (Boolean) -> Unit = {},
     openLayersByProduct: Map<String, List<StockLayerEntity>> = emptyMap(),
     warehouses: List<Warehouse>,
+    suppliers: List<com.braveboy.resto.data.model.Supplier> = emptyList(),
     selectedProductForAdjustment: Product?,
     selectedProductForEdit: Product?,
     selectedProductForDelete: Product?,
@@ -395,10 +398,9 @@ fun InventoryScreenContent(
         category: String,
         unit: String,
         description: String,
-        initialStock: Int,
         warehouseId: String,
         imageUrl: String
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onSubmitStockAdjustment: (productId: String, warehouseId: String, delta: Int, reason: String) -> Unit = { _, _, _, _ -> },
     onUpdateProduct: (Product) -> Unit = {},
     onDeleteProduct: (Product) -> Unit = {},
@@ -407,12 +409,15 @@ fun InventoryScreenContent(
     onOpenStockIn: (Product) -> Unit = {},
     onCloseStockIn: () -> Unit = {},
     onSubmitStockIn: (
+        supplierId: String,
+        supplierName: String,
         warehouseId: String,
         qty: Int,
         unitCostToman: Long,
         salePriceToman: Long,
         updateProductSalePrice: Boolean
-    ) -> Unit = { _, _, _, _, _ -> },
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onAddSupplier: (name: String, email: String, phone: String, address: String) -> Unit = { _, _, _, _ -> },
     onApplyPriceToPreviousStock: () -> Unit = {},
     onDismissOldPricePrompt: () -> Unit = {}
 ) {
@@ -620,16 +625,22 @@ fun InventoryScreenContent(
     }
 
     // Stock In Screen — صفحه مجزای افزایش موجودی
+    var isAddSupplierDialogOpen by remember { mutableStateOf(false) }
+
     selectedProductForStockIn?.let { product ->
         StockInScreen(
             product = product,
             warehouses = warehouses,
+            suppliers = suppliers,
             activeWarehouseId = tenantState.activeWarehouseId,
             currencyUnit = currencyUnit,
             isSaving = isSaving,
             onDismiss = onCloseStockIn,
+            onAddSupplierClick = { isAddSupplierDialogOpen = true },
             onSubmit = { input ->
                 onSubmitStockIn(
+                    input.supplierId,
+                    input.supplierName,
                     input.warehouseId,
                     input.qty,
                     input.unitCostToman,
@@ -637,6 +648,19 @@ fun InventoryScreenContent(
                     input.updateProductSalePrice
                 )
             }
+        )
+    }
+
+    if (isAddSupplierDialogOpen) {
+        com.braveboy.resto.ui.supplier.SupplierFormDialog(
+            title = "افزودن تأمین‌کننده جدید",
+            initialSupplier = null,
+            onSubmit = { name, email, phone, address ->
+                onAddSupplier(name, email, phone, address)
+                isAddSupplierDialogOpen = false
+            },
+            onDismiss = { isAddSupplierDialogOpen = false },
+            confirmLoading = isSaving
         )
     }
 
@@ -1271,7 +1295,6 @@ fun AddProductDialog(
         category: String,
         unit: String,
         description: String,
-        initialStock: Int,
         warehouseId: String,
         imageUrl: String
     ) -> Unit,
@@ -1299,7 +1322,6 @@ fun AddProductDialog(
     var category by remember { mutableStateOf("عمومی") }
     var unit by remember { mutableStateOf("عدد") }
     var description by remember { mutableStateOf("") }
-    var initialStockStr by remember { mutableStateOf("10") }
     var imageUrl by remember { mutableStateOf("") }
     var showErrors by remember { mutableStateOf(false) }
 
@@ -1316,7 +1338,7 @@ fun AddProductDialog(
         costPriceStr = costPriceStr,
         category = category,
         unit = unit,
-        stockStr = initialStockStr
+        stockStr = "0"
     )
 
     val context = LocalContext.current
@@ -1350,7 +1372,6 @@ fun AddProductDialog(
             if (!errors.hasError) {
                 val priceVal = PersianFormatter.parsePrice(priceStr)
                 val costVal = PersianFormatter.parsePrice(costPriceStr)
-                val stockVal = initialStockStr.trim().toIntOrNull() ?: 0
                 onSubmit(
                     name.trim(),
                     sku.trim(),
@@ -1360,7 +1381,6 @@ fun AddProductDialog(
                     category.trim(),
                     unit.trim(),
                     description.trim(),
-                    stockVal,
                     selectedWarehouseId.value,
                     imageUrl.trim()
                 )
@@ -1479,26 +1499,15 @@ fun AddProductDialog(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
-                RestoTextField(
-                    value = initialStockStr,
-                    onValueChange = {
-                        initialStockStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
-                    },
-                    label = stringResource(R.string.initial_stock_label),
-                    errorText = if (showErrors) errors.stockError else null,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
                 RestoDropdownField(
                     selectedOption = unit,
                     onOptionSelected = { unit = it },
                     options = availableUnits,
                     label = stringResource(R.string.unit_label),
-                    errorText = if (showErrors) errors.unitError else null,
+                    modifier = Modifier.weight(1f),
                     addNewLabel = "+ افزودن واحد جدید",
                     onAddNewOption = { isAddNewUnitPromptOpen = true },
-                    onDeleteOption = onDeleteUnit,
-                    modifier = Modifier.weight(1f)
+                    onDeleteOption = onDeleteUnit
                 )
             }
 
@@ -1647,7 +1656,7 @@ fun AddProductDialogPreview() {
                 )
             ),
             activeWarehouseId = "wh-1",
-            onSubmit = { _, _, _, _, _, _, _, _, _, _, _ -> },
+            onSubmit = { _, _, _, _, _, _, _, _, _, _ -> },
             onDismiss = {}
         )
     }

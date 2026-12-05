@@ -5,34 +5,37 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.braveboy.resto.data.local.db.entity.StockLayerEntity
 import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Store
+import com.braveboy.resto.data.model.Supplier
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.data.repository.ProductRepository
-import com.braveboy.resto.data.service.StockInRequest
-import com.braveboy.resto.data.service.StockInResult
+import com.braveboy.resto.data.repository.PurchaseRepository
+import com.braveboy.resto.data.repository.SupplierRepository
+import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.data.service.StockDownResult
 import com.braveboy.resto.data.service.StockInService
 import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.util.PersianFormatter
-import com.braveboy.resto.data.repository.TenantRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-import kotlinx.coroutines.flow.firstOrNull
-
 class InventoryViewModel(
     private val tenantRepository: TenantRepository,
     private val productRepository: ProductRepository,
-    private val stockInService: StockInService
+    private val stockInService: StockInService,
+    private val supplierRepository: SupplierRepository,
+    private val purchaseRepository: PurchaseRepository
 ) : ViewModel() {
 
     /** پرسش «قیمت فروش موجودی قبلی هم بالا برود؟» */
@@ -44,7 +47,18 @@ class InventoryViewModel(
         val newSalePrice: Long
     )
 
-    val defaultUnits = listOf("عدد", "کیلوگرم", "گرم", "لیتر", "میلی‌لیتر", "بسته", "کارتُن", "متر", "جفت", "سرویس")
+    val defaultUnits = listOf(
+        "عدد",
+        "کیلوگرم",
+        "گرم",
+        "لیتر",
+        "میلی‌لیتر",
+        "بسته",
+        "کارتُن",
+        "متر",
+        "جفت",
+        "سرویس"
+    )
     val defaultCategories = listOf("عمومی")
 
     private val _customUnits = MutableStateFlow<List<String>>(emptyList())
@@ -68,7 +82,9 @@ class InventoryViewModel(
         viewModelScope.launch {
             tenantState.collect { state ->
                 if (state.activeOrgId.isNotBlank()) {
-                    val localProducts = productRepository.getProducts(state.activeOrgId).firstOrNull() ?: emptyList()
+                    val localProducts =
+                        productRepository.getProducts(state.activeOrgId).firstOrNull()
+                            ?: emptyList()
                     _isLoading.value = localProducts.isEmpty()
 
                     viewModelScope.launch {
@@ -78,12 +94,27 @@ class InventoryViewModel(
                             _isLoading.value = false
                         }
                     }
+                    viewModelScope.launch {
+                        try {
+                            supplierRepository.refreshSuppliers(state.activeOrgId)
+                        } catch (_: Exception) {
+                        }
+                    }
                 } else {
                     _isLoading.value = false
                 }
             }
         }
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val suppliers: StateFlow<List<Supplier>> = tenantState.flatMapLatest { state ->
+        supplierRepository.getSuppliers(state.activeOrgId)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -112,13 +143,15 @@ class InventoryViewModel(
     }.flatMapLatest { params ->
         val orgId = params[0] as String
         val query = params[1] as String
+
         @Suppress("UNCHECKED_CAST")
         val category = params[2] as String?
         val onlyLowStock = params[3] as Boolean
 
         productRepository.searchProducts(orgId, query).map { list ->
             list.filter { prod ->
-                val matchCategory = (category == null || prod.category.equals(category, ignoreCase = true))
+                val matchCategory =
+                    (category == null || prod.category.equals(category, ignoreCase = true))
                 val matchLowStock = (!onlyLowStock || prod.getTotalStock() <= 9)
                 matchCategory && matchLowStock
             }
@@ -164,18 +197,23 @@ class InventoryViewModel(
         initialValue = emptyList()
     )
 
-    val availableUnits: StateFlow<List<String>> = combine(allProducts, _customUnits, _deletedUnits) { productList, custom, deleted ->
-        ((defaultUnits + custom + productList.map { it.unit }.filter { it.isNotBlank() })
-            .filter { !deleted.contains(it) })
-            .distinct()
-            .sorted()
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = defaultUnits
-    )
+    val availableUnits: StateFlow<List<String>> =
+        combine(allProducts, _customUnits, _deletedUnits) { productList, custom, deleted ->
+            ((defaultUnits + custom + productList.map { it.unit }.filter { it.isNotBlank() })
+                .filter { !deleted.contains(it) })
+                .distinct()
+                .sorted()
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = defaultUnits
+        )
 
-    val availableCategories: StateFlow<List<String>> = combine(allProducts, _customCategories, _deletedCategories) { productList, custom, deleted ->
+    val availableCategories: StateFlow<List<String>> = combine(
+        allProducts,
+        _customCategories,
+        _deletedCategories
+    ) { productList, custom, deleted ->
         ((defaultCategories + custom + productList.map { it.category }.filter { it.isNotBlank() })
             .filter { !deleted.contains(it) })
             .distinct()
@@ -189,8 +227,8 @@ class InventoryViewModel(
     fun addCustomUnit(unit: String) {
         val clean = unit.trim()
         if (clean.isNotBlank() && !_customUnits.value.contains(clean)) {
-            _customUnits.value = _customUnits.value + clean
-            _deletedUnits.value = _deletedUnits.value - clean
+            _customUnits.value += clean
+            _deletedUnits.value -= clean
             _snackbarMessage.value = "واحد سنجش '$clean' به لیست گزینه‌ها اضافه شد"
         }
     }
@@ -199,10 +237,11 @@ class InventoryViewModel(
         val clean = unit.trim()
         val count = products.value.count { it.unit.equals(clean, ignoreCase = true) }
         if (count > 0) {
-            _snackbarMessage.value = "امکان حذف واحد '$clean' وجود ندارد زیرا $count کالا تحت این واحد تعریف شده‌اند"
+            _snackbarMessage.value =
+                "امکان حذف واحد '$clean' وجود ندارد زیرا $count کالا تحت این واحد تعریف شده‌اند"
         } else {
             _customUnits.value = _customUnits.value.filter { !it.equals(clean, ignoreCase = true) }
-            _deletedUnits.value = _deletedUnits.value + clean
+            _deletedUnits.value += clean
             _snackbarMessage.value = "واحد سنجش '$clean' با موفقیت حذف شد"
         }
     }
@@ -210,8 +249,8 @@ class InventoryViewModel(
     fun addCustomCategory(category: String) {
         val clean = category.trim()
         if (clean.isNotBlank() && !_customCategories.value.contains(clean)) {
-            _customCategories.value = _customCategories.value + clean
-            _deletedCategories.value = _deletedCategories.value - clean
+            _customCategories.value += clean
+            _deletedCategories.value -= clean
             _snackbarMessage.value = "دسته‌بندی '$clean' به لیست گزینه‌ها اضافه شد"
         }
     }
@@ -220,10 +259,12 @@ class InventoryViewModel(
         val clean = category.trim()
         val count = products.value.count { it.category.equals(clean, ignoreCase = true) }
         if (count > 0) {
-            _snackbarMessage.value = "امکان حذف دسته‌بندی '$clean' وجود ندارد زیرا $count کالا تحت این دسته‌بندی تعریف شده‌اند"
+            _snackbarMessage.value =
+                "امکان حذف دسته‌بندی '$clean' وجود ندارد زیرا $count کالا تحت این دسته‌بندی تعریف شده‌اند"
         } else {
-            _customCategories.value = _customCategories.value.filter { !it.equals(clean, ignoreCase = true) }
-            _deletedCategories.value = _deletedCategories.value + clean
+            _customCategories.value =
+                _customCategories.value.filter { !it.equals(clean, ignoreCase = true) }
+            _deletedCategories.value += clean
             _snackbarMessage.value = "دسته‌بندی '$clean' با موفقیت حذف شد"
         }
     }
@@ -232,7 +273,8 @@ class InventoryViewModel(
     val isAddProductDialogOpen: StateFlow<Boolean> = _isAddProductDialogOpen.asStateFlow()
 
     private val _selectedProductForAdjustment = MutableStateFlow<Product?>(null)
-    val selectedProductForAdjustment: StateFlow<Product?> = _selectedProductForAdjustment.asStateFlow()
+    val selectedProductForAdjustment: StateFlow<Product?> =
+        _selectedProductForAdjustment.asStateFlow()
 
     private val _selectedProductForEdit = MutableStateFlow<Product?>(null)
     val selectedProductForEdit: StateFlow<Product?> = _selectedProductForEdit.asStateFlow()
@@ -260,7 +302,6 @@ class InventoryViewModel(
         category: String,
         unit: String,
         description: String,
-        initialStock: Int,
         warehouseId: String,
         imageUrl: String = ""
     ) {
@@ -289,29 +330,10 @@ class InventoryViewModel(
                     warehouseId = targetWarehouseId,
                     storeId = state.activeStoreId
                 )
-                if (initialStock > 0) {
-                    val result = stockInService.stockIn(
-                        StockInRequest(
-                            orgId = state.activeOrgId,
-                            storeId = state.activeStoreId,
-                            productId = newProduct.id,
-                            warehouseId = targetWarehouseId,
-                            qty = initialStock,
-                            unitCostToman = MoneyAdapter.toLong(costPrice).coerceAtLeast(1L),
-                            salePriceToman = MoneyAdapter.toLong(price).coerceAtLeast(1L),
-                            updateProductSalePrice = true,
-                            note = "موجودی اولیه"
-                        )
-                    )
-                    if (result is StockInResult.Rejected) {
-                        _snackbarMessage.value = result.message
-                        return@launch
-                    }
-                }
-                _snackbarMessage.value = "کالای '${newProduct.name}' با موفقیت ثبت شد"
+                _snackbarMessage.value = "کالای '${newProduct.name}' با موفقیت تعریف شد"
                 _isAddProductDialogOpen.value = false
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت کالا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در تعریف کالا: ${e.localizedMessage}"
             } finally {
                 _isSaving.value = false
             }
@@ -411,6 +433,7 @@ class InventoryViewModel(
                     is StockDownResult.Success ->
                         _snackbarMessage.value =
                             "${PersianFormatter.toPersianDigits(result.qty)} عدد از موجودی کسر شد"
+
                     is StockDownResult.Rejected -> _snackbarMessage.value = result.message
                 }
                 _selectedProductForAdjustment.value = null
@@ -437,54 +460,44 @@ class InventoryViewModel(
     }
 
     fun submitStockIn(
+        supplierId: String,
+        supplierName: String,
         warehouseId: String,
         qty: Int,
-        unitCostToman: Long,
-        salePriceToman: Long,
-        updateProductSalePrice: Boolean
+        unitCostToman: Long
     ) {
         val product = _selectedProductForStockIn.value ?: return
         viewModelScope.launch {
             _isSaving.value = true
             try {
                 val state = tenantState.value
-                val result = stockInService.stockIn(
-                    StockInRequest(
-                        orgId = state.activeOrgId,
-                        storeId = state.activeStoreId,
-                        productId = product.id,
-                        warehouseId = warehouseId,
-                        qty = qty,
-                        unitCostToman = unitCostToman,
-                        salePriceToman = salePriceToman,
-                        updateProductSalePrice = updateProductSalePrice
+                val finalSupplierName = supplierName.ifBlank { "تامین‌کننده (سیستمی)" }
+
+                // Create a purchase order to hold this stock in, treating it exactly like a purchase.
+                // It will be created in ORDERED state, and must be received from Purchases section.
+                purchaseRepository.createPurchase(
+                    orgId = state.activeOrgId,
+                    storeId = state.activeStoreId,
+                    warehouseId = warehouseId,
+                    supplierId = supplierId,
+                    supplierName = finalSupplierName,
+                    items = listOf(
+                        PurchaseItem(
+                            productId = product.id,
+                            productName = product.name,
+                            quantity = qty,
+                            unitCost = MoneyAdapter.toDouble(unitCostToman),
+                            totalCost = MoneyAdapter.toDouble(unitCostToman * qty)
+                        )
                     )
                 )
-                when (result) {
-                    is StockInResult.Success -> {
-                        _snackbarMessage.value =
-                            "${PersianFormatter.toPersianDigits(result.qty)} عدد به موجودی اضافه شد"
-                        _selectedProductForStockIn.value = null
-                        val oldSalePrice = MoneyAdapter.toLong(product.price)
-                        if (result.previousQty > 0 &&
-                            updateProductSalePrice &&
-                            salePriceToman != oldSalePrice
-                        ) {
-                            _oldPricePrompt.value = OldPricePrompt(
-                                productId = product.id,
-                                productName = product.name,
-                                oldStockQty = result.previousQty,
-                                oldSalePrice = oldSalePrice,
-                                newSalePrice = salePriceToman
-                            )
-                        }
-                    }
 
-                    is StockInResult.Rejected -> _snackbarMessage.value = result.message
-                    is StockInResult.Failed -> _snackbarMessage.value = result.message
-                }
+                _snackbarMessage.value =
+                    "سند افزایش موجودی (به عنوان خرید) ثبت شد. برای تایید ورود کالا به انبار، به بخش خریدها مراجعه کنید."
+                _selectedProductForStockIn.value = null
+
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت کالا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ثبت افزایش موجودی: ${e.localizedMessage}"
             } finally {
                 _isSaving.value = false
             }
@@ -495,7 +508,8 @@ class InventoryViewModel(
         val prompt = _oldPricePrompt.value ?: return
         viewModelScope.launch {
             try {
-                val affected = stockInService.applySalePriceToOpenLayers(prompt.productId, prompt.newSalePrice)
+                val affected =
+                    stockInService.applySalePriceToOpenLayers(prompt.productId, prompt.newSalePrice)
                 _snackbarMessage.value =
                     "قیمت فروش ${PersianFormatter.toPersianDigits(affected)} لایهٔ موجود به‌روزرسانی شد"
             } catch (e: Exception) {
@@ -510,6 +524,29 @@ class InventoryViewModel(
         _oldPricePrompt.value = null
     }
 
+    fun addSupplier(name: String, email: String, phone: String, address: String) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val state = tenantState.value
+                val newSupplier = Supplier(
+                    id = "sup_${System.currentTimeMillis()}",
+                    orgId = state.activeOrgId,
+                    name = name,
+                    email = email,
+                    phone = phone,
+                    address = address
+                )
+                supplierRepository.addSupplier(newSupplier)
+                _snackbarMessage.value = "تأمین‌کننده جدید با موفقیت ثبت شد"
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در ثبت تأمین‌کننده: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
     fun clearSnackbarMessage() {
         _snackbarMessage.value = null
     }
@@ -517,11 +554,19 @@ class InventoryViewModel(
     class Factory(
         private val tenantRepository: TenantRepository,
         private val productRepository: ProductRepository,
-        private val stockInService: StockInService
+        private val stockInService: StockInService,
+        private val supplierRepository: SupplierRepository,
+        private val purchaseRepository: PurchaseRepository
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return InventoryViewModel(tenantRepository, productRepository, stockInService) as T
+            return InventoryViewModel(
+                tenantRepository,
+                productRepository,
+                stockInService,
+                supplierRepository,
+                purchaseRepository
+            ) as T
         }
     }
 }

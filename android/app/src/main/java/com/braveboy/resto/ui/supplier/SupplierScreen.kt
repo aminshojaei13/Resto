@@ -297,6 +297,20 @@ fun SupplierFormDialog(
     var showErrors by remember { mutableStateOf(false) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    var hasContactsPermission by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.READ_CONTACTS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        hasContactsPermission = isGranted
+    }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickContact()
@@ -330,10 +344,16 @@ fun SupplierFormDialog(
                                 null
                             )
                             phoneCursor?.use { pc ->
+                                // Move to first to get the primary number
                                 if (pc.moveToFirst()) {
-                                    val phoneIdx = pc.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                    // There are multiple columns; we specifically want NORMALIZED_NUMBER or NUMBER
+                                    var phoneIdx = pc.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NORMALIZED_NUMBER)
+                                    if (phoneIdx < 0) {
+                                        phoneIdx = pc.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                    }
                                     if (phoneIdx >= 0) {
                                         val rawPhone = pc.getString(phoneIdx) ?: ""
+                                        // Some contacts have spaces or dashes, strip them out.
                                         val clean = rawPhone.replace(Regex("[^0-9+]"), "")
                                         if (clean.isNotBlank()) {
                                             phone = clean
@@ -373,7 +393,13 @@ fun SupplierFormDialog(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .clickable { contactPickerLauncher.launch(null) }
+                    .clickable { 
+                        if (hasContactsPermission) {
+                            contactPickerLauncher.launch(null)
+                        } else {
+                            permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                        }
+                    }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween

@@ -11,8 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -22,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.braveboy.resto.data.intake.PendingImportManager
 import com.braveboy.resto.ui.MainAppScreen
 import com.braveboy.resto.ui.auth.BusinessSetupScreen
@@ -32,6 +29,7 @@ import com.braveboy.resto.ui.auth.LoginViewModel
 import com.braveboy.resto.ui.components.RestoSplashScreen
 import com.braveboy.resto.ui.theme.CircularReveal
 import com.braveboy.resto.ui.theme.RestoTheme
+import org.koin.androidx.compose.koinViewModel
 
 class MainActivity : ComponentActivity() {
 
@@ -85,7 +83,9 @@ class MainActivity : ComponentActivity() {
             ) { darkTheme ->
                 RestoTheme(darkTheme = darkTheme) {
                     Surface(
-                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding(),
                     ) {
                         if (isSignedIn == null || tenantState == null || isDarkModeNullable == null) {
                             RestoSplashScreen()
@@ -95,13 +95,10 @@ class MainActivity : ComponentActivity() {
 
                             if (hasActiveWorkspace && !isOnlineLoginRequested) {
                                 MainAppScreen(
-                                    appContainer = appContainer,
                                     initialSharedText = pendingImport?.rawText
                                 )
                             } else if (isOnlineLoginRequested) {
-                                val loginViewModel: LoginViewModel = viewModel(
-                                    factory = LoginViewModel.Factory(appContainer.authRepository)
-                                )
+                                val loginViewModel: LoginViewModel = koinViewModel()
                                 LoginScreen(
                                     viewModel = loginViewModel,
                                     onLoginSuccess = {
@@ -112,9 +109,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 )
                             } else {
-                                val setupViewModel: BusinessSetupViewModel = viewModel(
-                                    factory = BusinessSetupViewModel.Factory(appContainer.authRepository)
-                                )
+                                val setupViewModel: BusinessSetupViewModel = koinViewModel()
                                 BusinessSetupScreen(
                                     modifier = Modifier,
                                     viewModel = setupViewModel,

@@ -55,10 +55,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.braveboy.resto.R
+import com.braveboy.resto.data.local.datastore.TenantPreferences
+import com.braveboy.resto.data.local.db.AppDatabase
 import com.braveboy.resto.data.model.TenantState
-import com.braveboy.resto.di.AppContainer
+import com.braveboy.resto.data.repository.AuthRepository
+import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.sync.SyncManager
 import com.braveboy.resto.ui.MainDestination.valueOf
 import com.braveboy.resto.ui.components.RestoBottomNav
 import com.braveboy.resto.ui.components.RestoButtonVariant
@@ -91,6 +94,8 @@ import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.util.LocalBackupManager
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
 import kotlinx.coroutines.launch
+import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 enum class MainDestination(
     val title: String,
@@ -110,7 +115,7 @@ enum class MainDestination(
     SETTINGS("Settings", "تنظیمات", Icons.Rounded.Settings)
 }
 
-private val navigationStackSaver = listSaver<List<MainDestination>, String>(
+private val navigationStackSaver = listSaver(
     save = { stack -> stack.map { it.name } },
     restore = { names -> names.map { valueOf(it) } }
 )
@@ -119,7 +124,6 @@ private val navigationStackSaver = listSaver<List<MainDestination>, String>(
 @Composable
 fun MainAppScreen(
     modifier: Modifier = Modifier,
-    appContainer: AppContainer,
     initialSharedText: String? = null
 ) {
     // Navigation stack state (defaults to Dashboard)
@@ -162,16 +166,22 @@ fun MainAppScreen(
         navigateBack()
     }
 
+    val syncManager: SyncManager = koinInject()
+    val tenantPreferences: TenantPreferences = koinInject()
+    val tenantRepository: TenantRepository = koinInject()
+    val authRepository: AuthRepository = koinInject()
+    val database: AppDatabase = koinInject()
+
     val coroutineScope = rememberCoroutineScope()
-    val tenantState by appContainer.tenantRepository.getTenantState()
+    val tenantState by tenantRepository.getTenantState()
         .collectAsState(initial = TenantState())
-    val syncStatus by appContainer.syncManager.syncState
+    val syncStatus by syncManager.syncState
         .collectAsState()
-    val unsyncedCount by appContainer.syncManager.unsyncedCount
+    val unsyncedCount by syncManager.unsyncedCount
         .collectAsState(initial = 0)
-    val isDarkMode by appContainer.tenantPreferences.isDarkMode
+    val isDarkMode by tenantPreferences.isDarkMode
         .collectAsState(initial = true)
-    val defaultTaxRate by appContainer.tenantPreferences.defaultTaxRate
+    val defaultTaxRate by tenantPreferences.defaultTaxRate
         .collectAsState(initial = 0.0)
     val layoutDirection = LayoutDirection.Rtl
 
@@ -181,100 +191,16 @@ fun MainAppScreen(
         }
     }
 
-    val posViewModel: PosViewModel = viewModel(
-        factory = PosViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.productRepository,
-            appContainer.cartRepository,
-            appContainer.salesOrderRepository,
-            appContainer.customerRepository,
-            appContainer.saleService,
-            appContainer.tenantPreferences
-        )
-    )
-
-    val inventoryViewModel: InventoryViewModel = viewModel(
-        factory = InventoryViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.productRepository,
-            appContainer.stockInService
-        )
-    )
-
-    val customerViewModel: CustomerViewModel = viewModel(
-        factory = CustomerViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.customerRepository
-        )
-    )
-
-    val supplierViewModel: SupplierViewModel = viewModel(
-        factory = SupplierViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.supplierRepository
-        )
-    )
-
-    val purchasesViewModel: PurchasesViewModel = viewModel(
-        factory = PurchasesViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.purchaseRepository,
-            appContainer.supplierRepository,
-            appContainer.productRepository,
-            appContainer.purchaseService
-        )
-    )
-
-    val expensesViewModel: ExpensesViewModel = viewModel(
-        factory = ExpensesViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.expenseRepository,
-            appContainer.ledgerRepository
-        )
-    )
-
-    val messagesViewModel: MessagesViewModel = viewModel(
-        factory = MessagesViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.messageRepository,
-            appContainer.salesOrderRepository,
-            appContainer.customerRepository,
-            appContainer.productRepository,
-            appContainer.tenantPreferences
-        )
-    )
-
-    val salesOrdersViewModel: SalesOrdersViewModel = viewModel(
-        factory = SalesOrdersViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.salesOrderRepository
-        )
-    )
-
-    val dashboardViewModel: DashboardViewModel = viewModel(
-        factory = DashboardViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.ledgerRepository,
-            appContainer.productRepository,
-            appContainer.supplierRepository,
-            appContainer.salesOrderRepository,
-            appContainer.accountingReportRepository,
-            appContainer.expenseRepository,
-            appContainer.tenantPreferences
-        )
-    )
-
-    val reportsViewModel: ReportsViewModel = viewModel(
-        factory = ReportsViewModel.Factory(
-            appContainer.tenantRepository,
-            appContainer.salesOrderRepository,
-            appContainer.productRepository,
-            appContainer.expenseRepository,
-            appContainer.purchaseRepository,
-            appContainer.customerRepository,
-            appContainer.accountingReportRepository
-        )
-    )
+    val posViewModel: PosViewModel = koinViewModel()
+    val inventoryViewModel: InventoryViewModel = koinViewModel()
+    val customerViewModel: CustomerViewModel = koinViewModel()
+    val supplierViewModel: SupplierViewModel = koinViewModel()
+    val purchasesViewModel: PurchasesViewModel = koinViewModel()
+    val expensesViewModel: ExpensesViewModel = koinViewModel()
+    val messagesViewModel: MessagesViewModel = koinViewModel()
+    val salesOrdersViewModel: SalesOrdersViewModel = koinViewModel()
+    val dashboardViewModel: DashboardViewModel = koinViewModel()
+    val reportsViewModel: ReportsViewModel = koinViewModel()
 
     val dashboardQuickGroups = listOf(
         DashboardQuickActionGroup(
@@ -361,7 +287,7 @@ fun MainAppScreen(
                         MainDestination.ACCOUNTING -> {
                             DashboardScreen(
                                 viewModel = dashboardViewModel,
-                                tenantPreferences = appContainer.tenantPreferences,
+                                tenantPreferences = tenantPreferences,
                                 quickGroups = dashboardQuickGroups,
                                 isQuickPanelExpanded = isQuickPanelExpanded,
                                 onQuickPanelExpandedChange = { isQuickPanelExpanded = it },
@@ -456,12 +382,12 @@ fun MainAppScreen(
                                 currentTaxRate = defaultTaxRate,
                                 onUpdateTaxRate = { rate ->
                                     coroutineScope.launch {
-                                        appContainer.tenantPreferences.setDefaultTaxRate(rate)
+                                        tenantPreferences.setDefaultTaxRate(rate)
                                     }
                                 },
                                 onToggleTheme = {
                                     coroutineScope.launch {
-                                        appContainer.tenantPreferences.setDarkMode(!isDarkMode)
+                                        tenantPreferences.setDarkMode(!isDarkMode)
                                     }
                                 },
                                 onExportBackupToUri = { uri ->
@@ -470,8 +396,8 @@ fun MainAppScreen(
                                         val success = LocalBackupManager.writeBackupToUri(
                                             context = context,
                                             uri = uri,
-                                            database = appContainer.database,
-                                            tenantPreferences = appContainer.tenantPreferences
+                                            database = database,
+                                            tenantPreferences = tenantPreferences
                                         )
                                         isBackupInProgress = false
                                         if (success) {
@@ -495,7 +421,7 @@ fun MainAppScreen(
                                         val result = LocalBackupManager.restoreBackupFromUri(
                                             context = context,
                                             uri = uri,
-                                            database = appContainer.database
+                                            database = database
                                         )
                                         isBackupInProgress = false
                                         result.fold(
@@ -525,7 +451,7 @@ fun MainAppScreen(
                                 },
                                 onTriggerSync = {
                                     coroutineScope.launch {
-                                        appContainer.syncManager.triggerSync(tenantState.activeOrgId)
+                                        syncManager.triggerSync(tenantState.activeOrgId)
                                     }
                                 }
                             )
@@ -538,7 +464,7 @@ fun MainAppScreen(
 
         if (isTenantSwitcherOpen) {
             TenantSwitcherModal(
-                tenantRepository = appContainer.tenantRepository,
+                tenantRepository = tenantRepository,
                 onDismiss = { isTenantSwitcherOpen = false }
             )
         }
@@ -583,7 +509,7 @@ fun MainAppScreen(
                 onConfirm = {
                     showLogoutConfirmDialog = false
                     coroutineScope.launch {
-                        appContainer.authRepository.logout()
+                        authRepository.logout()
                     }
                 },
                 onDismissRequest = { showLogoutConfirmDialog = false }

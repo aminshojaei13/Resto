@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenuItem
@@ -59,6 +60,8 @@ import com.braveboy.resto.util.PersianFormatter
 
 /** دادهٔ نهایی افزایش موجودی کالا. */
 data class StockInInput(
+    val supplierId: String,
+    val supplierName: String,
     val warehouseId: String,
     val qty: Int,
     val unitCostToman: Long,
@@ -85,10 +88,12 @@ private fun String.toToman(): Long = onlyDigits().take(15).toLongOrNull() ?: 0L
 fun StockInScreen(
     product: Product,
     warehouses: List<Warehouse>,
+    suppliers: List<com.braveboy.resto.data.model.Supplier>,
     activeWarehouseId: String,
     currencyUnit: String,
     isSaving: Boolean,
     onDismiss: () -> Unit,
+    onAddSupplierClick: () -> Unit = {},
     onSubmit: (StockInInput) -> Unit,
     roundTo: Long = 1_000
 ) {
@@ -112,10 +117,12 @@ fun StockInScreen(
             StockInSheetContent(
                 product = product,
                 warehouses = warehouses,
+                suppliers = suppliers,
                 activeWarehouseId = activeWarehouseId,
                 currencyUnit = currencyUnit,
                 isSaving = isSaving,
                 onDismiss = onDismiss,
+                onAddSupplierClick = onAddSupplierClick,
                 onSubmit = onSubmit,
                 roundTo = roundTo
             )
@@ -124,48 +131,24 @@ fun StockInScreen(
     }
 }
 
-/**
- * شیت «افزایش موجودی» برای سازگاری عقب‌رو.
- */
-@Composable
-fun StockInSheet(
-    product: Product,
-    warehouses: List<Warehouse>,
-    activeWarehouseId: String,
-    currencyUnit: String,
-    isSaving: Boolean,
-    onDismiss: () -> Unit,
-    onSubmit: (StockInInput) -> Unit,
-    markupBasisPoints: Int = 3_000,
-    roundTo: Long = 1_000
-) {
-    StockInScreen(
-        product = product,
-        warehouses = warehouses,
-        activeWarehouseId = activeWarehouseId,
-        currencyUnit = currencyUnit,
-        isSaving = isSaving,
-        onDismiss = onDismiss,
-        onSubmit = onSubmit,
-        roundTo = roundTo
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StockInSheetContent(
     product: Product,
     warehouses: List<Warehouse>,
+    suppliers: List<com.braveboy.resto.data.model.Supplier>,
     activeWarehouseId: String,
     currencyUnit: String,
     isSaving: Boolean,
     onDismiss: () -> Unit,
+    onAddSupplierClick: () -> Unit = {},
     onSubmit: (StockInInput) -> Unit,
     modifier: Modifier = Modifier,
     roundTo: Long = 1_000
 ) {
-    var qtyText by remember { mutableStateOf("۱۰") }
-    var unitCostText by remember { mutableStateOf("۱۰۲۰۰۰") }
+    var qtyText by remember { mutableStateOf("۰") }
+    var unitCostText by remember { mutableStateOf("۰") }
     var salePriceText by remember { mutableStateOf("") }
     var salePriceTouched by remember { mutableStateOf(false) }
     var updateSalePrice by remember { mutableStateOf(true) }
@@ -249,38 +232,117 @@ fun StockInSheetContent(
             }
         }
 
-        ExposedDropdownMenuBox(
-            expanded = warehouseExpanded,
-            onExpandedChange = { warehouseExpanded = it }
-        ) {
-            OutlinedTextField(
-                value = selectedWarehouse?.name ?: "انتخاب انبار",
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("انبار") },
-                trailingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor()
-            )
-            ExposedDropdownMenu(
-                expanded = warehouseExpanded,
-                onDismissRequest = { warehouseExpanded = false }
+        // انتخاب تامین‌کننده و انبار در یک سطر
+        var supplierExpanded by remember { mutableStateOf(false) }
+        var selectedSupplier by remember { mutableStateOf<com.braveboy.resto.data.model.Supplier?>(null) }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // تامین کننده
+            ExposedDropdownMenuBox(
+                expanded = supplierExpanded,
+                onExpandedChange = { supplierExpanded = it },
+                modifier = Modifier.weight(1f)
             ) {
-                warehouses.forEach { warehouse ->
+                OutlinedTextField(
+                    value = selectedSupplier?.name ?: "نامشخص",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("تأمین‌کننده") },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = supplierExpanded,
+                    onDismissRequest = { supplierExpanded = false }
+                ) {
                     DropdownMenuItem(
-                        text = { Text(warehouse.name) },
+                        text = { Text("تأمین‌کننده نامشخص") },
                         onClick = {
-                            selectedWarehouse = warehouse
-                            warehouseExpanded = false
-                        },
-                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                            selectedSupplier = null
+                            supplierExpanded = false
+                        }
                     )
+                    suppliers.forEach { supplier ->
+                        DropdownMenuItem(
+                            text = { Text(supplier.name) },
+                            onClick = {
+                                selectedSupplier = supplier
+                                supplierExpanded = false
+                            },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                        )
+                    }
+                    androidx.compose.material3.HorizontalDivider()
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "افزودن تأمین‌کننده جدید",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        },
+                        onClick = {
+                            supplierExpanded = false
+                            onAddSupplierClick()
+                        }
+                    )
+                }
+            }
+
+            // انبار
+            ExposedDropdownMenuBox(
+                expanded = warehouseExpanded,
+                onExpandedChange = { warehouseExpanded = it },
+                modifier = Modifier.weight(1f)
+            ) {
+                OutlinedTextField(
+                    value = selectedWarehouse?.name ?: "انتخاب انبار",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("انبار") },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = warehouseExpanded,
+                    onDismissRequest = { warehouseExpanded = false }
+                ) {
+                    warehouses.forEach { warehouse ->
+                        DropdownMenuItem(
+                            text = { Text(warehouse.name) },
+                            onClick = {
+                                selectedWarehouse = warehouse
+                                warehouseExpanded = false
+                            },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                        )
+                    }
                 }
             }
         }
@@ -643,7 +705,7 @@ fun StockInSheetContent(
         }
 
         RestoButton(
-            text = "ثبت و افزودن به موجودی",
+            text = "ثبت خرید",
             fullWidth = true,
             enabled = canSubmit,
             isLoading = isSaving,
@@ -651,6 +713,8 @@ fun StockInSheetContent(
                 val warehouse = selectedWarehouse ?: return@RestoButton
                 onSubmit(
                     StockInInput(
+                        supplierId = selectedSupplier?.id ?: "",
+                        supplierName = selectedSupplier?.name ?: "تأمین‌کننده نامشخص",
                         warehouseId = warehouse.id,
                         qty = qty,
                         unitCostToman = unitCost,
@@ -685,7 +749,7 @@ fun StockInScreenPreview() {
                 name = "کیک شکلاتی مخصوص",
                 description = "کیک شکلاتی",
                 price = 150000.0,
-                costPrice = 102000.0,
+                costPrice = 0.0,
                 category = "شیرینی",
                 unit = "عدد",
                 stockQuantityByWarehouse = mapOf("wh1" to 20)
@@ -700,6 +764,7 @@ fun StockInScreenPreview() {
                     address = "تهران"
                 )
             ),
+            suppliers = emptyList(),
             activeWarehouseId = "wh1",
             currencyUnit = "تومان",
             isSaving = false,
