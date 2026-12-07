@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PieChart
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.DropdownMenu
@@ -496,6 +497,7 @@ fun ReportsScreenContent(
                     item {
                         ExpensesReportView(
                             data = expensesData,
+                            purchasesData = purchasesData,
                             currencyUnit = currencyUnit
                         )
                     }
@@ -686,6 +688,28 @@ private fun ComprehensiveReportView(
                 value = "${PersianFormatter.formatTomans(data.totalExpenses)} $currencyUnit",
                 icon = Icons.Rounded.ArrowDownward,
                 iconBgColor = MaterialTheme.colorScheme.errorContainer,
+                iconTint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MetricCard(
+                title = "خرید و تامین کالا",
+                value = "${PersianFormatter.formatTomans(data.totalPurchases)} $currencyUnit",
+                icon = Icons.Rounded.ShoppingBag,
+                iconBgColor = MaterialTheme.colorScheme.tertiaryContainer,
+                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            MetricCard(
+                title = "هزینه تجمعی کل",
+                value = "${PersianFormatter.formatTomans(data.cumulativeExpenses)} $currencyUnit",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                iconBgColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
                 iconTint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f)
             )
@@ -1036,16 +1060,34 @@ private fun InventoryReportView(
 @Composable
 private fun ExpensesReportView(
     data: ExpensesReportData,
+    purchasesData: PurchasesReportData = PurchasesReportData(),
     currencyUnit: String
 ) {
+    val cumulativeOutflow = data.totalExpenses + purchasesData.totalPurchasesValue
+
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        MetricCard(
-            title = "مجموع هزینه‌های جاری",
-            value = "${PersianFormatter.formatTomans(data.totalExpenses)} $currencyUnit",
-            icon = Icons.Rounded.ArrowDownward,
-            iconBgColor = MaterialTheme.colorScheme.errorContainer,
-            iconTint = MaterialTheme.colorScheme.error
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MetricCard(
+                title = "مجموع هزینه‌های جاری",
+                value = "${PersianFormatter.formatTomans(data.totalExpenses)} $currencyUnit",
+                icon = Icons.Rounded.ArrowDownward,
+                iconBgColor = MaterialTheme.colorScheme.errorContainer,
+                iconTint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f)
+            )
+
+            MetricCard(
+                title = "هزینه تجمعی کل (با خرید)",
+                value = "${PersianFormatter.formatTomans(cumulativeOutflow)} $currencyUnit",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                iconBgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f),
+                iconTint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         Text(
             "لیست هزینه‌ها",

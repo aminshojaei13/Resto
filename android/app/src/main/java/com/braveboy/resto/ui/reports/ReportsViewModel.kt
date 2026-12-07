@@ -244,9 +244,20 @@ class ReportsViewModel(
     val comprehensiveData: StateFlow<ComprehensiveReportData> = combine(
         filteredOrders,
         filteredExpenses,
+        filteredPurchases,
         products,
         liveProfitReport
-    ) { ordersList, expensesList, productList, live ->
+    ) { flows ->
+        @Suppress("UNCHECKED_CAST")
+        val ordersList = flows[0] as List<SalesOrder>
+        @Suppress("UNCHECKED_CAST")
+        val expensesList = flows[1] as List<Expense>
+        @Suppress("UNCHECKED_CAST")
+        val purchasesList = flows[2] as List<Purchase>
+        @Suppress("UNCHECKED_CAST")
+        val productList = flows[3] as List<Product>
+        val live = flows[4] as ProfitReport?
+
         val totalRevenue = ordersList.sumOf { it.totalAmount }
         val costByProductId = productList.associate { it.id to MoneyAdapter.toLong(it.costPrice) }
         val soldLines = ordersList.flatMap { order ->
@@ -256,49 +267,37 @@ class ReportsViewModel(
         val totalCogs = MoneyAdapter.toDouble(cogsResult.cogsToman)
 
         val totalExpensesAmount = expensesList.sumOf { it.amount }
+        val totalPurchasesAmount = purchasesList.sumOf { it.totalAmount }
         val revenueToman = MoneyAdapter.toLong(totalRevenue)
         val expensesToman = MoneyAdapter.toLong(totalExpensesAmount)
 
-        // سود منفی منفی می‌ماند؛ کف صفر گذاشته نمی‌شود.
         val grossProfit = MoneyAdapter.toDouble(ProfitMath.grossProfit(revenueToman, cogsResult.cogsToman))
         val netProfit = MoneyAdapter.toDouble(
             ProfitMath.netProfit(revenueToman, cogsResult.cogsToman, expensesToman)
         )
         val ordersCount = ordersList.size
-        val avgOrderValue = if (ordersCount > 0) totalRevenue / ordersCount else 0.0
-
-        val legacy = ComprehensiveReportData(
-            totalRevenue = totalRevenue,
-            totalCogs = totalCogs,
-            grossProfit = grossProfit,
-            totalExpenses = totalExpensesAmount,
-            netProfit = netProfit,
-            totalOrdersCount = ordersCount,
-            averageOrderValue = avgOrderValue,
-            hasEstimatedCost = !cogsResult.isComplete,
-            unpricedItemsCount = cogsResult.unpricedLines
-        )
 
         val liveExpenseDbl = live?.expenses?.let { MoneyAdapter.toDouble(it) } ?: 0.0
         val effectiveExpenses = if (liveExpenseDbl > 0.0) liveExpenseDbl else totalExpensesAmount
 
-        // اگر فروش یا هزینه روی مدل جدید ثبت شده باشد، همان منبع حقیقت است؛ وگرنه دادهٔ قدیمی.
-        if (live != null && (live.grossSales > 0L || live.cogs > 0L || live.expenses > 0L)) {
-            val totalRev = MoneyAdapter.toDouble(live.grossSales)
-            val totalCost = MoneyAdapter.toDouble(live.cogs)
-            val grossProf = MoneyAdapter.toDouble(live.grossProfit)
-            ComprehensiveReportData(
-                totalRevenue = totalRev,
-                totalCogs = totalCost,
-                grossProfit = grossProf,
-                totalExpenses = effectiveExpenses,
-                netProfit = grossProf - effectiveExpenses,
-                totalOrdersCount = ordersCount,
-                averageOrderValue = if (ordersCount > 0) totalRev / ordersCount else 0.0
-            )
-        } else {
-            legacy
-        }
+        val totalRev = if (live != null && (live.grossSales > 0L || live.cogs > 0L || live.expenses > 0L)) MoneyAdapter.toDouble(live.grossSales) else totalRevenue
+        val totalCost = if (live != null && (live.grossSales > 0L || live.cogs > 0L || live.expenses > 0L)) MoneyAdapter.toDouble(live.cogs) else totalCogs
+        val grossProf = if (live != null && (live.grossSales > 0L || live.cogs > 0L || live.expenses > 0L)) MoneyAdapter.toDouble(live.grossProfit) else grossProfit
+        val effExpenses = if (live != null && (live.grossSales > 0L || live.cogs > 0L || live.expenses > 0L)) effectiveExpenses else totalExpensesAmount
+
+        ComprehensiveReportData(
+            totalRevenue = totalRev,
+            totalCogs = totalCost,
+            grossProfit = grossProf,
+            totalExpenses = effExpenses,
+            totalPurchases = totalPurchasesAmount,
+            cumulativeExpenses = effExpenses + totalPurchasesAmount,
+            netProfit = grossProf - effExpenses,
+            totalOrdersCount = ordersCount,
+            averageOrderValue = if (ordersCount > 0) totalRev / ordersCount else 0.0,
+            hasEstimatedCost = !cogsResult.isComplete,
+            unpricedItemsCount = cogsResult.unpricedLines
+        )
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = ComprehensiveReportData())
 
     /** گزارش موجودی و سفارش (پوشش روز، پیشنهاد خرید، کالای راکد). */

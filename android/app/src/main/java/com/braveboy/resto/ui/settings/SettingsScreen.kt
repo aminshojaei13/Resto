@@ -231,8 +231,8 @@ fun SettingsScreenContent(
                 RestoCard {
                     Column {
                         RestoListItem(
-                            title = "تغییر سازمان و شعبه فعال",
-                            subtitle = "سازمان و شعبه‌ای را که می‌خواهید استفاده کنید انتخاب کنید",  // شناسه خام نمایش داده نمی‌شود (P3-10)
+                            title = "شعبه",
+                            subtitle = "اطلاعات شعبه فعال شما",
                             leadingIcon = Icons.Rounded.Storefront,
                             onClick = onOpenTenantSwitcher
                         )

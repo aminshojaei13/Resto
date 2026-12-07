@@ -1,9 +1,6 @@
 package com.braveboy.resto.ui.tenant
 
-import androidx.compose.ui.res.stringResource
-import com.braveboy.resto.R
-
-import androidx.compose.foundation.clickable
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,16 +15,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,13 +28,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.braveboy.resto.data.model.Organization
-import com.braveboy.resto.data.model.Store
+import com.braveboy.resto.R
 import com.braveboy.resto.data.model.TenantState
-import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.data.repository.TenantRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +46,8 @@ fun TenantSwitcherModal(
 ) {
     val tenantState by tenantRepository.getTenantState().collectAsState(initial = TenantState())
     val organizations by tenantRepository.getOrganizations().collectAsState(initial = emptyList())
-    val activeStores by tenantRepository.getStoresForOrg(tenantState.activeOrgId).collectAsState(initial = emptyList())
+    val activeStores by tenantRepository.getStoresForOrg(tenantState.activeOrgId)
+        .collectAsState(initial = emptyList())
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -83,13 +76,16 @@ fun TenantSwitcherModal(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (tenantState.language == "fa") "تنظیمات فروشگاه" else "Switch Tenant",
+                            text = "تنظیمات فروشگاه",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(imageVector = Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_close))
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_close)
+                        )
                     }
                 }
 
@@ -139,7 +135,10 @@ fun TenantSwitcherModal(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                 )
                                 if (isSelected) {
-                                    Icon(imageVector = Icons.Rounded.Check, contentDescription = null)
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null
+                                    )
                                 }
                             }
                         }
@@ -166,7 +165,7 @@ fun TenantSwitcherModal(
                                 CoroutineScope(Dispatchers.IO).launch {
                                     tenantRepository.setActiveStore(
                                         storeId = store.id,
-                                                                        warehouseId = firstWh?.id ?: ""
+                                        warehouseId = firstWh?.id ?: ""
                                     )
                                 }
                             },
@@ -190,7 +189,10 @@ fun TenantSwitcherModal(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                 )
                                 if (isSelected) {
-                                    Icon(imageVector = Icons.Rounded.Check, contentDescription = null)
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null
+                                    )
                                 }
                             }
                         }
