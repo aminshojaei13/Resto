@@ -17,6 +17,7 @@ import com.braveboy.resto.data.model.InventoryReportData
 import com.braveboy.resto.data.model.KardexEntry
 import com.braveboy.resto.data.model.KardexReportData
 import com.braveboy.resto.data.model.KardexType
+import com.braveboy.resto.data.local.datastore.TenantPreferences
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchasesReportData
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -58,7 +60,8 @@ class ReportsViewModel(
     private val expenseRepository: ExpenseRepository,
     private val purchaseRepository: PurchaseRepository,
     private val customerRepository: CustomerRepository,
-    private val accountingReportRepository: AccountingReportRepository
+    private val accountingReportRepository: AccountingReportRepository,
+    private val tenantPreferences: TenantPreferences? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -527,6 +530,7 @@ class ReportsViewModel(
             val tab = _selectedTab.value
             val tf = _selectedTimeFrame.value
             val timeFrameStr = tf.labelFa
+            val cUnit = tenantPreferences?.currencyUnit?.firstOrNull() ?: "تومان"
 
             val file = when (tab) {
                 ReportTab.COMPREHENSIVE -> {
@@ -537,17 +541,19 @@ class ReportsViewModel(
                         title = "گزارش جامع سود و زیان (P&L)",
                         subtitle = "بازه زمانی: $timeFrameStr | تاریخ صدور: ${PersianFormatter.toPersianDigits(System.currentTimeMillis().toString().takeLast(6))}",
                         metricsSummary = listOf(
-                            "فروش کل" to "${PersianFormatter.formatTomans(comp.totalRevenue)} تومان",
-                            "سود ناخالص" to "${PersianFormatter.formatTomans(comp.grossProfit)} تومان",
-                            "کل هزینه‌ها" to "${PersianFormatter.formatTomans(comp.totalExpenses)} تومان",
-                            "سود خالص" to "${PersianFormatter.formatTomans(comp.netProfit)} تومان"
+                            "فروش کل" to "${PersianFormatter.formatTomans(comp.totalRevenue)} $cUnit",
+                            "سود ناخالص" to "${PersianFormatter.formatTomans(comp.grossProfit)} $cUnit",
+                            "کل هزینه‌ها" to "${PersianFormatter.formatTomans(comp.totalExpenses)} $cUnit",
+                            "سود خالص" to "${PersianFormatter.formatTomans(comp.netProfit)} $cUnit"
                         ),
-                        tableHeaders = listOf("عنوان شاخص مالی", "مبلغ (تومان)"),
+                        tableHeaders = listOf("عنوان شاخص مالی", "مبلغ ($cUnit)"),
                         tableRows = listOf(
                             listOf("درآمد کل فروش (Revenue)", PersianFormatter.formatTomans(comp.totalRevenue)),
                             listOf("قیمت تمام‌شده کالاهای فروخته‌شده (COGS)", PersianFormatter.formatTomans(comp.totalCogs)),
                             listOf("سود ناخالص (Gross Profit)", PersianFormatter.formatTomans(comp.grossProfit)),
                             listOf("هزینه‌های جاری و عملیاتی (Expenses)", PersianFormatter.formatTomans(comp.totalExpenses)),
+                            listOf("خرید و تامین کالا از تامین‌کنندگان (Purchases)", PersianFormatter.formatTomans(comp.totalPurchases)),
+                            listOf("هزینه تجمعی کل (جاری + خرید کالا)", PersianFormatter.formatTomans(comp.cumulativeExpenses)),
                             listOf("سود خالص عملیاتی (Net Profit)", PersianFormatter.formatTomans(comp.netProfit)),
                             listOf("تعداد کل سفارش‌های ثبت‌شده", PersianFormatter.toPersianDigits(comp.totalOrdersCount)),
                             listOf("میانگین درآمد هر سفارش", PersianFormatter.formatTomans(comp.averageOrderValue))
@@ -562,9 +568,9 @@ class ReportsViewModel(
                         title = "گزارش فروش و سفارشات",
                         subtitle = "بازه زمانی: $timeFrameStr | تعداد کل سفارش‌ها: ${PersianFormatter.toPersianDigits(sales.totalOrdersCount)}",
                         metricsSummary = listOf(
-                            "مجموع فروش" to "${PersianFormatter.formatTomans(sales.totalRevenue)} تومان",
+                            "مجموع فروش" to "${PersianFormatter.formatTomans(sales.totalRevenue)} $cUnit",
                             "تعداد سفارش" to PersianFormatter.toPersianDigits(sales.totalOrdersCount),
-                            "میانگین هر فاکتور" to "${PersianFormatter.formatTomans(sales.averageOrderValue)} تومان"
+                            "میانگین هر فاکتور" to "${PersianFormatter.formatTomans(sales.averageOrderValue)} $cUnit"
                         ),
                         tableHeaders = listOf("شماره سفارش", "نام مشتری", "کانال فروش", "پرداخت", "مبلغ کل"),
                         tableRows = sales.orders.map { o ->
@@ -586,8 +592,8 @@ class ReportsViewModel(
                         title = "گزارش کاردکس کالا و انبار",
                         subtitle = "بازه زمانی: $timeFrameStr | تعداد تراکنش‌ها: ${PersianFormatter.toPersianDigits(kar.entries.size)}",
                         metricsSummary = listOf(
-                            "مجموع ورود (تامین)" to "${PersianFormatter.toPersianDigits(kar.totalInwardQty)} عدد (${PersianFormatter.formatTomans(kar.totalInwardValue)} تومان)",
-                            "مجموع خروج (فروش)" to "${PersianFormatter.toPersianDigits(kar.totalOutwardQty)} عدد (${PersianFormatter.formatTomans(kar.totalOutwardValue)} تومان)",
+                            "مجموع ورود (تامین)" to "${PersianFormatter.toPersianDigits(kar.totalInwardQty)} عدد (${PersianFormatter.formatTomans(kar.totalInwardValue)} $cUnit)",
+                            "مجموع خروج (فروش)" to "${PersianFormatter.toPersianDigits(kar.totalOutwardQty)} عدد (${PersianFormatter.formatTomans(kar.totalOutwardValue)} $cUnit)",
                             "خالص تغییرات" to "${PersianFormatter.toPersianDigits(kar.netQtyChange)} عدد"
                         ),
                         tableHeaders = listOf("نوع تراکنش", "شماره سند", "نام کالا", "طرف حساب", "ورودی", "خروجی", "تاریخ"),
@@ -612,7 +618,7 @@ class ReportsViewModel(
                         title = "گزارش موجودی و دارایی انبار",
                         subtitle = "بازه زمانی: $timeFrameStr | تعداد کل عناوین کالا: ${PersianFormatter.toPersianDigits(inv.totalProductTypesCount)}",
                         metricsSummary = listOf(
-                            "ارزش کل دارایی انبار" to "${PersianFormatter.formatTomans(inv.totalInventoryValue)} تومان",
+                            "ارزش کل دارایی انبار" to "${PersianFormatter.formatTomans(inv.totalInventoryValue)} $cUnit",
                             "مجموع فیزیکی کالا" to "${PersianFormatter.toPersianDigits(inv.totalPhysicalStockUnits)} عدد",
                             "کالاهای رو به اتمام" to PersianFormatter.toPersianDigits(inv.lowStockCount)
                         ),
@@ -636,12 +642,12 @@ class ReportsViewModel(
                         context = context,
                         fileName = "Resto_Expenses_Report_${System.currentTimeMillis()}",
                         title = "گزارش هزینه‌های جاری و عملیاتی",
-                        subtitle = "بازه زمانی: $timeFrameStr | کل هزینه‌ها: ${PersianFormatter.formatTomans(exp.totalExpenses)} تومان",
+                        subtitle = "بازه زمانی: $timeFrameStr | کل هزینه‌ها: ${PersianFormatter.formatTomans(exp.totalExpenses)} $cUnit",
                         metricsSummary = listOf(
-                            "مجموع هزینه‌ها" to "${PersianFormatter.formatTomans(exp.totalExpenses)} تومان",
+                            "مجموع هزینه‌ها" to "${PersianFormatter.formatTomans(exp.totalExpenses)} $cUnit",
                             "تعداد ثبت هزینه" to PersianFormatter.toPersianDigits(exp.expenses.size)
                         ),
-                        tableHeaders = listOf("دسته‌بندی", "توضیحات", "روش پرداخت", "مبلغ (تومان)"),
+                        tableHeaders = listOf("دسته‌بندی", "توضیحات", "روش پرداخت", "مبلغ ($cUnit)"),
                         tableRows = exp.expenses.map { e ->
                             listOf(
                                 e.category,
@@ -660,7 +666,7 @@ class ReportsViewModel(
                         title = "گزارش خریدهای انبار و تامین‌کنندگان",
                         subtitle = "بازه زمانی: $timeFrameStr | کل فاکتورها: ${PersianFormatter.toPersianDigits(pur.totalPurchaseOrdersCount)}",
                         metricsSummary = listOf(
-                            "مجموع خریدهای انبار" to "${PersianFormatter.formatTomans(pur.totalPurchasesValue)} تومان",
+                            "مجموع خریدهای انبار" to "${PersianFormatter.formatTomans(pur.totalPurchasesValue)} $cUnit",
                             "تعداد سفارش خرید" to PersianFormatter.toPersianDigits(pur.totalPurchaseOrdersCount)
                         ),
                         tableHeaders = listOf("شماره خرید", "نام تامین‌کننده", "وضعیت سفارش", "پرداخت", "مبلغ کل"),
@@ -683,7 +689,7 @@ class ReportsViewModel(
                         title = "گزارش مشتریان و باشگاه مشتریان",
                         subtitle = "تعداد کل مشتریان: ${PersianFormatter.toPersianDigits(cust.totalCustomersCount)}",
                         metricsSummary = listOf(
-                            "حجم خرید مشتریان" to "${PersianFormatter.formatTomans(cust.totalCustomerSpentValue)} تومان",
+                            "حجم خرید مشتریان" to "${PersianFormatter.formatTomans(cust.totalCustomerSpentValue)} $cUnit",
                             "تعداد کل مشتریان" to PersianFormatter.toPersianDigits(cust.totalCustomersCount),
                             "مجموع امتیازات" to PersianFormatter.toPersianDigits(cust.totalLoyaltyPoints)
                         ),
@@ -713,12 +719,13 @@ class ReportsViewModel(
         viewModelScope.launch {
             val tab = _selectedTab.value
             val tf = _selectedTimeFrame.value
+            val cUnit = tenantPreferences?.currencyUnit?.firstOrNull() ?: "تومان"
 
             val (fileName, csvContent) = when (tab) {
                 ReportTab.COMPREHENSIVE -> {
                     val comp = comprehensiveData.value
                     val sb = StringBuilder()
-                    sb.append("عنوان شاخص,مبلغ به تومان\n")
+                    sb.append("عنوان شاخص,مبلغ به $cUnit\n")
                     sb.append("درآمد کل فروش,${comp.totalRevenue}\n")
                     sb.append("قیمت تمام‌شده کالاهای فروخته‌شده (COGS),${comp.totalCogs}\n")
                     sb.append("سود ناخالص,${comp.grossProfit}\n")
@@ -731,7 +738,7 @@ class ReportsViewModel(
                 ReportTab.SALES -> {
                     val sales = salesData.value
                     val sb = StringBuilder()
-                    sb.append("شماره سفارش,نام مشتری,کانال فروش,روش پرداخت,مبلغ کل تومان\n")
+                    sb.append("شماره سفارش,نام مشتری,کانال فروش,روش پرداخت,مبلغ کل $cUnit\n")
                     sales.orders.forEach { o ->
                         sb.append("${o.orderNumber},${o.customerName},${SalesChannel.fromCode(o.source).titleFa},${o.paymentMethod.displayName},${o.totalAmount}\n")
                     }
@@ -749,7 +756,7 @@ class ReportsViewModel(
                 ReportTab.INVENTORY -> {
                     val inv = inventoryData.value
                     val sb = StringBuilder()
-                    sb.append("کد SKU,نام کالا,دسته‌بندی,موجودی کل,قیمت خرید تومان,ارزش کل تومان\n")
+                    sb.append("کد SKU,نام کالا,دسته‌بندی,موجودی کل,قیمت خرید $cUnit,ارزش کل $cUnit\n")
                     inv.products.forEach { p ->
                         val stock = p.getTotalStock()
                         sb.append("${p.sku},${p.name},${p.category},$stock,${p.costPrice},${stock * p.costPrice}\n")
@@ -759,7 +766,7 @@ class ReportsViewModel(
                 ReportTab.EXPENSES -> {
                     val exp = expensesData.value
                     val sb = StringBuilder()
-                    sb.append("دسته‌بندی,توضیحات,روش پرداخت,مبلغ تومان\n")
+                    sb.append("دسته‌بندی,توضیحات,روش پرداخت,مبلغ $cUnit\n")
                     exp.expenses.forEach { e ->
                         sb.append("${e.category},${e.notes},${e.paymentMethod},${e.amount}\n")
                     }
@@ -768,7 +775,7 @@ class ReportsViewModel(
                 ReportTab.PURCHASES -> {
                     val pur = purchasesData.value
                     val sb = StringBuilder()
-                    sb.append("شماره فاکتور خرید,نام تامین‌کننده,وضعیت سفارش,وضعیت پرداخت,مبلغ کل تومان\n")
+                    sb.append("شماره فاکتور خرید,نام تامین‌کننده,وضعیت سفارش,وضعیت پرداخت,مبلغ کل $cUnit\n")
                     pur.purchases.forEach { p ->
                         sb.append("${p.purchaseNumber},${p.supplierName},${p.status},${p.paymentStatus},${p.totalAmount}\n")
                     }
@@ -777,7 +784,7 @@ class ReportsViewModel(
                 ReportTab.CUSTOMERS -> {
                     val cust = customersData.value
                     val sb = StringBuilder()
-                    sb.append("نام مشتری,شماره تماس,آدرس,مجموع خریدها تومان,امتیاز باشگاه\n")
+                    sb.append("نام مشتری,شماره تماس,آدرس,مجموع خریدها $cUnit,امتیاز باشگاه\n")
                     cust.customers.forEach { c ->
                         sb.append("${c.name},${c.phone},${c.address},${c.totalPurchases},${c.loyaltyPoints}\n")
                     }

@@ -72,6 +72,7 @@ import com.braveboy.resto.util.PersianFormatter
 @Composable
 fun SupplierScreen(
     viewModel: SupplierViewModel,
+    currencyUnit: String = "تومان",
     onBackClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -99,7 +100,7 @@ fun SupplierScreen(
             .imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
                 title = stringResource(R.string.suppliers_title),

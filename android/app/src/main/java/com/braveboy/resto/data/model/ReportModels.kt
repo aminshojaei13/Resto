@@ -63,6 +63,8 @@ data class ComprehensiveReportData(
     val totalCogs: Double = 0.0,
     val grossProfit: Double = 0.0,
     val totalExpenses: Double = 0.0,
+    val totalPurchases: Double = 0.0,
+    val cumulativeExpenses: Double = totalExpenses + totalPurchases,
     val netProfit: Double = 0.0,
     val totalOrdersCount: Int = 0,
     val averageOrderValue: Double = 0.0,

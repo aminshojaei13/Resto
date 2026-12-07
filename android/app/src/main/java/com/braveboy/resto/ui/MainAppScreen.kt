@@ -1,7 +1,10 @@
 package com.braveboy.resto.ui
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -60,6 +63,9 @@ import com.braveboy.resto.data.local.datastore.TenantPreferences
 import com.braveboy.resto.data.local.db.AppDatabase
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.AuthRepository
+import com.braveboy.resto.data.repository.LedgerRepository
+import com.braveboy.resto.data.repository.ProductRepository
+import com.braveboy.resto.data.repository.SalesOrderRepository
 import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.data.sync.SyncManager
 import com.braveboy.resto.ui.MainDestination.valueOf
@@ -170,6 +176,9 @@ fun MainAppScreen(
     val tenantPreferences: TenantPreferences = koinInject()
     val tenantRepository: TenantRepository = koinInject()
     val authRepository: AuthRepository = koinInject()
+    val productRepository: ProductRepository = koinInject()
+    val ledgerRepository: LedgerRepository = koinInject()
+    val salesOrderRepository: SalesOrderRepository = koinInject()
     val database: AppDatabase = koinInject()
 
     val coroutineScope = rememberCoroutineScope()
@@ -183,6 +192,8 @@ fun MainAppScreen(
         .collectAsState(initial = true)
     val defaultTaxRate by tenantPreferences.defaultTaxRate
         .collectAsState(initial = 0.0)
+    val currencyUnit by tenantPreferences.currencyUnit
+        .collectAsState(initial = "تومان")
     val layoutDirection = LayoutDirection.Rtl
 
     LaunchedEffect(initialSharedText) {
@@ -258,7 +269,7 @@ fun MainAppScreen(
         val isImeVisible = WindowInsets.isImeVisible
         Scaffold(
             modifier = modifier.fillMaxSize(),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (!isImeVisible) {
                     RestoBottomNav(
@@ -288,6 +299,7 @@ fun MainAppScreen(
                             DashboardScreen(
                                 viewModel = dashboardViewModel,
                                 tenantPreferences = tenantPreferences,
+                                currencyUnit = currencyUnit,
                                 quickGroups = dashboardQuickGroups,
                                 isQuickPanelExpanded = isQuickPanelExpanded,
                                 onQuickPanelExpandedChange = { isQuickPanelExpanded = it },
@@ -306,21 +318,25 @@ fun MainAppScreen(
                         MainDestination.REPORTS -> {
                             ReportsScreen(
                                 viewModel = reportsViewModel,
+                                currencyUnit = currencyUnit,
                                 onBackClick = { navigateBack() }
                             )
                         }
 
                         MainDestination.ORDERS -> {
                             SalesOrdersScreen(
-                                viewModel = salesOrdersViewModel,
-                                onNewOrderClick = { navigateTo(MainDestination.POS) },
-                                onBackClick = { navigateBack() }
+                                salesOrdersViewModel,
+                                currencyUnit,
+                                { navigateTo(MainDestination.POS) },
+                                { navigateBack() }
                             )
                         }
 
                         MainDestination.INVENTORY -> {
                             InventoryScreen(
                                 viewModel = inventoryViewModel,
+                                currencyUnit = currencyUnit,
+                                onNavigateToPurchases = { navigateTo(MainDestination.PURCHASES) },
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -328,6 +344,7 @@ fun MainAppScreen(
                         MainDestination.POS -> {
                             PosScreen(
                                 viewModel = posViewModel,
+                                currencyUnit = currencyUnit,
                                 onNavigateToTenantSwitch = { isTenantSwitcherOpen = true },
                                 onBackClick = { navigateBack() }
                             )
@@ -336,6 +353,7 @@ fun MainAppScreen(
                         MainDestination.MESSAGES -> {
                             MessagesScreen(
                                 viewModel = messagesViewModel,
+                                currencyUnit = currencyUnit,
                                 initialSharedText = initialSharedText,
                                 onBackClick = { navigateBack() }
                             )
@@ -344,6 +362,7 @@ fun MainAppScreen(
                         MainDestination.PURCHASES -> {
                             PurchasesScreen(
                                 viewModel = purchasesViewModel,
+                                currencyUnit = currencyUnit,
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -351,6 +370,7 @@ fun MainAppScreen(
                         MainDestination.CUSTOMERS -> {
                             CustomerScreen(
                                 viewModel = customerViewModel,
+                                currencyUnit = currencyUnit,
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -365,6 +385,7 @@ fun MainAppScreen(
                         MainDestination.EXPENSES -> {
                             ExpensesScreen(
                                 viewModel = expensesViewModel,
+                                currencyUnit = currencyUnit,
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -373,21 +394,54 @@ fun MainAppScreen(
                             var isBackupInProgress by remember { mutableStateOf(false) }
                             val context = LocalContext.current
 
+                            val productsList by productRepository.getProducts(tenantState.activeOrgId).collectAsState(initial = emptyList())
+                            val ledgerList by ledgerRepository.getLedgerEntriesByStore(tenantState.activeOrgId, tenantState.activeStoreId).collectAsState(initial = emptyList())
+                            val ordersList by salesOrderRepository.getAllOrdersByOrg(tenantState.activeOrgId).collectAsState(initial = emptyList())
+
+                            val totalRecordsCount = productsList.size + ledgerList.size + ordersList.size
+                            val hasExistingData = totalRecordsCount > 0
+
+                            val avatarPickerLauncher = rememberLauncherForActivityResult(
+                                contract = ActivityResultContracts.GetContent()
+                            ) { uri: Uri? ->
+                                if (uri != null) {
+                                    val savedPath = com.braveboy.resto.util.ImageStorageManager.saveImageLocally(
+                                        context = context,
+                                        uri = uri,
+                                        folderName = "avatars",
+                                        fileName = "avatar_${System.currentTimeMillis()}"
+                                    )
+                                    if (!savedPath.isNullOrBlank()) {
+                                        coroutineScope.launch {
+                                            tenantRepository.setUserAvatarUrl(savedPath)
+                                        }
+                                    }
+                                }
+                            }
+
                             SettingsScreen(
                                 tenantState = tenantState,
-                                syncStatus = syncStatus,
-                                unsyncedCount = unsyncedCount,
-                                isDarkMode = isDarkMode,
                                 isBackupInProgress = isBackupInProgress,
                                 currentTaxRate = defaultTaxRate,
+                                currentCurrencyUnit = currencyUnit,
+                                hasExistingData = hasExistingData,
+                                totalRecordsCount = totalRecordsCount,
+                                onAvatarClick = { avatarPickerLauncher.launch("image/*") },
                                 onUpdateTaxRate = { rate ->
                                     coroutineScope.launch {
                                         tenantPreferences.setDefaultTaxRate(rate)
                                     }
                                 },
-                                onToggleTheme = {
+                                onUpdateCurrencyUnit = { unit ->
                                     coroutineScope.launch {
-                                        tenantPreferences.setDarkMode(!isDarkMode)
+                                        tenantPreferences.setCurrencyUnit(unit)
+                                    }
+                                },
+                                onConvertDataAndCurrency = { targetUnit, multiplier ->
+                                    coroutineScope.launch {
+                                        tenantPreferences.setCurrencyUnit(targetUnit)
+                                        tenantPreferences.setCurrencyRate(multiplier)
+                                        convertAllDatabaseFinancialAmounts(database, productRepository, tenantState.activeOrgId, multiplier)
                                     }
                                 },
                                 onExportBackupToUri = { uri ->
@@ -447,11 +501,6 @@ fun MainAppScreen(
                                         showUnsyncedLogoutWarningDialog = true
                                     } else {
                                         showLogoutConfirmDialog = true
-                                    }
-                                },
-                                onTriggerSync = {
-                                    coroutineScope.launch {
-                                        syncManager.triggerSync(tenantState.activeOrgId)
                                     }
                                 }
                             )
@@ -521,5 +570,75 @@ fun MainAppScreen(
                 )
             }
         }
+    }
+}
+
+private suspend fun convertAllDatabaseFinancialAmounts(
+    database: AppDatabase,
+    productRepository: ProductRepository,
+    orgId: String,
+    multiplier: Double
+) {
+    if (orgId.isBlank() || multiplier <= 0.0 || multiplier == 1.0) return
+
+    // 1. Convert products
+    productRepository.convertAllProductPrices(orgId, multiplier)
+
+    // 2. Convert ledger entries
+    val ledgerEntries = database.ledgerDao().getAllLedgerEntriesDirect().filter { it.orgId == orgId }
+    if (ledgerEntries.isNotEmpty()) {
+        val updatedLedger = ledgerEntries.map { entry ->
+            entry.copy(amount = entry.amount * multiplier)
+        }
+        database.ledgerDao().insertLedgerEntries(updatedLedger)
+    }
+
+    // 3. Convert sales orders
+    val salesOrders = database.salesOrderDao().getAllSalesOrdersDirect().filter { it.orgId == orgId }
+    if (salesOrders.isNotEmpty()) {
+        val updatedOrders = salesOrders.map { order ->
+            val updatedItems = order.items.map { item ->
+                item.copy(
+                    unitPrice = item.unitPrice * multiplier,
+                    totalPrice = item.totalPrice * multiplier
+                )
+            }
+            order.copy(
+                subtotal = order.subtotal * multiplier,
+                discountAmount = order.discountAmount * multiplier,
+                taxAmount = order.taxAmount * multiplier,
+                totalAmount = order.totalAmount * multiplier,
+                items = updatedItems
+            )
+        }
+        database.salesOrderDao().insertSalesOrders(updatedOrders)
+    }
+
+    // 4. Convert expenses
+    val expenses = database.expenseDao().getAllExpensesDirect().filter { it.orgId == orgId }
+    if (expenses.isNotEmpty()) {
+        val updatedExpenses = expenses.map { expense ->
+            expense.copy(amount = expense.amount * multiplier)
+        }
+        database.expenseDao().insertExpenses(updatedExpenses)
+    }
+
+    // 5. Convert purchases
+    val purchases = database.purchaseDao().getAllPurchasesDirect().filter { it.orgId == orgId }
+    if (purchases.isNotEmpty()) {
+        val updatedPurchases = purchases.map { purchase ->
+            val updatedItems = purchase.items.map { item ->
+                item.copy(
+                    unitCost = item.unitCost * multiplier,
+                    totalCost = item.totalCost * multiplier,
+                    newSalePrice = item.newSalePrice?.let { it * multiplier }
+                )
+            }
+            purchase.copy(
+                totalAmount = purchase.totalAmount * multiplier,
+                items = updatedItems
+            )
+        }
+        database.purchaseDao().insertPurchases(updatedPurchases)
     }
 }

@@ -30,15 +30,15 @@ object ProductErrorMapper {
 
         val priceVal = PersianFormatter.parsePrice(priceStr)
         val priceErr = when {
-            priceStr.trim().isEmpty() -> "قیمت فروش الزامی است"
-            priceVal <= 0 -> "قیمت فروش باید بزرگتر از صفر باشد"
+            priceStr.trim().isEmpty() -> null
+            priceVal < 0 -> "قیمت فروش نمی‌تواند منفی باشد"
             else -> null
         }
 
         val costVal = PersianFormatter.parsePrice(costPriceStr)
         val costErr = when {
-            costPriceStr.trim().isEmpty() -> "قیمت خرید الزامی است"
-            costVal <= 0 -> "قیمت خرید باید بزرگتر از صفر باشد"
+            costPriceStr.trim().isEmpty() -> null
+            costVal < 0 -> "قیمت خرید نمی‌تواند منفی باشد"
             else -> null
         }
 

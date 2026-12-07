@@ -209,8 +209,8 @@
 
     <!-- Additional Financial &amp; Dashboard -->
     <string name="record_financial_doc">ثبت سند مالی</string>
-    <string name="recent_financial_activity">گردش مالی و تراکنش‌های اخیر</string>
-    <string name="sales_and_expenses_sub">ورود و خروج نقدینگی و هزینه‌های عملیاتی</string>
+    <string name="recent_financial_activity">تراکنش‌های اخیر</string>
+    <string name="sales_and_expenses_sub">ورود و خروج نقدینگی</string>
     <string name="record_transaction_title">ثبت سند مالی جدید</string>
     <string name="record_final_btn">ثبت نهایی</string>
     <string name="income_inflow">ورود نقدینگی</string>
@@ -306,7 +306,7 @@
     <string name="total_revenue_title">درآمد کل</string>
     <string name="vs_last_month">نسبت به ماه قبل</string>
     <string name="net_profit_title">سود خالص</string>
-    <string name="total_orders_title">کل سفارشات</string>
+    <string name="total_orders_title">سفارشات</string>
     <string name="welcome_user">سلام، %1$s 👋</string>
     <string name="default_user_name">کاربر گرامی</string>
     <string name="customer_label">مشتری: %1$s</string>

@@ -38,6 +38,7 @@ interface ProductRepository {
     suspend fun updateProduct(product: Product)
     suspend fun deleteProduct(productId: String)
     suspend fun refreshProducts(orgId: String)
+    suspend fun convertAllProductPrices(orgId: String, multiplier: Double)
 }
 
 class ProductRepositoryImpl(
@@ -254,6 +255,19 @@ class ProductRepositoryImpl(
         } catch (_: Exception) {
             // Offline fallback
         }
+    }
+
+    override suspend fun convertAllProductPrices(orgId: String, multiplier: Double) {
+        if (orgId.isBlank() || multiplier <= 0.0 || multiplier == 1.0) return
+        val products = productDao.getAllProductsDirect().filter { it.orgId == orgId }
+        val updated = products.map { p ->
+            p.copy(
+                price = p.price * multiplier,
+                costPrice = p.costPrice * multiplier,
+                isSynced = false
+            )
+        }
+        productDao.insertProducts(updated)
     }
 }
 

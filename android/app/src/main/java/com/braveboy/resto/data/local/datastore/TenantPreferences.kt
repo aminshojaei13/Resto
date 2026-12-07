@@ -36,6 +36,28 @@ class TenantPreferences(private val context: Context) {
         val IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
         val FINANCIAL_INFLOW_CATEGORIES = stringSetPreferencesKey("financial_inflow_categories")
         val FINANCIAL_OUTFLOW_CATEGORIES = stringSetPreferencesKey("financial_outflow_categories")
+        val CURRENCY_UNIT = stringPreferencesKey("currency_unit")
+        val CURRENCY_RATE = stringPreferencesKey("currency_rate")
+    }
+
+    val currencyUnit: Flow<String> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.CURRENCY_UNIT] ?: "تومان"
+    }
+
+    val currencyRate: Flow<Double> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.CURRENCY_RATE]?.toDoubleOrNull() ?: 1.0
+    }
+
+    suspend fun setCurrencyUnit(unit: String) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.CURRENCY_UNIT] = unit.trim().ifBlank { "تومان" }
+        }
+    }
+
+    suspend fun setCurrencyRate(rate: Double) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.CURRENCY_RATE] = if (rate > 0.0) rate.toString() else "1.0"
+        }
     }
 
     val isDarkMode: Flow<Boolean> = context.tenantDataStore.data.map { prefs ->

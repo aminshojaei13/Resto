@@ -70,10 +70,11 @@ import com.braveboy.resto.util.PersianFormatter
 
 @Composable
 fun SalesOrdersScreen(
-    modifier: Modifier = Modifier,
     viewModel: SalesOrdersViewModel,
+    currencyUnit: String = "تومان",
     onNewOrderClick: () -> Unit = {},
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val searchQuery by viewModel.searchQuery.collectAsState()
     val selectedPaymentStatus by viewModel.selectedPaymentStatus.collectAsState()
@@ -108,6 +109,7 @@ fun SalesOrdersScreen(
         snackbarMessage = snackbarMessage,
         isLoading = isLoading,
         isSaving = isSaving,
+        currencyUnit = currencyUnit,
         onSearchQueryChange = viewModel::setSearchQuery,
         onStatusFilterChange = viewModel::setStatusFilter,
         onPaymentStatusFilterChange = viewModel::filterPaymentStatus,
@@ -135,6 +137,7 @@ fun SalesOrdersScreenContent(
     snackbarMessage: String?,
     isLoading: Boolean,
     isSaving: Boolean,
+    currencyUnit: String = "تومان",
     onSearchQueryChange: (String) -> Unit,
     onStatusFilterChange: (PaymentStatus?, FulfillmentStatus?) -> Unit,
     onPaymentStatusFilterChange: (PaymentStatus) -> Unit,
@@ -162,7 +165,7 @@ fun SalesOrdersScreenContent(
             .fillMaxSize()
             .imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
                 title = stringResource(R.string.orders_screen_title),

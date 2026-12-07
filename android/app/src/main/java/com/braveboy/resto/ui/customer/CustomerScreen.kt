@@ -72,8 +72,9 @@ import com.braveboy.resto.util.PersianFormatter
 
 @Composable
 fun CustomerScreen(
-    modifier: Modifier = Modifier,
     viewModel: CustomerViewModel,
+    modifier: Modifier = Modifier,
+    currencyUnit: String = "تومان",
     onBackClick: () -> Unit = {}
 ) {
     val customers by viewModel.customers.collectAsState()
@@ -101,7 +102,7 @@ fun CustomerScreen(
             .imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
                 title = stringResource(R.string.customers_title),

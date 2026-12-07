@@ -87,8 +87,9 @@ import com.braveboy.resto.util.PersianFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PosScreen(
-    modifier: Modifier = Modifier,
     viewModel: PosViewModel,
+    modifier: Modifier = Modifier,
+    currencyUnit: String = "تومان",
     onBackClick: () -> Unit = {},
     onNavigateToTenantSwitch: () -> Unit = {}
 ) {
@@ -170,7 +171,7 @@ fun PosScreen(
                 .imePadding(),
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
             topBar = {
                 RestoTopBar(
                     title = stringResource(R.string.pos_catalog_title),

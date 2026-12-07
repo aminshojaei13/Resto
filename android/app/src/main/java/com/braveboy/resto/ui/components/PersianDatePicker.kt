@@ -1,8 +1,11 @@
 package com.braveboy.resto.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -196,30 +199,46 @@ fun PersianDatePickerDialog(
             ) { mode ->
                 when (mode) {
                     DatePickerMode.DAY -> {
-                        DayGridPicker(
-                            year = year,
-                            month = month,
-                            safeDay = safeDay,
-                            onDaySelected = { selectedDay ->
-                                day = selectedDay
-                            },
-                            onSwipeNextMonth = {
-                                if (month == 12) {
-                                    month = 1
-                                    year++
+                        AnimatedContent(
+                            targetState = year to month,
+                            transitionSpec = {
+                                val isNext = (targetState.first > initialState.first) ||
+                                        (targetState.first == initialState.first && targetState.second > initialState.second)
+                                if (isNext) {
+                                    (slideInHorizontally(animationSpec = tween(280)) { it } + fadeIn(tween(280))) togetherWith
+                                            (slideOutHorizontally(animationSpec = tween(280)) { -it } + fadeOut(tween(280)))
                                 } else {
-                                    month++
+                                    (slideInHorizontally(animationSpec = tween(280)) { -it } + fadeIn(tween(280))) togetherWith
+                                            (slideOutHorizontally(animationSpec = tween(280)) { it } + fadeOut(tween(280)))
                                 }
                             },
-                            onSwipePrevMonth = {
-                                if (month == 1) {
-                                    month = 12
-                                    year--
-                                } else {
-                                    month--
+                            label = "MonthSlideAnimation"
+                        ) { (curYear, curMonth) ->
+                            DayGridPicker(
+                                year = curYear,
+                                month = curMonth,
+                                safeDay = safeDay,
+                                onDaySelected = { selectedDay ->
+                                    day = selectedDay
+                                },
+                                onSwipeNextMonth = {
+                                    if (month == 12) {
+                                        month = 1
+                                        year++
+                                    } else {
+                                        month++
+                                    }
+                                },
+                                onSwipePrevMonth = {
+                                    if (month == 1) {
+                                        month = 12
+                                        year--
+                                    } else {
+                                        month--
+                                    }
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
 
                     DatePickerMode.MONTH -> {
@@ -277,11 +296,11 @@ private fun DayGridPicker(
                     onDragEnd = {
                         if (abs(totalDragOffset) > 60f) {
                             if (totalDragOffset > 0) {
-                                // Swipe Right in RTL -> Prev Month
-                                onSwipePrevMonth()
-                            } else {
-                                // Swipe Left in RTL -> Next Month
+                                // Drag Right -> Next Month
                                 onSwipeNextMonth()
+                            } else {
+                                // Drag Left -> Prev Month
+                                onSwipePrevMonth()
                             }
                         }
                     },

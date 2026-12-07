@@ -70,8 +70,9 @@ import com.braveboy.resto.util.PersianFormatter
 
 @Composable
 fun ExpensesScreen(
-    modifier: Modifier = Modifier,
     viewModel: ExpensesViewModel,
+    modifier: Modifier = Modifier,
+    currencyUnit: String = "تومان",
     onBackClick: () -> Unit = {}
 ) {
     val expenses by viewModel.expenses.collectAsState()
@@ -99,7 +100,7 @@ fun ExpensesScreen(
             .imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
                 title = stringResource(R.string.expenses_title),

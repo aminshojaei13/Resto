@@ -187,7 +187,7 @@ val viewModelModule = module {
     viewModel { ExpensesViewModel(get(), get(), get()) }
     viewModel { MessagesViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { SalesOrdersViewModel(get(), get()) }
-    viewModel { ReportsViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { ReportsViewModel(get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
 }
 
 val appModule = listOf(

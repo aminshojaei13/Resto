@@ -61,7 +61,7 @@ import com.braveboy.resto.data.local.db.entity.WarehouseEntity
         ExpenseCategoryEntity::class,
         AppSettingsEntity::class
     ],
-    version = 5
+    version = 1
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -92,9 +92,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "resto_db"
                 )
-                    .addMigrations(RestoMigrations.MIGRATION_4_5)
-                    // نسخه‌های قدیمی‌تر از ۴ هرگز مهاجرت واقعی نداشتند و داده‌شان قابل نجات نیست.
-                    .fallbackToDestructiveMigrationFrom(1, 2, 3)
+                    .fallbackToDestructiveMigration()
                     .addCallback(AccountingSeed.callback)
                     .build()
                 INSTANCE = instance

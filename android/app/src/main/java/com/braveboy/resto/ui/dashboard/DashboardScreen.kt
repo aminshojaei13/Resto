@@ -84,6 +84,7 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     modifier: Modifier = Modifier,
     tenantPreferences: TenantPreferences? = null,
+    currencyUnit: String = "تومان",
     quickGroups: List<DashboardQuickActionGroup> = emptyList(),
     isQuickPanelExpanded: Boolean = false,
     onQuickPanelExpandedChange: (Boolean) -> Unit = {},
@@ -113,6 +114,7 @@ fun DashboardScreen(
         snackBarMessage = snackBarMessage,
         isSaving = isSaving,
         isLoading = isLoading,
+        currencyUnit = currencyUnit,
         isDarkMode = isDarkMode,
         inflowCategories = inflowCategories,
         outflowCategories = outflowCategories,
@@ -149,6 +151,7 @@ fun DashboardScreenContent(
     snackBarMessage: String?,
     isSaving: Boolean = false,
     isLoading: Boolean = false,
+    currencyUnit: String = "تومان",
     isDarkMode: Boolean = true,
     inflowCategories: List<String> = emptyList(),
     outflowCategories: List<String> = emptyList(),
@@ -164,7 +167,6 @@ fun DashboardScreenContent(
     onCloseRecordEntryDialog: () -> Unit = {},
     onRecordLedgerEntry: (type: LedgerType, category: LedgerCategory, amount: Double, description: String) -> Unit = { _, _, _, _ -> }
 ) {
-    val currencyUnit = stringResource(R.string.currency_unit)
     val snackBarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackBarMessage) {
@@ -178,7 +180,7 @@ fun DashboardScreenContent(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackBarHostState) },
+        snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackBarHostState) },
         topBar = {
             DashboardHeader(
                 userName = tenantState.userName,

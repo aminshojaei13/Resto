@@ -101,6 +101,7 @@ import com.braveboy.resto.util.PersianFormatter
 fun MessagesScreen(
     viewModel: MessagesViewModel,
     modifier: Modifier = Modifier,
+    currencyUnit: String = "تومان",
     initialSharedText: String? = null,
     onBackClick: () -> Unit = {}
 ) {
@@ -116,6 +117,7 @@ fun MessagesScreen(
         catalogProducts = catalogProducts,
         warehouses = warehouses,
         customTemplates = customTemplates,
+        currencyUnit = currencyUnit,
         modifier = modifier,
         initialSharedText = initialSharedText,
         onBackClick = onBackClick,
@@ -157,6 +159,7 @@ fun MessagesScreenContent(
     catalogProducts: List<Product>,
     warehouses: List<Warehouse>,
     customTemplates: List<MessageTemplate> = emptyList(),
+    currencyUnit: String = "تومان",
     modifier: Modifier = Modifier,
     initialSharedText: String? = null,
     onBackClick: () -> Unit = {},
@@ -224,7 +227,7 @@ fun MessagesScreenContent(
                 .fillMaxSize()
                 .imePadding(),
             containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
             // دکمه تحلیل در نوار پایین ثابت است تا با باز بودن کیبورد پنهان نشود (P2-04)
             bottomBar = {
                 Surface(

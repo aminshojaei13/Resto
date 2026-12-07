@@ -110,8 +110,9 @@ import com.braveboy.resto.util.ReportExportManager
 
 @Composable
 fun ReportsScreen(
-    modifier: Modifier = Modifier,
     viewModel: ReportsViewModel,
+    modifier: Modifier = Modifier,
+    currencyUnit: String = "تومان",
     onBackClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -153,7 +154,6 @@ fun ReportsScreen(
     val purchasesData by viewModel.purchasesData.collectAsState()
     val customersData by viewModel.customersData.collectAsState()
 
-    val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackbarMessage) {
@@ -168,7 +168,7 @@ fun ReportsScreen(
             .fillMaxSize()
             .imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
                 title = "گزارش‌ها و تحلیل مالی",

@@ -89,8 +89,10 @@ import com.braveboy.resto.util.ProductErrorMapper
 
 @Composable
 fun InventoryScreen(
-    modifier: Modifier = Modifier,
     viewModel: InventoryViewModel,
+    modifier: Modifier = Modifier,
+    currencyUnit: String = "تومان",
+    onNavigateToPurchases: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val tenantState by viewModel.tenantState.collectAsState()
@@ -131,6 +133,7 @@ fun InventoryScreen(
         snackbarMessage = snackbarMessage,
         isLoading = isLoading,
         isSaving = isSaving,
+        currencyUnit = currencyUnit,
         availableUnits = availableUnits,
         availableCategories = availableCategories,
         onAddCustomUnit = { viewModel.addCustomUnit(it) },
@@ -159,6 +162,7 @@ fun InventoryScreen(
         onAddSupplier = { name, email, phone, address ->
             viewModel.addSupplier(name, email, phone, address)
         },
+        onNavigateToPurchases = onNavigateToPurchases,
         onApplyPriceToPreviousStock = { viewModel.applyPriceToPreviousStock() },
         onDismissOldPricePrompt = { viewModel.keepOldPriceForPreviousStock() },
         onAddProduct = { name, sku, barcode, price, costPrice, category, unit, description, warehouseId, imageUrl ->
@@ -418,15 +422,27 @@ fun InventoryScreenContent(
         updateProductSalePrice: Boolean
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     onAddSupplier: (name: String, email: String, phone: String, address: String) -> Unit = { _, _, _, _ -> },
+    onNavigateToPurchases: () -> Unit = {},
+    currencyUnit: String = "تومان",
     onApplyPriceToPreviousStock: () -> Unit = {},
     onDismissOldPricePrompt: () -> Unit = {}
 ) {
-    val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
+            if (msg.contains("بخش خریدها") || msg.contains("تایید ورود")) {
+                val result = snackbarHostState.showSnackbar(
+                    message = msg,
+                    actionLabel = "تایید ورود به انبار",
+                    duration = androidx.compose.material3.SnackbarDuration.Long
+                )
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
+                    onNavigateToPurchases()
+                }
+            } else {
+                snackbarHostState.showSnackbar(msg)
+            }
             onClearSnackbarMessage()
         }
     }
@@ -447,7 +463,7 @@ fun InventoryScreenContent(
             .imePadding(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { com.braveboy.resto.ui.components.RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
                 title = stringResource(R.string.inventory_title),
@@ -455,27 +471,25 @@ fun InventoryScreenContent(
             )
         },
         floatingActionButton = {
-            if (products.isNotEmpty()) {
-                FloatingActionButton(
-                    onClick = onOpenAddProductDialog,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+            FloatingActionButton(
+                onClick = onOpenAddProductDialog,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = RestoSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = RestoSpacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.add_product_title)
-                        )
-                        Text(
-                            text = stringResource(R.string.add_product_title),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.add_product_title)
+                    )
+                    Text(
+                        text = stringResource(R.string.add_product_title),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -1317,8 +1331,6 @@ fun AddProductDialog(
         )
     }
     var barcode by remember { mutableStateOf("") }
-    var priceStr by remember { mutableStateOf("") }
-    var costPriceStr by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("عمومی") }
     var unit by remember { mutableStateOf("عدد") }
     var description by remember { mutableStateOf("") }
@@ -1334,8 +1346,8 @@ fun AddProductDialog(
     val errors = ProductErrorMapper.validate(
         name = name,
         sku = sku,
-        priceStr = priceStr,
-        costPriceStr = costPriceStr,
+        priceStr = "",
+        costPriceStr = "",
         category = category,
         unit = unit,
         stockStr = "0"
@@ -1370,14 +1382,12 @@ fun AddProductDialog(
         confirmLoading = confirmLoading,
         onConfirm = {
             if (!errors.hasError) {
-                val priceVal = PersianFormatter.parsePrice(priceStr)
-                val costVal = PersianFormatter.parsePrice(costPriceStr)
                 onSubmit(
                     name.trim(),
                     sku.trim(),
                     barcode.trim(),
-                    priceVal,
-                    costVal,
+                    0.0,
+                    0.0,
                     category.trim(),
                     unit.trim(),
                     description.trim(),
@@ -1465,35 +1475,6 @@ fun AddProductDialog(
                     value = barcode,
                     onValueChange = { barcode = it },
                     label = stringResource(R.string.barcode_label),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
-                RestoTextField(
-                    value = priceStr,
-                    onValueChange = {
-                        priceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
-                    },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
-                        true
-                    ),
-                    label = "${stringResource(R.string.selling_price_label)} ($currencyUnit)",
-                    errorText = if (showErrors) errors.priceError else null,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-                RestoTextField(
-                    value = costPriceStr,
-                    onValueChange = {
-                        costPriceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
-                    },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
-                        true
-                    ),
-                    label = "${stringResource(R.string.cost_price_label)} * ($currencyUnit)",
-                    errorText = if (showErrors) errors.costPriceError else null,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )
             }
