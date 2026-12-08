@@ -52,7 +52,7 @@ fun RestoDialog(
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         onDispose {
             if (originalMode != null) {
-                window?.setSoftInputMode(originalMode)
+                window.setSoftInputMode(originalMode)
             }
         }
     }

@@ -135,6 +135,7 @@ class CustomerViewModel(
                     address = address.trim()
                 )
                 customerRepository.addCustomer(customer)
+                _selectedCustomerForDetail.value = customer
                 _snackbarMessage.value = "مشتری '${customer.name}' با موفقیت ثبت شد"
                 _isAddCustomerDialogOpen.value = false
             } catch (e: Exception) {

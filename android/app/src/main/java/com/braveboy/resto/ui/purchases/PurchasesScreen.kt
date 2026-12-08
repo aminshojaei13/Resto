@@ -37,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,7 +81,6 @@ import com.braveboy.resto.util.PersianFormatter
 fun PurchasesScreen(
     viewModel: PurchasesViewModel,
     modifier: Modifier = Modifier,
-    currencyUnit: String = "تومان",
     onBackClick: () -> Unit = {}
 ) {
     val tenantState by viewModel.tenantState.collectAsState()
@@ -278,9 +276,9 @@ fun PurchaseItemCard(
         stringResource(id = R.string.pending_delivery)
     }
     val statusBg =
-        if (isReceived) com.braveboy.resto.ui.theme.RestoTheme.colors.successContainer else com.braveboy.resto.ui.theme.RestoTheme.colors.warningContainer
+        if (isReceived) RestoTheme.colors.successContainer else RestoTheme.colors.warningContainer
     val statusTextColor =
-        if (isReceived) com.braveboy.resto.ui.theme.RestoTheme.colors.onSuccessContainer else com.braveboy.resto.ui.theme.RestoTheme.colors.onWarningContainer
+        if (isReceived) RestoTheme.colors.onSuccessContainer else RestoTheme.colors.onWarningContainer
 
     val formattedAmount = "${PersianFormatter.formatTomans(purchase.totalAmount)} $currencyUnit"
     val dateStr = PersianFormatter.formatShamsiDateTime(purchase.createdAt)
@@ -400,8 +398,11 @@ fun CreatePurchaseDialog(
     var productDropdownExpanded by remember { mutableStateOf(false) }
 
     var quantityText by remember { mutableStateOf("10") }
-    var unitCostText by remember {
+    var unitCostText by remember(selectedProduct) {
         mutableStateOf(selectedProduct?.costPrice?.toLong()?.toString() ?: "0")
+    }
+    var newSalePriceText by remember(selectedProduct) {
+        mutableStateOf(selectedProduct?.price?.toLong()?.toString() ?: "0")
     }
 
     var purchaseDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -428,12 +429,14 @@ fun CreatePurchaseDialog(
         onConfirm = {
             val prod = selectedProduct ?: return@RestoDialog
             if (qty > 0 && cost > 0) {
+                val newSalePriceVal = PersianFormatter.parsePrice(newSalePriceText)
                 val item = PurchaseItem(
                     productId = prod.id,
                     productName = prod.name,
                     quantity = qty,
                     unitCost = cost,
-                    totalCost = qty * cost
+                    totalCost = qty * cost,
+                    newSalePrice = if (newSalePriceVal > 0) newSalePriceVal else null
                 )
                 val supId = selectedSupplier?.id ?: ""
                 val supName = selectedSupplier?.name ?: unnamedSupplierText
@@ -573,6 +576,7 @@ fun CreatePurchaseDialog(
                             onClick = {
                                 selectedProduct = prod
                                 unitCostText = prod.costPrice.toLong().toString()
+                                newSalePriceText = prod.price.toLong().toString()
                                 productDropdownExpanded = false
                             }
                         )
@@ -580,15 +584,15 @@ fun CreatePurchaseDialog(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
-                RestoTextField(
-                    value = quantityText,
-                    onValueChange = { quantityText = it.filter { ch -> ch.isDigit() } },
-                    label = stringResource(R.string.purchase_quantity_label),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
+            RestoTextField(
+                value = quantityText,
+                onValueChange = { quantityText = it.filter { ch -> ch.isDigit() } },
+                label = stringResource(R.string.purchase_quantity_label),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
 
+            Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
                 RestoTextField(
                     value = unitCostText,
                     onValueChange = {
@@ -598,6 +602,19 @@ fun CreatePurchaseDialog(
                         true
                     ),
                     label = "${stringResource(R.string.cost_price_label)} ($currencyUnit)",
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+
+                RestoTextField(
+                    value = newSalePriceText,
+                    onValueChange = {
+                        newSalePriceText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                        true
+                    ),
+                    label = "قیمت فروش جدید ($currencyUnit)",
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )

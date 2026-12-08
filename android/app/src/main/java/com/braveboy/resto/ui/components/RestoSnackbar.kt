@@ -69,7 +69,7 @@ fun RestoSnackbar(
 
     val iconContainerBg = when {
         isWarningOrError -> MaterialTheme.colorScheme.errorContainer
-        isPurchaseOrInventory -> MaterialTheme.colorScheme.primaryContainer
+        isPurchaseOrInventory -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2F)
         isSuccess -> RestoTheme.colors.successContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
@@ -169,7 +169,7 @@ fun RestoSnackbar(
 
 @Preview(showBackground = true)
 @Composable
-fun RestoSnackbarPreview() {
+fun RestoSnackbarPreviewSuccess() {
     RestoTheme {
         Box(modifier = Modifier.padding(16.dp)) {
             RestoSnackbar(
@@ -178,6 +178,47 @@ fun RestoSnackbarPreview() {
                         override val actionLabel = "تایید ورود به انبار"
                         override val duration = androidx.compose.material3.SnackbarDuration.Short
                         override val message = "سند افزایش موجودی ثبت شد. برای تایید کلیک کنید."
+                        override val withDismissAction = false
+                    }
+                    override fun dismiss() {}
+                    override fun performAction() {}
+                }
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+fun RestoSnackbarPreviewWarning() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            RestoSnackbar(
+                snackbarData = object : SnackbarData {
+                    override val visuals = object : androidx.compose.material3.SnackbarVisuals {
+                        override val actionLabel = "تایید خروج از انبار"
+                        override val duration = androidx.compose.material3.SnackbarDuration.Short
+                        override val message = "سند خطای موجودی ثبت شد. برای تایید کلیک کنید."
+                        override val withDismissAction = false
+                    }
+                    override fun dismiss() {}
+                    override fun performAction() {}
+                }
+            )
+        }
+    }
+}
+@Preview(showBackground = true)
+@Composable
+fun RestoSnackbarPreviewPurchase() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            RestoSnackbar(
+                snackbarData = object : SnackbarData {
+                    override val visuals = object : androidx.compose.material3.SnackbarVisuals {
+                        override val actionLabel = "تایید ورود به انبار"
+                        override val duration = androidx.compose.material3.SnackbarDuration.Short
+                        override val message = "سند ورود موجودی ثبت شد. برای تایید کلیک کنید."
                         override val withDismissAction = false
                     }
                     override fun dismiss() {}

@@ -14,26 +14,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import com.braveboy.resto.ui.components.RestoChip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.local.datastore.TenantPreferences
 import com.braveboy.resto.data.model.LedgerCategory
@@ -65,6 +51,7 @@ import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoCard
 import com.braveboy.resto.ui.components.RestoDialog
+import com.braveboy.resto.ui.components.RestoDropdownField
 import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.dashboard.components.DashboardFinancialActivity
 import com.braveboy.resto.ui.dashboard.components.DashboardHeader
@@ -73,11 +60,12 @@ import com.braveboy.resto.ui.dashboard.components.DashboardQuickSheet
 import com.braveboy.resto.ui.dashboard.components.DashboardRecentOrders
 import com.braveboy.resto.ui.dashboard.components.DashboardRevenueCard
 import com.braveboy.resto.ui.dashboard.components.DashboardStatCardsRow
-import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun DashboardScreen(
@@ -357,7 +345,6 @@ fun DashboardScreenContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModernRecordEntryDialog(
     inflowCategories: List<String> = emptyList(),
@@ -373,7 +360,6 @@ private fun ModernRecordEntryDialog(
     var selectedCategoryText by remember { mutableStateOf("") }
     var newCategoryInputText by remember { mutableStateOf("") }
     var isAddingNewCategory by remember { mutableStateOf(false) }
-    var dropdownExpanded by remember { mutableStateOf(false) }
 
     var amountText by remember { mutableStateOf("") }
     var descriptionText by remember { mutableStateOf("") }
@@ -447,95 +433,24 @@ private fun ModernRecordEntryDialog(
 
             // 2. Dropdown منوی کشویی انتخاب دسته‌بندی با امکان حذف هر آیتم
             if (!isAddingNewCategory) {
-                ExposedDropdownMenuBox(
-                    expanded = dropdownExpanded,
-                    onExpandedChange = { dropdownExpanded = it }
-                ) {
-                    OutlinedTextField(
-                        value = selectedCategoryText.ifBlank { "انتخاب دسته‌بندی..." },
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("دسته‌بندی (انتخاب یا حذف)") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
-                        shape = RestoShapes.medium,
-                        modifier = Modifier
-                            .menuAnchor()
-                            .fillMaxWidth()
-                    )
-
-                    ExposedDropdownMenu(
-                        expanded = dropdownExpanded,
-                        onDismissRequest = { dropdownExpanded = false }
-                    ) {
-                        currentCategoryList.forEach { cat ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = cat,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (selectedCategoryText == cat) FontWeight.Bold else FontWeight.Normal,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(
-                                            onClick = {
-                                                onDeleteCategory(isCredit, cat)
-                                                if (selectedCategoryText == cat) {
-                                                    selectedCategoryText = ""
-                                                }
-                                            },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "حذف دسته‌بندی",
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
-                                },
-                                onClick = {
-                                    selectedCategoryText = cat
-                                    dropdownExpanded = false
-                                }
-                            )
+                RestoDropdownField(
+                    selectedOption = selectedCategoryText,
+                    onOptionSelected = { selectedCategoryText = it },
+                    options = currentCategoryList,
+                    label = "دسته‌بندی تراکنش",
+                    placeholder = "انتخاب دسته‌بندی...",
+                    addNewLabel = "+ تعریف دسته‌بندی جدید",
+                    onAddNewOption = {
+                        isAddingNewCategory = true
+                        newCategoryInputText = ""
+                    },
+                    onDeleteOption = { cat ->
+                        onDeleteCategory(isCredit, cat)
+                        if (selectedCategoryText == cat) {
+                            selectedCategoryText = ""
                         }
-
-                        HorizontalDivider()
-
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = "تعریف دسته‌بندی جدید",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            },
-                            onClick = {
-                                dropdownExpanded = false
-                                isAddingNewCategory = true
-                                newCategoryInputText = ""
-                            }
-                        )
                     }
-                }
+                )
             } else {
                 // فیلد اختصاصی تعریف دسته‌بندی جدید
                 Row(
@@ -586,8 +501,8 @@ private fun ModernRecordEntryDialog(
 }
 
 private fun formatTrendPercentage(percent: Double): String {
-    val rounded = Math.round(percent)
-    val absVal = PersianFormatter.toPersianDigits(Math.abs(rounded).toInt())
+    val rounded = percent.roundToInt()
+    val absVal = PersianFormatter.toPersianDigits(abs(rounded))
     return if (rounded > 0) "$absVal٪" else if (rounded < 0) "$absVal٪" else "۰٪"
 }
 

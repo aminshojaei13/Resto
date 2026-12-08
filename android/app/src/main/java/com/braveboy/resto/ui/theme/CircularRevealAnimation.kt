@@ -1,8 +1,5 @@
 package com.braveboy.resto.ui.theme
 
-import androidx.compose.ui.res.stringResource
-import com.braveboy.resto.R
-
 import android.view.MotionEvent
 import androidx.annotation.FloatRange
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -41,17 +38,19 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
+import com.braveboy.resto.R
 import kotlin.math.hypot
 
 @Composable
 fun CircularReveal(
-    expanded: Boolean,
     modifier: Modifier = Modifier,
+    expanded: Boolean,
     animationSpec: FiniteAnimationSpec<Float> = tween(),
     content: @Composable (Boolean) -> Unit,
 ) {
@@ -93,7 +92,8 @@ private fun Transition<Boolean>.CircularReveal(
                     label = "Progress",
                     transitionSpec = { animationSpec }
                 ) {
-                    val targetedContent = stateForContent != currentlyVisible.last() || it == stateForContent
+                    val targetedContent =
+                        stateForContent != currentlyVisible.last() || it == stateForContent
                     if (targetedContent) 1f else 0f
                 }
 
@@ -128,8 +128,9 @@ private fun Transition<Boolean>.CircularReveal(
     }
 }
 
-private val Transition<Boolean>.started get() =
-    currentState != targetState || isRunning
+private val Transition<Boolean>.started
+    get() =
+        currentState != targetState || isRunning
 
 private fun Modifier.circularReveal(
     @FloatRange(from = 0.0, to = 1.0) progress: Float,

@@ -133,6 +133,7 @@ class SupplierViewModel(
                     address = address.trim()
                 )
                 supplierRepository.addSupplier(supplier)
+                _selectedSupplierForDetail.value = supplier
                 _snackbarMessage.value = "تأمین‌کننده '${supplier.name}' با موفقیت ثبت شد"
                 _isAddSupplierDialogOpen.value = false
             } catch (e: Exception) {

@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -362,7 +361,6 @@ fun MainAppScreen(
                         MainDestination.PURCHASES -> {
                             PurchasesScreen(
                                 viewModel = purchasesViewModel,
-                                currencyUnit = currencyUnit,
                                 onBackClick = { navigateBack() }
                             )
                         }
