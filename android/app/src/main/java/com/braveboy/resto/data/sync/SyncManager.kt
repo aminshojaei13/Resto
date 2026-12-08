@@ -67,7 +67,12 @@ class SyncManager(
                             notes = order.notes,
                             source = "POS_OFFLINE",
                             paymentStatus = order.paymentStatus.name,
-                            fulfillmentStatus = order.fulfillmentStatus.name,
+                            fulfillmentStatus = when (order.fulfillmentStatus) {
+                                com.braveboy.resto.data.model.FulfillmentStatus.PENDING -> "NEW"
+                                com.braveboy.resto.data.model.FulfillmentStatus.PROCESSING -> "PREPARING"
+                                com.braveboy.resto.data.model.FulfillmentStatus.COMPLETED -> "COMPLETED"
+                                com.braveboy.resto.data.model.FulfillmentStatus.CANCELLED -> "CANCELLED"
+                            },
                             items = order.items.map { item ->
                                 CheckoutItemDto(
                                     productId = item.productId,

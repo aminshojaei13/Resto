@@ -29,9 +29,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingBag
@@ -42,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,7 +54,6 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +97,7 @@ fun CartPanel(
     onRemoveItem: (String) -> Unit,
     onCheckoutClick: () -> Unit,
     onOpenCustomerPicker: () -> Unit = {},
+    onClearCustomer: () -> Unit = {},
     onEditItemPricing: (CartItem, Double, Double, Double) -> Unit = { _, _, _, _ -> },
     layerSplits: Map<String, List<Allocation>> = emptyMap(),
     currencyUnit: String = stringResource(R.string.currency_unit)
@@ -235,7 +238,8 @@ fun CartPanel(
                     customerName = customerName,
                     onCustomerNameChange = onCustomerNameChange,
                     matchedCustomer = matchedCustomer,
-                    onOpenCustomerPicker = onOpenCustomerPicker
+                    onOpenCustomerPicker = onOpenCustomerPicker,
+                    onClearCustomer = onClearCustomer
                 )
             }
 
@@ -648,7 +652,8 @@ fun CartPanelCustomerSection(
     customerName: String,
     onCustomerNameChange: (String) -> Unit,
     matchedCustomer: Customer?,
-    onOpenCustomerPicker: () -> Unit = {}
+    onOpenCustomerPicker: () -> Unit = {},
+    onClearCustomer: () -> Unit = {}
 ) {
     Card(
         colors = CardDefaults.cardColors(
@@ -661,7 +666,7 @@ fun CartPanelCustomerSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Sales Channel Chip Selection
             Row(
@@ -725,16 +730,80 @@ fun CartPanelCustomerSection(
                     )
                 }
 
-                TextButton(
+                FilledTonalButton(
                     onClick = onOpenCustomerPicker,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.height(32.dp)
                 ) {
-                    Text(
-                        text = "+ انتخاب مشتری",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                    Icon(
+                        imageVector = Icons.Rounded.PersonSearch,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
                     )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (matchedCustomer != null) "تغییر مشتری" else "+ انتخاب مشتری",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (matchedCustomer != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(RestoTheme.colors.successContainer)
+                        .border(
+                            width = 1.dp,
+                            color = RestoTheme.colors.success.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = RestoTheme.colors.success,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = matchedCustomer.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = RestoTheme.colors.onSuccessContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "امتیاز باشگاه: ${toPersianDigits(matchedCustomer.loyaltyPoints)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RestoTheme.colors.onSuccessContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onClearCustomer,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "حذف انتخاب مشتری",
+                            tint = RestoTheme.colors.onSuccessContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
@@ -744,7 +813,12 @@ fun CartPanelCustomerSection(
                     .scrollOnFocus(),
                 value = customerPhone,
                 onValueChange = onCustomerPhoneChange,
-                label = { Text("شماره همراه مشتری") },
+                label = { Text("شماره تماس مشتری") },
+                placeholder = if (matchedCustomer != null && customerPhone.isBlank()) {
+                    { Text("بدون شماره ثبت‌شده — می‌توانید وارد کنید") }
+                } else {
+                    { Text("مثلاً: ۰۹۱۲۱۲۳۴۵۶۷") }
+                },
                 leadingIcon = {
                     Icon(imageVector = Icons.Rounded.Phone, contentDescription = null)
                 },
@@ -755,41 +829,20 @@ fun CartPanelCustomerSection(
                         }
                     }
                 },
+                shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true
             )
 
-            if (matchedCustomer != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(RestoTheme.colors.successContainer)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = RestoTheme.colors.success,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "مشتری شناخته‌شده: ${matchedCustomer.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = RestoTheme.colors.onSuccessContainer
-                    )
-                }
-            } else if (customerPhone.isNotBlank()) {
+            if (matchedCustomer == null) {
                 OutlinedTextField(
                     value = customerName,
                     onValueChange = onCustomerNameChange,
-                    label = { Text("نام مشتری (اختیاری - پیش‌فرض: بی نام)") },
+                    label = { Text("نام مشتری (اختیاری)") },
                     leadingIcon = {
                         Icon(imageVector = Icons.Rounded.Badge, contentDescription = null)
                     },
+                    shape = RoundedCornerShape(12.dp),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()

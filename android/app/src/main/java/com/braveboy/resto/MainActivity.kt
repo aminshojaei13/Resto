@@ -77,19 +77,27 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            CircularReveal(
-                expanded = isDarkModeNullable == true,
-                animationSpec = tween(durationMillis = 650)
-            ) { darkTheme ->
-                RestoTheme(darkTheme = darkTheme) {
+            if (isSignedIn == null || tenantState == null || isDarkModeNullable == null) {
+                RestoTheme(darkTheme = activeDarkTheme) {
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
                             .navigationBarsPadding(),
                     ) {
-                        if (isSignedIn == null || tenantState == null || isDarkModeNullable == null) {
-                            RestoSplashScreen()
-                        } else {
+                        RestoSplashScreen()
+                    }
+                }
+            } else {
+                CircularReveal(
+                    expanded = isDarkModeNullable,
+                    animationSpec = tween(durationMillis = 650)
+                ) { darkTheme ->
+                    RestoTheme(darkTheme = darkTheme) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding(),
+                        ) {
                             val hasActiveWorkspace =
                                 isSignedIn || tenantState.activeOrgId.isNotBlank()
 

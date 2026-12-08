@@ -20,8 +20,10 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -155,11 +157,6 @@ fun RestoSnackbar(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
                     }
                 }
             }
@@ -174,9 +171,9 @@ fun RestoSnackbarPreviewSuccess() {
         Box(modifier = Modifier.padding(16.dp)) {
             RestoSnackbar(
                 snackbarData = object : SnackbarData {
-                    override val visuals = object : androidx.compose.material3.SnackbarVisuals {
+                    override val visuals = object : SnackbarVisuals {
                         override val actionLabel = "تایید ورود به انبار"
-                        override val duration = androidx.compose.material3.SnackbarDuration.Short
+                        override val duration = SnackbarDuration.Short
                         override val message = "سند افزایش موجودی ثبت شد. برای تایید کلیک کنید."
                         override val withDismissAction = false
                     }
@@ -195,9 +192,9 @@ fun RestoSnackbarPreviewWarning() {
         Box(modifier = Modifier.padding(16.dp)) {
             RestoSnackbar(
                 snackbarData = object : SnackbarData {
-                    override val visuals = object : androidx.compose.material3.SnackbarVisuals {
+                    override val visuals = object : SnackbarVisuals {
                         override val actionLabel = "تایید خروج از انبار"
-                        override val duration = androidx.compose.material3.SnackbarDuration.Short
+                        override val duration = SnackbarDuration.Short
                         override val message = "سند خطای موجودی ثبت شد. برای تایید کلیک کنید."
                         override val withDismissAction = false
                     }
@@ -215,9 +212,9 @@ fun RestoSnackbarPreviewPurchase() {
         Box(modifier = Modifier.padding(16.dp)) {
             RestoSnackbar(
                 snackbarData = object : SnackbarData {
-                    override val visuals = object : androidx.compose.material3.SnackbarVisuals {
+                    override val visuals = object : SnackbarVisuals {
                         override val actionLabel = "تایید ورود به انبار"
-                        override val duration = androidx.compose.material3.SnackbarDuration.Short
+                        override val duration = SnackbarDuration.Short
                         override val message = "سند ورود موجودی ثبت شد. برای تایید کلیک کنید."
                         override val withDismissAction = false
                     }

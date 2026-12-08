@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
 import com.braveboy.resto.R
+import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter.formatShamsiDate
@@ -106,7 +107,8 @@ fun ReceiptDialog(
         if (order.taxAmount > 0) {
             sb.appendLine("مالیات: ${formatTomans(order.taxAmount)} $currencyUnit")
         }
-        sb.appendLine("مبلغ پرداخت شده: ${formatTomans(order.totalAmount)} $currencyUnit")
+        val amountLabel = if (order.paymentStatus == PaymentStatus.PAID) "مبلغ پرداخت شده" else "مبلغ قابل پرداخت"
+        sb.appendLine("$amountLabel: ${formatTomans(order.totalAmount)} $currencyUnit")
         sb.appendLine("\nبا تشکر از خرید و همراهی شما!")
         sb.toString()
     }
@@ -289,10 +291,14 @@ fun ReceiptDialog(
                         modifier = Modifier.size(26.dp)
                     )
                     Text(
-                        text = stringResource(R.string.payment_successful),
+                        text = if (order.paymentStatus == PaymentStatus.PAID) {
+                            stringResource(R.string.payment_successful)
+                        } else {
+                            "فاکتور صادر شد (در انتظار تأیید پرداخت)"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = RestoTheme.colors.success,
+                        color = if (order.paymentStatus == PaymentStatus.PAID) RestoTheme.colors.success else RestoTheme.colors.warning,
                         maxLines = 1,
                         softWrap = false
                     )

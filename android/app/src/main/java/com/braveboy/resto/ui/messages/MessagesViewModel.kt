@@ -486,7 +486,7 @@ class MessagesViewModel(
                     notes = _uiState.value.notes.ifBlank { "ثبت سفارش از پیام ورودی (${draft.source})" },
                     idempotencyKey = idempotencyKey,
                     source = source,
-                    paymentStatus = if (_uiState.value.selectedPaymentMethod == PaymentMethod.CASH) PaymentStatus.PAID else PaymentStatus.PENDING,
+                    paymentStatus = PaymentStatus.PENDING,
                     fulfillmentStatus = FulfillmentStatus.PENDING
                 )
 

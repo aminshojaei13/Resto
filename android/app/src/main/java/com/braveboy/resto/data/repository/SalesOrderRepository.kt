@@ -32,6 +32,12 @@ interface SalesOrderRepository {
     fun getOrdersByStore(orgId: String, storeId: String): Flow<List<SalesOrder>>
     fun getAllOrdersByOrg(orgId: String): Flow<List<SalesOrder>>
     fun getOrderById(id: String): Flow<SalesOrder?>
+    suspend fun confirmOrderPayment(
+        orderId: String,
+        paymentMethod: PaymentMethod,
+        referenceNumber: String,
+        notes: String
+    )
     suspend fun processCheckout(
         orgId: String,
         storeId: String,
@@ -42,7 +48,7 @@ interface SalesOrderRepository {
         notes: String = "",
         idempotencyKey: String = UUID.randomUUID().toString(),
         source: String = "POS",
-        paymentStatus: PaymentStatus = PaymentStatus.PAID,
+        paymentStatus: PaymentStatus = PaymentStatus.PENDING,
         fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.COMPLETED,
         /** false یعنی موجودی/دفتر کل قبلاً جای دیگری ثبت شده است (SaleService). */
         applyStockChanges: Boolean = true,
@@ -87,8 +93,8 @@ class SalesOrderRepositoryImpl(
                         taxAmount = dto.taxAmount,
                         totalAmount = dto.totalAmount,
                         paymentMethod = try { PaymentMethod.valueOf(dto.paymentMethod.uppercase()) } catch (_: Exception) { PaymentMethod.CASH },
-                        paymentStatus = try { PaymentStatus.valueOf(dto.paymentStatus.uppercase()) } catch (_: Exception) { PaymentStatus.PAID },
-                        fulfillmentStatus = try { FulfillmentStatus.valueOf(dto.fulfillmentStatus.uppercase()) } catch (_: Exception) { FulfillmentStatus.COMPLETED },
+                        paymentStatus = try { PaymentStatus.valueOf(dto.paymentStatus.uppercase()) } catch (_: Exception) { PaymentStatus.PENDING },
+                        fulfillmentStatus = parseApiFulfillmentStatus(dto.fulfillmentStatus),
                         notes = dto.notes ?: "",
                         createdAt = System.currentTimeMillis()
                     )
@@ -149,7 +155,7 @@ class SalesOrderRepositoryImpl(
                         notes = notes,
                         source = source,
                         paymentStatus = paymentStatus.name,
-                        fulfillmentStatus = fulfillmentStatus.name,
+                        fulfillmentStatus = fulfillmentStatus.toApiString(),
                         items = validCartItems.map {
                             CheckoutItemDto(
                                 productId = it.productId,
@@ -222,7 +228,7 @@ class SalesOrderRepositoryImpl(
             totalAmount = totalAmount,
             paymentMethod = paymentMethod,
             paymentStatus = remoteOrder?.paymentStatus?.let { runCatching { PaymentStatus.valueOf(it.uppercase()) }.getOrNull() } ?: paymentStatus,
-            fulfillmentStatus = remoteOrder?.fulfillmentStatus?.let { runCatching { FulfillmentStatus.valueOf(it.uppercase()) }.getOrNull() } ?: fulfillmentStatus,
+            fulfillmentStatus = remoteOrder?.fulfillmentStatus?.let { parseApiFulfillmentStatus(it) } ?: fulfillmentStatus,
             notes = notes,
             createdAt = System.currentTimeMillis()
         )
@@ -284,6 +290,45 @@ class SalesOrderRepositoryImpl(
             fulfillmentStatus = fulfillmentStatus ?: entity.fulfillmentStatus
         )
         salesOrderDao.insertSalesOrder(updated)
+    }
+
+    override suspend fun confirmOrderPayment(
+        orderId: String,
+        paymentMethod: PaymentMethod,
+        referenceNumber: String,
+        notes: String
+    ) {
+        val cleanRef = referenceNumber.trim()
+        require(cleanRef.isNotBlank()) { "شماره رسید، کارت به کارت یا حواله الزامی است" }
+
+        val entity = salesOrderDao.getOrderByIdDirect(orderId) ?: return
+        val currentNotes = entity.notes
+        val refNote = "شماره پیگیری/رسید: $cleanRef"
+        val combinedNote = listOfNotNull(currentNotes.ifBlank { null }, refNote, notes.trim().ifBlank { null })
+            .joinToString(" | ")
+
+        val updated = entity.copy(
+            paymentStatus = PaymentStatus.PAID,
+            paymentMethod = paymentMethod,
+            notes = combinedNote,
+            isSynced = false
+        )
+        salesOrderDao.insertSalesOrder(updated)
+    }
+
+    private fun parseApiFulfillmentStatus(raw: String): FulfillmentStatus = when (raw.uppercase()) {
+        "NEW", "PENDING" -> FulfillmentStatus.PENDING
+        "PREPARING", "PROCESSING" -> FulfillmentStatus.PROCESSING
+        "COMPLETED" -> FulfillmentStatus.COMPLETED
+        "CANCELLED" -> FulfillmentStatus.CANCELLED
+        else -> FulfillmentStatus.PENDING
+    }
+
+    private fun FulfillmentStatus.toApiString(): String = when (this) {
+        FulfillmentStatus.PENDING -> "NEW"
+        FulfillmentStatus.PROCESSING -> "PREPARING"
+        FulfillmentStatus.COMPLETED -> "COMPLETED"
+        FulfillmentStatus.CANCELLED -> "CANCELLED"
     }
 }
 

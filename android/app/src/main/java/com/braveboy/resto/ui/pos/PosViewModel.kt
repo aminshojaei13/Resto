@@ -7,6 +7,7 @@ import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.FulfillmentStatus
 import com.braveboy.resto.data.model.PaymentMethod
+import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.ProductVariant
 import com.braveboy.resto.data.model.SalesChannel
@@ -23,6 +24,7 @@ import com.braveboy.resto.data.service.SaleRequest
 import com.braveboy.resto.data.service.SaleResult
 import com.braveboy.resto.data.service.SaleService
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -179,6 +181,16 @@ class PosViewModel(
     val customerSearchQuery: StateFlow<String> = _customerSearchQuery.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    val allCustomers: StateFlow<List<Customer>> = tenantState
+        .flatMapLatest { state ->
+            customerRepository.getCustomers(state.activeOrgId)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val customers: StateFlow<List<Customer>> = combine(
         tenantState,
         _customerSearchQuery
@@ -249,20 +261,30 @@ class PosViewModel(
         return count.toString()
     }
 
-    fun createQuickCustomer(name: String, phone: String, address: String, onSuccess: () -> Unit) {
+    fun createQuickCustomer(name: String, phone: String, address: String, onSuccess: (Customer) -> Unit) {
         viewModelScope.launch {
             val state = tenantState.value
+            val cleanPhone = PhoneValidator.normalize(phone)
+            if (cleanPhone.isNotBlank()) {
+                val existing = customerRepository.getCustomerByPhone(state.activeOrgId, cleanPhone)
+                if (existing != null) {
+                    _selectedCustomer.value = existing
+                    _snackbarMessage.value = "مشتری '${existing.name}' با این شماره یافت و انتخاب شد"
+                    onSuccess(existing)
+                    return@launch
+                }
+            }
             val finalName = name.trim().ifBlank { "(بی نام)" }
             val newCustomer = Customer(
                 orgId = state.activeOrgId,
                 name = finalName,
-                phone = phone.trim(),
+                phone = cleanPhone,
                 address = address.trim()
             )
             customerRepository.addCustomer(newCustomer)
             _selectedCustomer.value = newCustomer
             _snackbarMessage.value = "مشتری '${newCustomer.name}' با موفقیت ایجاد و انتخاب شد"
-            onSuccess()
+            onSuccess(newCustomer)
         }
     }
 
@@ -421,11 +443,7 @@ class PosViewModel(
                     Customer(orgId = state.activeOrgId, name = guestName)
                 }
 
-                val fulfillmentStatus = if (channel == SalesChannel.WALK_IN) {
-                    FulfillmentStatus.COMPLETED
-                } else {
-                    FulfillmentStatus.PENDING
-                }
+
 
                 // ۱) لایه‌ها مصرف و فاکتور با بهای قفل‌شده ثبت می‌شود (اتمیک).
                 when (val result = saleService.sale(buildSaleRequest(items, effectiveCustomer.name, notes))) {
@@ -449,9 +467,10 @@ class PosViewModel(
                             customer = effectiveCustomer,
                             cartItems = items,
                             paymentMethod = paymentMethod,
+                            paymentStatus = PaymentStatus.PENDING,
+                            fulfillmentStatus = FulfillmentStatus.PENDING,
                             notes = notes,
                             source = channel.code,
-                            fulfillmentStatus = fulfillmentStatus,
                             applyStockChanges = false,
                             customOrderNumber = _customInvoiceNumber.value.ifBlank { null }
                         )

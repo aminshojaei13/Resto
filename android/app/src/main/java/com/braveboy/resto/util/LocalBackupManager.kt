@@ -564,8 +564,8 @@ object LocalBackupManager {
                             taxAmount = o.optDouble("taxAmount", 0.0),
                             totalAmount = o.optDouble("totalAmount", 0.0),
                             paymentMethod = try { PaymentMethod.valueOf(o.optString("paymentMethod", "CASH")) } catch (_: Exception) { PaymentMethod.CASH },
-                            paymentStatus = try { PaymentStatus.valueOf(o.optString("paymentStatus", "PAID")) } catch (_: Exception) { PaymentStatus.PAID },
-                            fulfillmentStatus = try { FulfillmentStatus.valueOf(o.optString("fulfillmentStatus", "COMPLETED")) } catch (_: Exception) { FulfillmentStatus.COMPLETED },
+                            paymentStatus = try { PaymentStatus.valueOf(o.optString("paymentStatus", "PENDING")) } catch (_: Exception) { PaymentStatus.PENDING },
+                            fulfillmentStatus = try { FulfillmentStatus.valueOf(o.optString("fulfillmentStatus", "PENDING")) } catch (_: Exception) { FulfillmentStatus.PENDING },
                             notes = o.optString("notes"),
                             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                             isSynced = o.optBoolean("isSynced", false)

@@ -253,8 +253,8 @@ data class SalesOrder(
     val taxAmount: Double,
     val totalAmount: Double,
     val paymentMethod: PaymentMethod,
-    val paymentStatus: PaymentStatus = PaymentStatus.PAID,
-    val fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.COMPLETED,
+    val paymentStatus: PaymentStatus = PaymentStatus.PENDING,
+    val fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.PENDING,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )

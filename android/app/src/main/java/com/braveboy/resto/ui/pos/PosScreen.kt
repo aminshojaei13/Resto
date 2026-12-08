@@ -1,6 +1,7 @@
 package com.braveboy.resto.ui.pos
 
 import androidx.camera.core.ExperimentalGetImage
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -23,12 +25,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
@@ -39,8 +46,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +57,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,13 +73,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.SalesChannel
+import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.ui.components.RestoChip
 import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
@@ -108,6 +120,7 @@ fun PosScreen(
     val selectedVariantProduct by viewModel.selectedVariantProduct.collectAsState()
     val isBarcodeScannerOpen by viewModel.isBarcodeScannerOpen.collectAsState()
     val customers by viewModel.customers.collectAsState()
+    val allCustomers by viewModel.allCustomers.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val salePreview by viewModel.salePreview.collectAsState()
@@ -117,20 +130,47 @@ fun PosScreen(
     var customerPhone by remember { mutableStateOf("") }
     var customerName by remember { mutableStateOf("") }
 
-    val matchedCustomer = remember(customerPhone, customers) {
-        val phoneClean = customerPhone.trim()
-        if (phoneClean.length >= 4) {
-            customers.find { it.phone.trim() == phoneClean }
-        } else {
-            null
+    val matchedCustomer = remember(selectedCustomer, customerPhone, allCustomers) {
+        val phoneClean = PhoneValidator.normalize(customerPhone)
+        when {
+            selectedCustomer != null && (
+                    (phoneClean.isBlank() && selectedCustomer!!.phone.isBlank()) ||
+                            (phoneClean.isNotBlank() && PhoneValidator.normalize(selectedCustomer!!.phone) == phoneClean)
+                    ) -> selectedCustomer
+
+            phoneClean.length >= 4 -> allCustomers.find { PhoneValidator.normalize(it.phone) == phoneClean }
+            else -> null
         }
     }
 
     var isCustomerPickerOpen by remember { mutableStateOf(false) }
     val customerSearchQuery by viewModel.customerSearchQuery.collectAsState()
 
+    fun handleCustomerPhoneChange(newPhone: String) {
+        customerPhone = newPhone
+        val cleanNew = PhoneValidator.normalize(newPhone)
+        val currentSelected = selectedCustomer
+        if (currentSelected != null && PhoneValidator.normalize(currentSelected.phone) != cleanNew) {
+            viewModel.selectCustomer(null)
+        }
+        if (cleanNew.length >= 4) {
+            val match = allCustomers.find { PhoneValidator.normalize(it.phone) == cleanNew }
+            if (match != null) {
+                viewModel.selectCustomer(match)
+                customerName = match.name
+            }
+        }
+    }
+
+    fun handleClearCustomer() {
+        customerPhone = ""
+        customerName = ""
+        viewModel.selectCustomer(null)
+        viewModel.setCustomGuestName("")
+    }
+
     fun handleCheckoutClick() {
-        val phoneClean = customerPhone.trim()
+        val phoneClean = PhoneValidator.normalize(customerPhone)
         val nameClean = customerName.trim()
         if (matchedCustomer != null) {
             viewModel.selectCustomer(matchedCustomer)
@@ -151,6 +191,13 @@ fun PosScreen(
     val coroutineScope = rememberCoroutineScope()
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(selectedCustomer) {
+        if (selectedCustomer != null) {
+            customerPhone = selectedCustomer?.phone.orEmpty()
+            customerName = selectedCustomer?.name.orEmpty()
+        }
+    }
 
     LaunchedEffect(tenantState.activeOrgId, cartItems.isNotEmpty()) {
         if (customInvoiceNumber.isBlank() && cartItems.isNotEmpty()) {
@@ -320,7 +367,7 @@ fun PosScreen(
                             selectedChannel = selectedChannel,
                             onSelectChannel = { viewModel.selectSalesChannel(it) },
                             customerPhone = customerPhone,
-                            onCustomerPhoneChange = { customerPhone = it },
+                            onCustomerPhoneChange = { handleCustomerPhoneChange(it) },
                             customerName = customerName,
                             onCustomerNameChange = { customerName = it },
                             matchedCustomer = matchedCustomer,
@@ -335,6 +382,7 @@ fun PosScreen(
                             onRemoveItem = { viewModel.removeFromCart(it) },
                             onCheckoutClick = { handleCheckoutClick() },
                             onOpenCustomerPicker = { isCustomerPickerOpen = true },
+                            onClearCustomer = { handleClearCustomer() },
                             onEditItemPricing = { item, newPrice, discountPercent, taxRate ->
                                 viewModel.updateCartItemPricing(
                                     item,
@@ -362,7 +410,7 @@ fun PosScreen(
                     selectedChannel = selectedChannel,
                     onSelectChannel = { viewModel.selectSalesChannel(it) },
                     customerPhone = customerPhone,
-                    onCustomerPhoneChange = { customerPhone = it },
+                    onCustomerPhoneChange = { handleCustomerPhoneChange(it) },
                     customerName = customerName,
                     onCustomerNameChange = { customerName = it },
                     matchedCustomer = matchedCustomer,
@@ -375,6 +423,7 @@ fun PosScreen(
                         handleCheckoutClick()
                     },
                     onOpenCustomerPicker = { isCustomerPickerOpen = true },
+                    onClearCustomer = { handleClearCustomer() },
                     onEditItemPricing = { item, newPrice, discountPercent, taxRate ->
                         viewModel.updateCartItemPricing(item, newPrice, discountPercent, taxRate)
                     },
@@ -386,7 +435,11 @@ fun PosScreen(
         // Customer Picker Modal
         if (isCustomerPickerOpen) {
             ModalBottomSheet(
-                onDismissRequest = { isCustomerPickerOpen = false }
+                onDismissRequest = {
+                    viewModel.setCustomerSearchQuery("")
+                    isCustomerPickerOpen = false
+                },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ) {
                 CustomerPickerContent(
                     customers = customers,
@@ -402,13 +455,28 @@ fun PosScreen(
                         if (customer != null) {
                             customerPhone = customer.phone
                             customerName = customer.name
+                        } else {
+                            customerPhone = ""
+                            customerName = ""
                         }
+                        viewModel.setCustomerSearchQuery("")
                         isCustomerPickerOpen = false
                     },
                     onCreateQuickCustomer = { name, phone, address ->
-                        viewModel.createQuickCustomer(name, phone, address) {}
+                        val cleanPhone = PhoneValidator.normalize(phone)
+                        customerPhone = cleanPhone
+                        customerName = name.trim().ifBlank { "(بی نام)" }
+                        viewModel.createQuickCustomer(name, cleanPhone, address) { saved ->
+                            customerPhone = saved.phone
+                            customerName = saved.name
+                            viewModel.setCustomerSearchQuery("")
+                            isCustomerPickerOpen = false
+                        }
                     },
-                    onDismiss = { isCustomerPickerOpen = false }
+                    onDismiss = {
+                        viewModel.setCustomerSearchQuery("")
+                        isCustomerPickerOpen = false
+                    }
                 )
             }
         }
@@ -528,26 +596,38 @@ fun CustomerPickerContent(
     onCreateQuickCustomer: (name: String, phone: String, address: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedTabIndex by remember { mutableIntStateOf(if (selectedCustomer != null) 0 else 1) }
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
     var isQuickAddOpen by remember { mutableStateOf(false) }
     var newCustomerName by remember { mutableStateOf("") }
     var newCustomerPhone by remember { mutableStateOf("") }
     var newCustomerAddress by remember { mutableStateOf("") }
+    var showQuickAddPhoneError by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .fillMaxWidth()
     ) {
-        Text(
-            text = stringResource(R.string.customer_and_channel_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.customer_and_channel_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.close)
+                )
+            }
+        }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        // 2-Tab Segmented Switcher
         TabRow(selectedTabIndex = selectedTabIndex) {
             Tab(
                 selected = selectedTabIndex == 0,
@@ -556,16 +636,6 @@ fun CustomerPickerContent(
                     Text(
                         text = stringResource(R.string.crm_customers_tab),
                         fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.Normal
-                    )
-                }
-            )
-            Tab(
-                selected = selectedTabIndex == 1,
-                onClick = { selectedTabIndex = 1 },
-                text = {
-                    Text(
-                        text = stringResource(R.string.channel_guest_tab),
-                        fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.Normal
                     )
                 }
             )
@@ -579,268 +649,377 @@ fun CustomerPickerContent(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp)
         ) {
-            if (selectedTabIndex == 0) {
-                // TAB 1: Registered CRM Customers
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = onSearchQueryChange,
-                    placeholder = {
-                        Text(stringResource(R.string.search_customer_hint_simple))
-                    },
-                    leadingIcon = {
-                        Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(imageVector = Icons.Rounded.Clear, contentDescription = null)
-                            }
+            // TAB 1: Registered CRM Customers & Quick Add
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                placeholder = {
+                    Text(stringResource(R.string.search_customer_hint_simple))
+                },
+                leadingIcon = {
+                    Icon(imageVector = Icons.Rounded.Search, contentDescription = null)
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(imageVector = Icons.Rounded.Clear, contentDescription = null)
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
 
-                Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-                // Walk-in / Guest Clear Option
-                Card(
+            // Quick Add New Customer (Prominent at top of CRM tab)
+            if (!isQuickAddOpen) {
+                FilledTonalButton(
                     onClick = {
-                        onSelectCustomer(null)
-                        onSelectChannel(SalesChannel.WALK_IN)
+                        isQuickAddOpen = true
+                        showQuickAddPhoneError = false
                     },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (selectedCustomer == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = if (selectedCustomer == null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.walk_in_guest_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selectedCustomer == null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.walk_in_guest_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (selectedCustomer == null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (selectedCustomer == null) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (customers.isEmpty()) {
+                    Icon(imageVector = Icons.Rounded.PersonAdd, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.no_matching_customer_found),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 12.dp)
+                        text = stringResource(R.string.add_new_customer_db),
+                        fontWeight = FontWeight.Bold
                     )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        customers.take(5).forEach { customer ->
-                            val isSelected = selectedCustomer?.id == customer.id
-                            Card(
-                                onClick = { onSelectCustomer(customer) },
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = customer.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        if (customer.phone.isNotBlank()) {
-                                            Text(
-                                                text = PersianFormatter.toPersianDigits(customer.phone),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-
-                                    Text(
-                                        text = "امتیاز: ${PersianFormatter.toPersianDigits(customer.loyaltyPoints)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Quick Add New Customer
-                if (!isQuickAddOpen) {
-                    OutlinedButton(
-                        onClick = { isQuickAddOpen = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(imageVector = Icons.Rounded.PersonAdd, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.add_new_customer_db))
-                    }
-                } else {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
+            } else {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
                                 text = stringResource(R.string.quick_new_customer),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            OutlinedTextField(
-                                value = newCustomerName,
-                                onValueChange = { newCustomerName = it },
-                                label = { Text(stringResource(R.string.full_name_label)) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            OutlinedTextField(
-                                value = newCustomerPhone,
-                                onValueChange = { newCustomerPhone = it },
-                                label = { Text(stringResource(R.string.phone_number_label)) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            OutlinedTextField(
-                                value = newCustomerAddress,
-                                onValueChange = { newCustomerAddress = it },
-                                label = { Text(stringResource(R.string.address_label)) },
-                                modifier = Modifier.fillMaxWidth(),
-                                maxLines = 2
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            IconButton(
+                                onClick = { isQuickAddOpen = false },
+                                modifier = Modifier.size(28.dp)
                             ) {
-                                TextButton(
-                                    onClick = { isQuickAddOpen = false },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(stringResource(R.string.cancel))
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cancel),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                                Button(
-                                    onClick = {
+                        OutlinedTextField(
+                            value = newCustomerName,
+                            onValueChange = { newCustomerName = it },
+                            label = { Text(stringResource(R.string.full_name_label)) },
+                            placeholder = { Text("مثلاً: علی محمدی") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val normalizedQuickPhone = PhoneValidator.normalize(newCustomerPhone)
+                        val isQuickPhoneValid = PhoneValidator.isValid(normalizedQuickPhone)
+                        OutlinedTextField(
+                            value = newCustomerPhone,
+                            onValueChange = {
+                                newCustomerPhone = it
+                                if (showQuickAddPhoneError && PhoneValidator.isValid(
+                                        PhoneValidator.normalize(
+                                            it
+                                        )
+                                    )
+                                ) {
+                                    showQuickAddPhoneError = false
+                                }
+                            },
+                            label = { Text(stringResource(R.string.phone_number_label) + " *") },
+                            placeholder = { Text("مثلاً: ۰۹۱۲۱۲۳۴۵۶۷") },
+                            leadingIcon = {
+                                Icon(imageVector = Icons.Rounded.Phone, contentDescription = null)
+                            },
+                            isError = showQuickAddPhoneError && !isQuickPhoneValid,
+                            supportingText = if (showQuickAddPhoneError && !isQuickPhoneValid) {
+                                { Text("شماره تماس معتبر وارد کنید؛ مثال: ۰۹۱۲۱۲۳۴۵۶۷") }
+                            } else null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = newCustomerAddress,
+                            onValueChange = { newCustomerAddress = it },
+                            label = { Text(stringResource(R.string.address_label)) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 2
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { isQuickAddOpen = false },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.cancel))
+                            }
+
+                            Button(
+                                onClick = {
+                                    val cleanPhone = PhoneValidator.normalize(newCustomerPhone)
+                                    if (!PhoneValidator.isValid(cleanPhone)) {
+                                        showQuickAddPhoneError = true
+                                    } else {
                                         val finalName =
                                             newCustomerName.trim().ifBlank { "(بی نام)" }
                                         onCreateQuickCustomer(
                                             finalName,
-                                            newCustomerPhone,
-                                            newCustomerAddress
+                                            cleanPhone,
+                                            newCustomerAddress.trim()
                                         )
                                         isQuickAddOpen = false
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(stringResource(R.string.save_info))
-                                }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.save_info))
                             }
                         }
                     }
                 }
-            } else {
-                // TAB 2: Order Sales Channel & Custom Guest Name
-                Text(
-                    text = stringResource(R.string.select_sales_channel_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(12.dp))
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+            // Walk-in / Guest Clear Option
+            Card(
+                onClick = {
+                    onSelectCustomer(null)
+                    onSelectChannel(SalesChannel.WALK_IN)
+                },
+                colors = CardDefaults.cardColors(
+                    containerColor = if (selectedCustomer == null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(SalesChannel.entries.size) { idx ->
-                        val channel = SalesChannel.entries[idx]
-                        FilterChip(
-                            selected = selectedChannel == channel,
-                            onClick = { onSelectChannel(channel) },
-                            label = {
-                                Text(
-                                    text = channel.titleFa,
-                                    fontWeight = if (selectedChannel == channel) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selectedCustomer == null) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.surfaceContainerHighest
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = if (selectedCustomer == null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.walk_in_guest_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selectedCustomer == null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.walk_in_guest_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (selectedCustomer == null) MaterialTheme.colorScheme.onPrimaryContainer.copy(
+                                alpha = 0.8f
+                            ) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (selectedCustomer == null) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = customGuestName,
-                    onValueChange = onCustomGuestNameChange,
-                    label = {
-                        Text(stringResource(R.string.guest_name_hint))
-                    },
-                    placeholder = {
-                        Text(stringResource(R.string.guest_name_placeholder))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
+            if (customers.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.no_matching_customer_found),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp)
                 )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    customers.forEach { customer ->
+                        val isSelected = selectedCustomer?.id == customer.id
+                        Card(
+                            onClick = { onSelectCustomer(customer) },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.primaryContainer
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = customer.name.firstOrNull()?.toString() ?: "؟",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = customer.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Phone,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(13.dp),
+                                                tint = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(
+                                                    alpha = 0.8f
+                                                ) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = if (customer.phone.isNotBlank()) {
+                                                    PersianFormatter.toPersianDigits(customer.phone)
+                                                } else {
+                                                    "بدون شماره تماس"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(
+                                                    alpha = 0.85f
+                                                ) else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
 
-                Button(
-                    onClick = {
-                        onSelectCustomer(null)
-                        onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.confirm_channel))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(
+                                            alpha = 0.15f
+                                        ) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "امتیاز: ${
+                                                PersianFormatter.toPersianDigits(
+                                                    customer.loyaltyPoints
+                                                )
+                                            }",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(
+                                                horizontal = 8.dp,
+                                                vertical = 4.dp
+                                            )
+                                        )
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

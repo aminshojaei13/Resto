@@ -51,6 +51,7 @@ import com.braveboy.resto.data.model.OrderItem
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
+import androidx.compose.material3.FilterChip
 import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBadgeVariant
@@ -59,10 +60,12 @@ import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoCard
 import com.braveboy.resto.ui.components.RestoChip
+import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
 import com.braveboy.resto.ui.components.RestoOrderCard
 import com.braveboy.resto.ui.components.RestoSearchField
+import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
@@ -118,6 +121,7 @@ fun SalesOrdersScreen(
         onClearDateFilter = { viewModel.setSelectedDateFilter(null) },
         onSelectOrderForDetail = viewModel::selectOrderForDetail,
         onUpdateOrderStatus = viewModel::updateOrderStatus,
+        onConfirmPaymentClick = viewModel::confirmOrderPayment,
         onClearSnackbarMessage = viewModel::clearSnackbarMessage,
         onNewOrderClick = onNewOrderClick,
         onBackClick = onBackClick,
@@ -146,12 +150,14 @@ fun SalesOrdersScreenContent(
     onClearDateFilter: () -> Unit = {},
     onSelectOrderForDetail: (SalesOrder?) -> Unit,
     onUpdateOrderStatus: (orderId: String, paymentStatus: PaymentStatus?, fulfillmentStatus: FulfillmentStatus?) -> Unit,
+    onConfirmPaymentClick: (orderId: String, paymentMethod: PaymentMethod, refNumber: String, notes: String) -> Unit = { _, _, _, _ -> },
     onClearSnackbarMessage: () -> Unit,
     onNewOrderClick: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
+    var orderToConfirmPayment by remember { mutableStateOf<SalesOrder?>(null) }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
@@ -367,7 +373,22 @@ fun SalesOrdersScreenContent(
             currencyUnit = currencyUnit,
             isSaving = isSaving,
             onUpdateStatus = onUpdateOrderStatus,
+            onConfirmPaymentClick = { orderToConfirmPayment = it },
             onDismiss = { onSelectOrderForDetail(null) }
+        )
+    }
+
+    // CONFIRM PAYMENT DIALOG
+    orderToConfirmPayment?.let { order ->
+        ConfirmPaymentDialog(
+            order = order,
+            currencyUnit = currencyUnit,
+            confirmLoading = isSaving,
+            onSubmit = { method, refNum, notes ->
+                onConfirmPaymentClick(order.id, method, refNum, notes)
+                orderToConfirmPayment = null
+            },
+            onDismiss = { orderToConfirmPayment = null }
         )
     }
 }
@@ -379,6 +400,7 @@ fun OrderDetailSheet(
     currencyUnit: String,
     isSaving: Boolean = false,
     onUpdateStatus: (orderId: String, paymentStatus: PaymentStatus?, fulfillmentStatus: FulfillmentStatus?) -> Unit = { _, _, _ -> },
+    onConfirmPaymentClick: (SalesOrder) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val dateStr = PersianFormatter.formatShamsiDateTime(order.createdAt)
@@ -512,6 +534,66 @@ fun OrderDetailSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+            // Payment Status & Confirmation Section
+            Text(
+                text = "وضعیت پرداخت و تسویه",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            RestoCard(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val payBadgeVariant = when (order.paymentStatus) {
+                            PaymentStatus.PAID -> RestoBadgeVariant.Success
+                            PaymentStatus.PENDING -> RestoBadgeVariant.Warning
+                            PaymentStatus.PARTIAL -> RestoBadgeVariant.Info
+                            PaymentStatus.REFUNDED -> RestoBadgeVariant.Error
+                        }
+                        val payBadgeText = when (order.paymentStatus) {
+                            PaymentStatus.PAID -> stringResource(R.string.payment_paid)
+                            PaymentStatus.PENDING -> stringResource(R.string.payment_pending)
+                            PaymentStatus.PARTIAL -> stringResource(R.string.payment_partial)
+                            PaymentStatus.REFUNDED -> stringResource(R.string.payment_refunded)
+                        }
+                        RestoBadge(text = payBadgeText, variant = payBadgeVariant)
+                        Text(
+                            text = "روش: ${order.paymentMethod.displayNameFa}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    if (order.notes.isNotBlank()) {
+                        Text(
+                            text = order.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (order.paymentStatus != PaymentStatus.PAID && order.fulfillmentStatus != FulfillmentStatus.CANCELLED) {
+                RestoButton(
+                    text = "تأیید پرداخت (ثبت شماره رسید / پیگیری)",
+                    onClick = { onConfirmPaymentClick(order) },
+                    isLoading = isSaving,
+                    variant = RestoButtonVariant.Primary,
+                    fullWidth = true
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
             // Order Workflow Actions
             Text(
                 text = stringResource(R.string.fulfillment_workflow),
@@ -521,28 +603,30 @@ fun OrderDetailSheet(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
-                when {
-                    order.fulfillmentStatus == FulfillmentStatus.PENDING -> {
+                when (order.fulfillmentStatus) {
+                    FulfillmentStatus.PENDING -> {
                         RestoButton(
                             text = stringResource(R.string.start_processing),
                             onClick = {
                                 onUpdateStatus(order.id, null, FulfillmentStatus.PROCESSING)
                             },
                             isLoading = isSaving,
+                            variant = RestoButtonVariant.Outlined,
                             fullWidth = true
                         )
                     }
-                    order.fulfillmentStatus == FulfillmentStatus.PROCESSING -> {
+                    FulfillmentStatus.PROCESSING -> {
                         RestoButton(
                             text = stringResource(R.string.complete_and_ship),
                             onClick = {
                                 onUpdateStatus(order.id, null, FulfillmentStatus.COMPLETED)
                             },
                             isLoading = isSaving,
+                            variant = RestoButtonVariant.Outlined,
                             fullWidth = true
                         )
                     }
-                    order.fulfillmentStatus == FulfillmentStatus.COMPLETED -> {
+                    FulfillmentStatus.COMPLETED -> {
                         RestoCard(
                             containerColor = RestoTheme.colors.successContainer
                         ) {
@@ -566,15 +650,10 @@ fun OrderDetailSheet(
                             }
                         }
                     }
-                    order.paymentStatus != PaymentStatus.PAID -> {
-                        RestoButton(
-                            text = stringResource(R.string.mark_as_paid),
-                            onClick = {
-                                onUpdateStatus(order.id, PaymentStatus.PAID, null)
-                            },
-                            isLoading = isSaving,
-                            variant = RestoButtonVariant.Outlined,
-                            fullWidth = true
+                    FulfillmentStatus.CANCELLED -> {
+                        RestoBadge(
+                            text = stringResource(R.string.fulfillment_cancelled),
+                            variant = RestoBadgeVariant.Error
                         )
                     }
                 }
@@ -587,6 +666,93 @@ fun OrderDetailSheet(
                 onClick = onDismiss,
                 variant = RestoButtonVariant.Secondary,
                 fullWidth = true
+            )
+        }
+    }
+}
+
+@Composable
+fun ConfirmPaymentDialog(
+    order: SalesOrder,
+    currencyUnit: String,
+    onSubmit: (paymentMethod: PaymentMethod, refNumber: String, notes: String) -> Unit,
+    onDismiss: () -> Unit,
+    confirmLoading: Boolean = false
+) {
+    val methods = remember {
+        listOf(
+            PaymentMethod.CARD to "کارتخوان / کارت به کارت",
+            PaymentMethod.MOBILE_PAYMENT to "حواله / موبایل / QR",
+            PaymentMethod.CASH to "نقدی"
+        )
+    }
+    var selectedMethod by remember {
+        mutableStateOf(
+            if (methods.any { it.first == order.paymentMethod }) order.paymentMethod else PaymentMethod.CARD
+        )
+    }
+    var refNumberText by remember { mutableStateOf("") }
+    var notesText by remember { mutableStateOf("") }
+    var showRefError by remember { mutableStateOf(false) }
+
+    RestoDialog(
+        title = "تأیید پرداخت سفارش ${order.orderNumber}",
+        confirmText = "تأیید نهایی پرداخت",
+        confirmLoading = confirmLoading,
+        onConfirm = {
+            if (refNumberText.trim().isBlank()) {
+                showRefError = true
+            } else {
+                onSubmit(selectedMethod, refNumberText.trim(), notesText.trim())
+            }
+        },
+        onDismissRequest = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
+            Text(
+                text = "مبلغ قابل پرداخت: ${PersianFormatter.formatTomans(order.totalAmount)} $currencyUnit",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            HorizontalDivider()
+
+            Text(
+                text = "روش پرداخت:",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(methods.size) { idx ->
+                    val (method, label) = methods[idx]
+                    FilterChip(
+                        selected = selectedMethod == method,
+                        onClick = { selectedMethod = method },
+                        label = { Text(label, style = MaterialTheme.typography.bodySmall) }
+                    )
+                }
+            }
+
+            RestoTextField(
+                value = refNumberText,
+                onValueChange = {
+                    refNumberText = it
+                    if (showRefError && it.trim().isNotBlank()) {
+                        showRefError = false
+                    }
+                },
+                label = "شماره رسید / پیگیری (کارت به کارت / حواله) *",
+                placeholder = "مثلاً: ۱۲۳۴۵۶۷۸۹۰",
+                errorText = if (showRefError) "وارد کردن شماره رسید، کارت به کارت یا حواله الزامی است" else null
+            )
+
+            RestoTextField(
+                value = notesText,
+                onValueChange = { notesText = it },
+                label = "توضیحات تکمیلی (اختیاری)",
+                placeholder = "مثلاً: واریز به حساب ملی"
             )
         }
     }

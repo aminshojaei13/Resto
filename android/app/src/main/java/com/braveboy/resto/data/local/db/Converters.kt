@@ -116,17 +116,19 @@ class Converters {
     fun toPaymentStatus(value: String): PaymentStatus = try {
         PaymentStatus.valueOf(value.uppercase())
     } catch (_: Exception) {
-        PaymentStatus.PAID
+        PaymentStatus.PENDING
     }
 
     @TypeConverter
     fun fromFulfillmentStatus(value: FulfillmentStatus): String = value.name
 
     @TypeConverter
-    fun toFulfillmentStatus(value: String): FulfillmentStatus = try {
-        FulfillmentStatus.valueOf(value.uppercase())
-    } catch (_: Exception) {
-        FulfillmentStatus.COMPLETED
+    fun toFulfillmentStatus(value: String): FulfillmentStatus = when (value.uppercase()) {
+        "NEW", "PENDING" -> FulfillmentStatus.PENDING
+        "PREPARING", "PROCESSING" -> FulfillmentStatus.PROCESSING
+        "COMPLETED" -> FulfillmentStatus.COMPLETED
+        "CANCELLED" -> FulfillmentStatus.CANCELLED
+        else -> FulfillmentStatus.PENDING
     }
 
     @TypeConverter

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.braveboy.resto.data.model.FulfillmentStatus
+import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.TenantState
@@ -164,6 +165,44 @@ class SalesOrdersViewModel(
                 }
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در تغییر وضعیت: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun confirmOrderPayment(
+        orderId: String,
+        paymentMethod: PaymentMethod,
+        referenceNumber: String,
+        notes: String
+    ) {
+        val cleanRef = referenceNumber.trim()
+        val cleanNotes = notes.trim()
+        if (cleanRef.isBlank()) {
+            _snackbarMessage.value = "لطفاً شماره رسید، کارت به کارت یا حواله را وارد کنید"
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                salesOrderRepository.confirmOrderPayment(orderId, paymentMethod, cleanRef, cleanNotes)
+                _snackbarMessage.value = "پرداخت سفارش با شماره پیگیری $cleanRef تایید و ثبت شد"
+
+                _selectedOrderForDetail.value?.let { current ->
+                    if (current.id == orderId) {
+                        val refNote = "شماره پیگیری/رسید: $cleanRef"
+                        val combinedNote = listOfNotNull(current.notes.ifBlank { null }, refNote, cleanNotes.ifBlank { null })
+                            .joinToString(" | ")
+                        _selectedOrderForDetail.value = current.copy(
+                            paymentStatus = PaymentStatus.PAID,
+                            paymentMethod = paymentMethod,
+                            notes = combinedNote
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در تایید پرداخت: ${e.localizedMessage}"
             } finally {
                 _isSaving.value = false
             }

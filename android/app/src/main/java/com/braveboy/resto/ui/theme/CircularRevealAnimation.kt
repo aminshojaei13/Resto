@@ -7,7 +7,6 @@ import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,8 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -65,26 +62,24 @@ private fun Transition<Boolean>.CircularReveal(
     content: @Composable (targetState: Boolean) -> Unit,
 ) {
     var offset: Offset? by remember { mutableStateOf(null) }
-    val currentlyVisible = remember { mutableStateListOf<Boolean>().apply { add(false) } }
+    val currentlyVisible = remember { mutableStateListOf<Boolean>().apply { add(currentState) } }
     val contentMap = remember {
         mutableMapOf<Boolean, @Composable () -> Unit>()
     }
-    if (currentState == targetState) {
-        // If not animating, just display the current state
-        if (currentlyVisible.size != 1 || currentlyVisible[0] != targetState) {
-            contentMap.clear()
+
+    LaunchedEffect(currentState, targetState, isRunning) {
+        if (currentState == targetState && !isRunning) {
+            if (currentlyVisible.size != 1 || currentlyVisible.firstOrNull() != targetState) {
+                currentlyVisible.clear()
+                currentlyVisible.add(targetState)
+                contentMap.keys.retainAll { it == targetState }
+            }
         }
     }
+
     if (!contentMap.contains(targetState)) {
-        // Replace target with the same key if any
-        val replacementId = currentlyVisible.indexOfFirst {
-            it == targetState
-        }
-        if (replacementId == -1) {
-            currentlyVisible.add(targetState)
-        } else {
-            currentlyVisible[replacementId] = targetState
-        }
+        currentlyVisible.remove(targetState)
+        currentlyVisible.add(targetState)
         contentMap.clear()
         currentlyVisible.fastForEach { stateForContent ->
             contentMap[stateForContent] = {
@@ -97,14 +92,8 @@ private fun Transition<Boolean>.CircularReveal(
                     if (targetedContent) 1f else 0f
                 }
 
-                val focusRequester = remember { FocusRequester() }
-                LaunchedEffect(targetState) {
-                    focusRequester.requestFocus()
-                }
                 Box(
                     modifier = Modifier
-                        .focusable()
-                        .focusRequester(focusRequester)
                         .circularReveal(progress = progress, offset = offset)
                 ) {
                     content(stateForContent)
