@@ -8,6 +8,7 @@ import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Supplier
 import com.braveboy.resto.data.model.TenantState
+import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.PurchaseReceiveResult
 import com.braveboy.resto.data.repository.PurchaseRepository
@@ -36,6 +37,12 @@ class PurchasesViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TenantState()
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val warehouses: StateFlow<List<Warehouse>> = tenantState.flatMapLatest { state ->
+        if (state.activeStoreId.isNotBlank()) tenantRepository.getWarehousesForStore(state.activeStoreId)
+        else kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -161,6 +168,12 @@ class PurchasesViewModel(
         }
     }
 
+    private val _lastCreatedSupplier = MutableStateFlow<Supplier?>(null)
+    val lastCreatedSupplier: StateFlow<Supplier?> = _lastCreatedSupplier.asStateFlow()
+
+    private val _lastCreatedProduct = MutableStateFlow<Product?>(null)
+    val lastCreatedProduct: StateFlow<Product?> = _lastCreatedProduct.asStateFlow()
+
     fun addSupplier(name: String, email: String, phone: String, address: String) {
         viewModelScope.launch {
             _isSaving.value = true
@@ -175,9 +188,47 @@ class PurchasesViewModel(
                     address = address
                 )
                 supplierRepository.addSupplier(newSupplier)
-                _snackbarMessage.value = "فروشنده جدید با موفقیت ثبت شد"
+                _lastCreatedSupplier.value = newSupplier
+                _snackbarMessage.value = "فروشنده '${newSupplier.name}' ثبت و انتخاب شد"
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در ثبت فروشنده: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun addProduct(
+        name: String,
+        sku: String,
+        barcode: String,
+        category: String,
+        unit: String,
+        description: String,
+        warehouseId: String,
+        imageUrl: String
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val state = tenantState.value
+                val newProduct = Product(
+                    orgId = state.activeOrgId,
+                    name = name,
+                    sku = sku,
+                    barcode = barcode,
+                    price = 0.0,
+                    costPrice = 0.0,
+                    category = category,
+                    unit = unit,
+                    description = description,
+                    imageUrl = imageUrl
+                )
+                productRepository.addProduct(newProduct, initialStock = 0, warehouseId = warehouseId)
+                _lastCreatedProduct.value = newProduct
+                _snackbarMessage.value = "کالای '${newProduct.name}' تعریف و انتخاب شد"
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در تعریف کالا: ${e.localizedMessage}"
             } finally {
                 _isSaving.value = false
             }

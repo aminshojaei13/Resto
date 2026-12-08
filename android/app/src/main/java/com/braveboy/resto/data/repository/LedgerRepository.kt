@@ -6,13 +6,11 @@ import com.braveboy.resto.data.local.db.dao.ProductDao
 import com.braveboy.resto.data.local.db.dao.SalesOrderDao
 import com.braveboy.resto.data.local.db.entity.SalesOrderEntity
 import com.braveboy.resto.data.local.db.entity.toEntity
+import com.braveboy.resto.data.model.LedgerEntry
+import com.braveboy.resto.data.model.MetricsSummary
 import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.domain.report.CostLine
 import com.braveboy.resto.domain.report.ProfitMath
-import com.braveboy.resto.data.model.LedgerCategory
-import com.braveboy.resto.data.model.LedgerEntry
-import com.braveboy.resto.data.model.LedgerType
-import com.braveboy.resto.data.model.MetricsSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -37,9 +35,9 @@ class LedgerRepositoryImpl(
         for (entry in entries) {
             val isDuplicate = result.any { existing ->
                 existing.category == entry.category &&
-                existing.type == entry.type &&
-                kotlin.math.abs(existing.amount - entry.amount) < 0.01 &&
-                kotlin.math.abs(existing.createdAt - entry.createdAt) < 60_000L
+                        existing.type == entry.type &&
+                        kotlin.math.abs(existing.amount - entry.amount) < 0.01 &&
+                        kotlin.math.abs(existing.createdAt - entry.createdAt) < 60_000L
             }
             if (!isDuplicate) {
                 result.add(entry)
@@ -98,7 +96,12 @@ class LedgerRepositoryImpl(
             val cogsOf: (List<SalesOrderEntity>) -> Long = { list ->
                 ProfitMath.cogs(
                     lines = list.flatMap { order ->
-                        order.items.map { CostLine(productId = it.productId, quantity = it.quantity) }
+                        order.items.map {
+                            CostLine(
+                                productId = it.productId,
+                                quantity = it.quantity
+                            )
+                        }
                     },
                     costByProductId = costByProductId
                 ).cogsToman
@@ -109,7 +112,8 @@ class LedgerRepositoryImpl(
             val todayRevenue = todayOrders.sumOf { it.totalAmount }
 
             val thisMonthOrders = orders.filter { it.createdAt >= startOfThisMonth }
-            val lastMonthOrders = orders.filter { it.createdAt >= startOfLastMonth && it.createdAt < startOfThisMonth }
+            val lastMonthOrders =
+                orders.filter { it.createdAt >= startOfLastMonth && it.createdAt < startOfThisMonth }
 
             val thisMonthOrdersCount = thisMonthOrders.size
             val lastMonthOrdersCount = lastMonthOrders.size
@@ -144,7 +148,8 @@ class LedgerRepositoryImpl(
                 )
             )
 
-            val thisMonthExpenses = expenses.filter { it.createdAt >= startOfThisMonth }.sumOf { it.amount }
+            val thisMonthExpenses =
+                expenses.filter { it.createdAt >= startOfThisMonth }.sumOf { it.amount }
             val lastMonthExpenses = expenses
                 .filter { it.createdAt >= startOfLastMonth && it.createdAt < startOfThisMonth }
                 .sumOf { it.amount }
@@ -175,7 +180,8 @@ class LedgerRepositoryImpl(
             }
 
             val totalInventoryItems = products.sumOf { it.toDomain().getTotalStock() }
-            val totalInventoryValue = products.sumOf { it.toDomain().getTotalStock() * it.costPrice }
+            val totalInventoryValue =
+                products.sumOf { it.toDomain().getTotalStock() * it.costPrice }
             val lowStockCount = products.count { it.toDomain().getTotalStock() < 10 }
 
             MetricsSummary(

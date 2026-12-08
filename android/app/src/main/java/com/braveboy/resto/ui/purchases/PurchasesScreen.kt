@@ -215,14 +215,22 @@ fun PurchasesScreen(
 
     // Create Purchase Dialog
     var isAddSupplierDialogOpen by remember { mutableStateOf(false) }
+    var isAddProductDialogOpen by remember { mutableStateOf(false) }
+
+    val lastCreatedSupplier by viewModel.lastCreatedSupplier.collectAsState()
+    val lastCreatedProduct by viewModel.lastCreatedProduct.collectAsState()
+    val warehouses by viewModel.warehouses.collectAsState()
 
     if (isCreatePurchaseDialogOpen) {
         CreatePurchaseDialog(
             suppliers = suppliers,
             products = products,
             currencyUnit = currencyUnit,
+            lastCreatedSupplier = lastCreatedSupplier,
+            lastCreatedProduct = lastCreatedProduct,
             confirmLoading = isSaving,
             onAddSupplierClick = { isAddSupplierDialogOpen = true },
+            onAddProductClick = { isAddProductDialogOpen = true },
             onSubmit = { supplierId, supplierName, items ->
                 viewModel.createPurchase(
                     supplierId = supplierId,
@@ -245,6 +253,19 @@ fun PurchasesScreen(
             },
             onDismiss = { isAddSupplierDialogOpen = false },
             confirmLoading = isSaving
+        )
+    }
+
+    if (isAddProductDialogOpen) {
+        com.braveboy.resto.ui.inventory.AddProductDialog(
+            warehouses = warehouses,
+            activeWarehouseId = tenantState.activeWarehouseId,
+            onSubmit = { name, sku, barcode, price, costPrice, category, unit, description, warehouseId, imageUrl ->
+                viewModel.addProduct(name, sku, barcode, category, unit, description, warehouseId, imageUrl)
+                isAddProductDialogOpen = false
+            },
+            onDismiss = { isAddProductDialogOpen = false },
+            currencyUnit = currencyUnit
         )
     }
 
@@ -385,16 +406,19 @@ fun CreatePurchaseDialog(
     suppliers: List<Supplier>,
     products: List<Product>,
     currencyUnit: String,
+    lastCreatedSupplier: Supplier? = null,
+    lastCreatedProduct: Product? = null,
     onSubmit: (supplierId: String, supplierName: String, items: List<PurchaseItem>) -> Unit,
     onDismiss: () -> Unit,
     onAddSupplierClick: () -> Unit = {},
+    onAddProductClick: () -> Unit = {},
     confirmLoading: Boolean = false
 ) {
     val unnamedSupplierText = stringResource(R.string.unnamed_supplier)
-    var selectedSupplier by remember { mutableStateOf<Supplier?>(null) }
+    var selectedSupplier by remember { mutableStateOf<Supplier?>(lastCreatedSupplier) }
     var supplierDropdownExpanded by remember { mutableStateOf(false) }
 
-    var selectedProduct by remember { mutableStateOf(products.firstOrNull()) }
+    var selectedProduct by remember { mutableStateOf(lastCreatedProduct ?: products.firstOrNull()) }
     var productDropdownExpanded by remember { mutableStateOf(false) }
 
     var quantityText by remember { mutableStateOf("10") }
@@ -403,6 +427,20 @@ fun CreatePurchaseDialog(
     }
     var newSalePriceText by remember(selectedProduct) {
         mutableStateOf(selectedProduct?.price?.toLong()?.toString() ?: "0")
+    }
+
+    LaunchedEffect(lastCreatedSupplier) {
+        if (lastCreatedSupplier != null) {
+            selectedSupplier = lastCreatedSupplier
+        }
+    }
+
+    LaunchedEffect(lastCreatedProduct) {
+        if (lastCreatedProduct != null) {
+            selectedProduct = lastCreatedProduct
+            unitCostText = lastCreatedProduct.costPrice.toLong().toString()
+            newSalePriceText = lastCreatedProduct.price.toLong().toString()
+        }
     }
 
     var purchaseDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -581,6 +619,34 @@ fun CreatePurchaseDialog(
                             }
                         )
                     }
+
+                    HorizontalDivider()
+
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "افزودن کالای جدید...",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        },
+                        onClick = {
+                            productDropdownExpanded = false
+                            onAddProductClick()
+                        }
+                    )
                 }
             }
 

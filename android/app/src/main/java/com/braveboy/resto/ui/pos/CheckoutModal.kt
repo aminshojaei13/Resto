@@ -322,6 +322,8 @@ fun CheckoutSheetContent(
             val profitColor =
                 if (isProfit) RestoTheme.colors.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
 
+            Spacer(modifier = Modifier.height(4.dp))
+
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = if (isProfit) RestoTheme.colors.successContainer else MaterialTheme.colorScheme.errorContainer
@@ -365,8 +367,6 @@ fun CheckoutSheetContent(
                     )
 
                     if (margin != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-
                         Text(
                             text = "حاشیهٔ سود: ${toPersianDigits((margin * 100).roundToInt())}٪",
                             style = MaterialTheme.typography.bodySmall,
@@ -376,8 +376,6 @@ fun CheckoutSheetContent(
                     }
 
                     if (preview.hasEstimatedCost) {
-                        Spacer(modifier = Modifier.height(4.dp))
-
                         Text(
                             text = "خرید ${toPersianDigits(preview.estimatedLinesCount)} ردیف تخمینی است؛ سود دقیق نیست",
                             style = MaterialTheme.typography.labelSmall,
