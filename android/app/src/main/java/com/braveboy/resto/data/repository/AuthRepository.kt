@@ -162,6 +162,7 @@ class AuthRepositoryImpl(
             syncUserMemberships(user)
             tenantPreferences.setActiveTenant(orgId, storeId, warehouseId)
             tenantPreferences.setUserInfo(userId, cleanOwnerName, "admin")
+            tenantPreferences.setStoreName(cleanStoreName)
             NetworkModule.setTenantContext(orgId, storeId)
 
             AuthResult.Success(user)

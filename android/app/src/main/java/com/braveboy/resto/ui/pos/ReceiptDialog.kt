@@ -2,7 +2,6 @@ package com.braveboy.resto.ui.pos
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.WebView
@@ -42,21 +41,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.net.toUri
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.ui.theme.RestoTheme
@@ -82,15 +79,25 @@ fun ReceiptDialog(
     val rawInvoiceNumber = order.orderNumber.ifBlank { invoiceNumber?.toString() ?: "" }
     val displayInvoiceNumber = toPersianDigits(rawInvoiceNumber)
 
-    val shareText = remember(order, currencyUnit, rawInvoiceNumber) {
+    val effectiveStoreName = remember(storeName) {
+        storeName.trim().ifBlank { "فروشگاه" }
+    }
+
+    val shareText = remember(order, currencyUnit, rawInvoiceNumber, effectiveStoreName) {
         val sb = StringBuilder()
-        sb.appendLine("🧾 فاکتور رسمی Resto")
+        sb.appendLine("🧾 فاکتور رسمی $effectiveStoreName")
         sb.appendLine("شماره فاکتور: $displayInvoiceNumber")
         sb.appendLine("تاریخ: $dateStr")
         sb.appendLine("مشتری: ${order.customerName}")
         sb.appendLine("-------------------------")
         order.items.forEach { item ->
-            sb.appendLine("• ${item.productName} (${toPersianDigits(item.quantity)} عدد): ${formatTomans(item.totalPrice)} $currencyUnit")
+            sb.appendLine(
+                "• ${item.productName} (${toPersianDigits(item.quantity)} عدد): ${
+                    formatTomans(
+                        item.totalPrice
+                    )
+                } $currencyUnit"
+            )
         }
         sb.appendLine("-------------------------")
         if (order.discountAmount > 0) {
@@ -116,7 +123,7 @@ fun ReceiptDialog(
     fun sendSmsToCustomer() {
         val targetPhone = customerPhone.ifBlank { "" }
         val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("smsto:$targetPhone")
+            data = "smsto:$targetPhone".toUri()
             putExtra("sms_body", shareText)
         }
         try {
@@ -127,18 +134,21 @@ fun ReceiptDialog(
     }
 
     fun printReceiptHtml() {
-        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+        val printManager =
+            context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
         val jobName = "Resto_Receipt_$rawInvoiceNumber"
 
         val itemsHtml = StringBuilder()
         order.items.forEach { item ->
-            itemsHtml.append("""
+            itemsHtml.append(
+                """
                 <tr>
                     <td style="text-align: right; padding: 4px 0;">${item.productName}</td>
                     <td style="text-align: center; padding: 4px 0;">${toPersianDigits(item.quantity)}</td>
                     <td style="text-align: left; padding: 4px 0;">${formatTomans(item.totalPrice)} $currencyUnit</td>
                 </tr>
-            """.trimIndent())
+            """.trimIndent()
+            )
         }
 
         val htmlContent = """
@@ -196,11 +206,17 @@ fun ReceiptDialog(
                 </style>
             </head>
             <body>
-                <div class="title">فاکتور رسمی فروشگاه</div>
-                <div class="subtitle">شماره فاکتور: $displayInvoiceNumber</div>
+                <div class="title">$effectiveStoreName</div>
+                <div class="subtitle">فاکتور رسمی فروشگاه • شماره: $displayInvoiceNumber</div>
                 <div class="info-row">تاریخ: $dateStr</div>
                 <div class="info-row">مشتری: ${order.customerName}</div>
-                ${if (customerPhone.isNotBlank()) "<div class=\"info-row\">تلفن: ${toPersianDigits(customerPhone)}</div>" else ""}
+                ${
+            if (customerPhone.isNotBlank()) "<div class=\"info-row\">تلفن: ${
+                toPersianDigits(
+                    customerPhone
+                )
+            }</div>" else ""
+        }
                 <div class="divider"></div>
                 <table>
                     <thead>
@@ -218,7 +234,13 @@ fun ReceiptDialog(
                 <div class="info-row" style="display: flex; justify-content: space-between;">
                     <span>جمع کل: ${formatTomans(order.subtotal)} $currencyUnit</span>
                 </div>
-                ${if (order.discountAmount > 0) "<div class=\"info-row\">تخفیف: -${formatTomans(order.discountAmount)} $currencyUnit</div>" else ""}
+                ${
+            if (order.discountAmount > 0) "<div class=\"info-row\">تخفیف: -${
+                formatTomans(
+                    order.discountAmount
+                )
+            } $currencyUnit</div>" else ""
+        }
                 ${if (order.taxAmount > 0) "<div class=\"info-row\">مالیات: ${formatTomans(order.taxAmount)} $currencyUnit</div>" else ""}
                 <div class="total-row" style="display: flex; justify-content: space-between;">
                     <span>مبلغ پرداختی: ${formatTomans(order.totalAmount)} $currencyUnit</span>
@@ -303,27 +325,27 @@ fun ReceiptDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            // Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = storeName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false
+                            )
+                            //Spacer(modifier = Modifier.height(2.dp))
+                            /*CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 Text(
-                                    text = storeName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    text = "پشتیبانی: $storePhone",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     softWrap = false
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                    Text(
-                                        text = "پشتیبانی: $storePhone",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
                             }
+                        }*/
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
@@ -487,8 +509,19 @@ fun ReceiptDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("جمع کل فاکتور:", style = MaterialTheme.typography.bodyMedium, maxLines = 1, softWrap = false)
-                            Text("${formatTomans(order.subtotal)} $currencyUnit", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text(
+                                "جمع کل فاکتور:",
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                "${formatTomans(order.subtotal)} $currencyUnit",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
 
                         if (order.discountAmount > 0) {
@@ -498,8 +531,21 @@ fun ReceiptDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("تخفیف:", style = MaterialTheme.typography.bodyMedium, color = RestoTheme.colors.success, maxLines = 1, softWrap = false)
-                                Text("-${formatTomans(order.discountAmount)} $currencyUnit", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = RestoTheme.colors.success, maxLines = 1, softWrap = false)
+                                Text(
+                                    "تخفیف:",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = RestoTheme.colors.success,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    "-${formatTomans(order.discountAmount)} $currencyUnit",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = RestoTheme.colors.success,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
 
@@ -510,8 +556,19 @@ fun ReceiptDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("مالیات بر ارزش افزوده:", style = MaterialTheme.typography.bodyMedium, maxLines = 1, softWrap = false)
-                                Text("${formatTomans(order.taxAmount)} $currencyUnit", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                Text(
+                                    "مالیات بر ارزش افزوده:",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                Text(
+                                    "${formatTomans(order.taxAmount)} $currencyUnit",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
 
@@ -522,8 +579,18 @@ fun ReceiptDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("خرید تمام‌شده:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                Text("${formatTomans((saleCogs ?: 0L).toDouble())} $currencyUnit", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(
+                                    "خرید تمام‌شده:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "${formatTomans((saleCogs ?: 0L).toDouble())} $currencyUnit",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
@@ -531,8 +598,19 @@ fun ReceiptDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("سود این فاکتور:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                Text("${formatTomans((saleProfit ?: 0L).toDouble())} $currencyUnit", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = RestoTheme.colors.success, maxLines = 1)
+                                Text(
+                                    "سود این فاکتور:",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "${formatTomans((saleProfit ?: 0L).toDouble())} $currencyUnit",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = RestoTheme.colors.success,
+                                    maxLines = 1
+                                )
                             }
                         }
 
@@ -614,7 +692,11 @@ fun ReceiptDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(imageVector = Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("پیامک", fontSize = 13.sp, maxLines = 1, softWrap = false)
                         }
@@ -630,7 +712,11 @@ fun ReceiptDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(imageVector = Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("اشتراک", fontSize = 13.sp, maxLines = 1, softWrap = false)
                         }
@@ -646,9 +732,18 @@ fun ReceiptDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(imageVector = Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Print,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.print), fontSize = 13.sp, maxLines = 1, softWrap = false)
+                            Text(
+                                stringResource(R.string.print),
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -660,7 +755,12 @@ fun ReceiptDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(stringResource(R.string.new_sale), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    Text(
+                        stringResource(R.string.new_sale),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }

@@ -402,6 +402,7 @@ fun PosScreen(
             ReceiptDialog(
                 order = order,
                 customerPhone = selectedCustomer?.phone ?: customerPhone,
+                storeName = tenantState.storeName.ifBlank { tenantState.userName.ifBlank { "فروشگاه" } },
                 onDismiss = {
                     customerPhone = ""
                     customerName = ""

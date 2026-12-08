@@ -38,6 +38,7 @@ class TenantPreferences(private val context: Context) {
         val FINANCIAL_OUTFLOW_CATEGORIES = stringSetPreferencesKey("financial_outflow_categories")
         val CURRENCY_UNIT = stringPreferencesKey("currency_unit")
         val CURRENCY_RATE = stringPreferencesKey("currency_rate")
+        val STORE_NAME = stringPreferencesKey("store_name")
     }
 
     val currencyUnit: Flow<String> = context.tenantDataStore.data.map { prefs ->
@@ -173,9 +174,16 @@ class TenantPreferences(private val context: Context) {
             userName = prefs[PreferenceKeys.USER_NAME] ?: "",
             userRole = prefs[PreferenceKeys.USER_ROLE] ?: "",
             userAvatarUrl = prefs[PreferenceKeys.USER_AVATAR_URL] ?: "",
+            storeName = prefs[PreferenceKeys.STORE_NAME]?.ifBlank { null } ?: "فروشگاه",
             language = prefs[PreferenceKeys.LANGUAGE] ?: "fa",
             isLoggedIn = userId.isNotBlank() || orgId.isNotBlank()
         )
+    }
+
+    suspend fun setStoreName(storeName: String) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.STORE_NAME] = storeName.trim()
+        }
     }
 
     suspend fun setUserAvatarUrl(avatarUrl: String) {

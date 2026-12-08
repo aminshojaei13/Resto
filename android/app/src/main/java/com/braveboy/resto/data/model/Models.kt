@@ -71,6 +71,7 @@ data class TenantState(
     val userName: String = "",
     val userRole: String = "",
     val userAvatarUrl: String = "",
+    val storeName: String = "",
     val language: String = "fa",
     val isLoggedIn: Boolean = false
 )

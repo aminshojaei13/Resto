@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -77,6 +78,7 @@ fun SettingsScreen(
     onExportBackupToUri: (Uri) -> Unit = {},
     onRestoreBackupFromUri: (Uri) -> Unit = {},
     onUpdateTaxRate: (Double) -> Unit = {},
+    onUpdateStoreName: (String) -> Unit = {},
     onUpdateCurrencyUnit: (String) -> Unit = {},
     onConvertDataAndCurrency: (targetUnit: String, multiplier: Double) -> Unit = { _, _ -> },
     onLogout: () -> Unit = {},
@@ -95,6 +97,7 @@ fun SettingsScreen(
         onExportBackupToUri = onExportBackupToUri,
         onRestoreBackupFromUri = onRestoreBackupFromUri,
         onUpdateTaxRate = onUpdateTaxRate,
+        onUpdateStoreName = onUpdateStoreName,
         onUpdateCurrencyUnit = onUpdateCurrencyUnit,
         onConvertDataAndCurrency = onConvertDataAndCurrency,
         onLogout = onLogout,
@@ -116,6 +119,7 @@ fun SettingsScreenContent(
     onExportBackupToUri: (Uri) -> Unit = {},
     onRestoreBackupFromUri: (Uri) -> Unit = {},
     onUpdateTaxRate: (Double) -> Unit = {},
+    onUpdateStoreName: (String) -> Unit = {},
     onUpdateCurrencyUnit: (String) -> Unit = {},
     onConvertDataAndCurrency: (targetUnit: String, multiplier: Double) -> Unit = { _, _ -> },
     onLogout: () -> Unit = {},
@@ -125,6 +129,8 @@ fun SettingsScreenContent(
 ) {
     var isTaxDialogOpened by remember { mutableStateOf(false) }
     var isCurrencyDialogOpened by remember { mutableStateOf(false) }
+    var isStoreNameDialogOpened by remember { mutableStateOf(false) }
+    var storeNameInputText by remember { mutableStateOf(tenantState.storeName) }
     var taxRateInputText by remember {
         mutableStateOf(
             if (currentTaxRate % 1.0 == 0.0) currentTaxRate.toInt()
@@ -231,8 +237,20 @@ fun SettingsScreenContent(
                 RestoCard {
                     Column {
                         RestoListItem(
-                            title = "شعبه",
-                            subtitle = "اطلاعات شعبه فعال شما",
+                            title = "نام رسمی فروشگاه",
+                            subtitle = tenantState.storeName.ifBlank { "فروشگاه" },
+                            leadingIcon = Icons.Rounded.Storefront,
+                            onClick = {
+                                storeNameInputText = tenantState.storeName.ifBlank { "فروشگاه" }
+                                isStoreNameDialogOpened = true
+                            }
+                        )
+
+                        HorizontalDivider()
+
+                        RestoListItem(
+                            title = "تغییر شعبه فعال",
+                            subtitle = "سازمان و شعبه‌ای را که می‌خواهید استفاده کنید انتخاب کنید",
                             leadingIcon = Icons.Rounded.Storefront,
                             onClick = onOpenTenantSwitcher
                         )
@@ -378,6 +396,36 @@ fun SettingsScreenContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+        }
+
+        if (isStoreNameDialogOpened) {
+            RestoDialog(
+                title = "ویرایش نام فروشگاه / کسب‌وکار",
+                confirmText = "ثبت و ذخیره",
+                onConfirm = {
+                    if (storeNameInputText.isNotBlank()) {
+                        onUpdateStoreName(storeNameInputText.trim())
+                        isStoreNameDialogOpened = false
+                    }
+                },
+                confirmEnabled = storeNameInputText.isNotBlank(),
+                onDismissRequest = { isStoreNameDialogOpened = false }
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
+                    Text(
+                        text = "نام رسمی فروشگاه یا کسب‌وکار خود را برای درج در بالای فاکتورها، رسیدها و پیام‌ها وارد کنید:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    RestoTextField(
+                        value = storeNameInputText,
+                        onValueChange = { storeNameInputText = it },
+                        label = "نام فروشگاه / کسب‌وکار",
+                        placeholder = "مثلاً: فروشگاه مواد غذایی علوی"
+                    )
                 }
             }
         }

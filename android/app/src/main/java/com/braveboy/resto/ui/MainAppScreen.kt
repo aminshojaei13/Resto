@@ -430,6 +430,11 @@ fun MainAppScreen(
                                         tenantPreferences.setDefaultTaxRate(rate)
                                     }
                                 },
+                                onUpdateStoreName = { name ->
+                                    coroutineScope.launch {
+                                        tenantPreferences.setStoreName(name)
+                                    }
+                                },
                                 onUpdateCurrencyUnit = { unit ->
                                     coroutineScope.launch {
                                         tenantPreferences.setCurrencyUnit(unit)
@@ -473,7 +478,8 @@ fun MainAppScreen(
                                         val result = LocalBackupManager.restoreBackupFromUri(
                                             context = context,
                                             uri = uri,
-                                            database = database
+                                            database = database,
+                                            tenantPreferences = tenantPreferences
                                         )
                                         isBackupInProgress = false
                                         result.fold(

@@ -322,7 +322,8 @@ object LocalBackupManager {
     suspend fun restoreBackupFromUri(
         context: Context,
         uri: Uri,
-        database: AppDatabase
+        database: AppDatabase,
+        tenantPreferences: TenantPreferences? = null
     ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         try {
             val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
@@ -361,6 +362,47 @@ object LocalBackupManager {
             if (!isRestoFile) {
                 return@withContext Result.failure(Exception("فرمت فایل غیرمجاز است. این فایل متعلق به پشتیبان سیستم Resto نیست."))
             }
+
+            val activeTenantState = tenantPreferences?.tenantState?.firstOrNull()
+            var targetOrgId = activeTenantState?.activeOrgId.orEmpty()
+            var targetStoreId = activeTenantState?.activeStoreId.orEmpty()
+            var targetWarehouseId = activeTenantState?.activeWarehouseId.orEmpty()
+
+            if (rootObj.has("tenantInfo")) {
+                val info = rootObj.optJSONObject("tenantInfo")
+                if (info != null) {
+                    val bOrgId = info.optString("orgId")
+                    val bStoreId = info.optString("storeId")
+                    val bWhId = info.optString("warehouseId")
+                    if (bOrgId.isNotBlank()) targetOrgId = bOrgId
+                    if (bStoreId.isNotBlank()) targetStoreId = bStoreId
+                    if (bWhId.isNotBlank()) targetWarehouseId = bWhId
+                }
+            }
+
+            // Fallbacks from organizations/stores/warehouses in backup
+            if (targetOrgId.isBlank() && rootObj.has("organizations")) {
+                val orgsArr = rootObj.optJSONArray("organizations")
+                if (orgsArr != null && orgsArr.length() > 0) {
+                    targetOrgId = orgsArr.getJSONObject(0).optString("id")
+                }
+            }
+            if (targetStoreId.isBlank() && rootObj.has("stores")) {
+                val storesArr = rootObj.optJSONArray("stores")
+                if (storesArr != null && storesArr.length() > 0) {
+                    targetStoreId = storesArr.getJSONObject(0).optString("id")
+                }
+            }
+            if (targetWarehouseId.isBlank() && rootObj.has("warehouses")) {
+                val whsArr = rootObj.optJSONArray("warehouses")
+                if (whsArr != null && whsArr.length() > 0) {
+                    targetWarehouseId = whsArr.getJSONObject(0).optString("id")
+                }
+            }
+
+            if (targetOrgId.isBlank()) targetOrgId = activeTenantState?.activeOrgId?.ifBlank { "org_local_default" } ?: "org_local_default"
+            if (targetStoreId.isBlank()) targetStoreId = activeTenantState?.activeStoreId?.ifBlank { "store_local_default" } ?: "store_local_default"
+            if (targetWarehouseId.isBlank()) targetWarehouseId = activeTenantState?.activeWarehouseId?.ifBlank { "wh_local_default" } ?: "wh_local_default"
 
             var productsRestored = 0
             var salesOrdersRestored = 0
@@ -458,7 +500,7 @@ object LocalBackupManager {
                     productEntities.add(
                         ProductEntity(
                             id = p.optString("id"),
-                            orgId = p.optString("orgId"),
+                            orgId = p.optString("orgId").ifBlank { targetOrgId },
                             sku = p.optString("sku"),
                             barcode = p.optString("barcode"),
                             name = p.optString("name"),
@@ -509,9 +551,9 @@ object LocalBackupManager {
                         SalesOrderEntity(
                             id = o.optString("id"),
                             orderNumber = o.optString("orderNumber"),
-                            orgId = o.optString("orgId"),
-                            storeId = o.optString("storeId"),
-                            warehouseId = o.optString("warehouseId"),
+                            orgId = o.optString("orgId").ifBlank { targetOrgId },
+                            storeId = o.optString("storeId").ifBlank { targetStoreId },
+                            warehouseId = o.optString("warehouseId").ifBlank { targetWarehouseId },
                             customerId = o.optString("customerId").ifBlank { null },
                             customerName = o.optString("customerName", "بدون نام"),
                             items = orderItems,
@@ -543,7 +585,7 @@ object LocalBackupManager {
                     customerEntities.add(
                         CustomerEntity(
                             id = c.optString("id"),
-                            orgId = c.optString("orgId"),
+                            orgId = c.optString("orgId").ifBlank { targetOrgId },
                             name = c.optString("name"),
                             phone = c.optString("phone"),
                             email = c.optString("email"),
@@ -570,7 +612,7 @@ object LocalBackupManager {
                     supplierEntities.add(
                         SupplierEntity(
                             id = s.optString("id"),
-                            orgId = s.optString("orgId"),
+                            orgId = s.optString("orgId").ifBlank { targetOrgId },
                             name = s.optString("name"),
                             phone = s.optString("phone"),
                             email = s.optString("email"),
@@ -613,9 +655,9 @@ object LocalBackupManager {
                         PurchaseEntity(
                             id = p.optString("id"),
                             purchaseNumber = p.optString("purchaseNumber"),
-                            orgId = p.optString("orgId"),
-                            storeId = p.optString("storeId"),
-                            warehouseId = p.optString("warehouseId"),
+                            orgId = p.optString("orgId").ifBlank { targetOrgId },
+                            storeId = p.optString("storeId").ifBlank { targetStoreId },
+                            warehouseId = p.optString("warehouseId").ifBlank { targetWarehouseId },
                             supplierId = p.optString("supplierId"),
                             supplierName = p.optString("supplierName"),
                             items = purchaseItemsList,
@@ -642,8 +684,8 @@ object LocalBackupManager {
                     expenseEntities.add(
                         ExpenseEntity(
                             id = e.optString("id"),
-                            orgId = e.optString("orgId"),
-                            storeId = e.optString("storeId"),
+                            orgId = e.optString("orgId").ifBlank { targetOrgId },
+                            storeId = e.optString("storeId").ifBlank { targetStoreId },
                             category = e.optString("category"),
                             amount = e.optDouble("amount", 0.0),
                             paymentMethod = e.optString("paymentMethod", "CASH"),
@@ -670,8 +712,8 @@ object LocalBackupManager {
                     ledgerEntities.add(
                         LedgerEntryEntity(
                             id = l.optString("id"),
-                            orgId = l.optString("orgId"),
-                            storeId = l.optString("storeId"),
+                            orgId = l.optString("orgId").ifBlank { targetOrgId },
+                            storeId = l.optString("storeId").ifBlank { targetStoreId },
                             entryNumber = l.optString("entryNumber"),
                             type = try { LedgerType.valueOf(l.optString("type", "DEBIT")) } catch (_: Exception) { LedgerType.DEBIT },
                             category = try { LedgerCategory.valueOf(l.optString("category", "EXPENSE")) } catch (_: Exception) { LedgerCategory.EXPENSE },
@@ -686,6 +728,14 @@ object LocalBackupManager {
                     database.ledgerDao().insertLedgerEntries(ledgerEntities)
                     ledgerEntriesRestored = ledgerEntities.size
                 }
+            }
+
+            if (tenantPreferences != null && targetOrgId.isNotBlank()) {
+                tenantPreferences.setActiveTenant(
+                    orgId = targetOrgId,
+                    storeId = targetStoreId,
+                    warehouseId = targetWarehouseId
+                )
             }
 
             Result.success(
