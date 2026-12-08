@@ -61,7 +61,7 @@ import com.braveboy.resto.data.local.db.entity.WarehouseEntity
         ExpenseCategoryEntity::class,
         AppSettingsEntity::class
     ],
-    version = 1
+    version = 2
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {

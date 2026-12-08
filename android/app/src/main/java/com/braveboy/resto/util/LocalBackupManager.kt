@@ -156,6 +156,7 @@ object LocalBackupManager {
                             put("warehouseId", o.warehouseId)
                             put("customerId", o.customerId.orEmpty())
                             put("customerName", o.customerName)
+                            put("source", o.source)
                             put("subtotal", o.subtotal)
                             put("discountAmount", o.discountAmount)
                             put("taxAmount", o.taxAmount)
@@ -556,6 +557,7 @@ object LocalBackupManager {
                             warehouseId = o.optString("warehouseId").ifBlank { targetWarehouseId },
                             customerId = o.optString("customerId").ifBlank { null },
                             customerName = o.optString("customerName", "بدون نام"),
+                            source = o.optString("source", "WALK_IN"),
                             items = orderItems,
                             subtotal = o.optDouble("subtotal", 0.0),
                             discountAmount = o.optDouble("discountAmount", 0.0),

@@ -157,7 +157,7 @@ fun TenantSwitcherModal(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 LazyColumn(modifier = Modifier.height(90.dp)) {
-                    items(activeStores) { store ->
+                    items(activeStores.distinct()) { store ->
                         val isSelected = store.id == tenantState.activeStoreId
                         Card(
                             onClick = {
