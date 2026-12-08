@@ -51,6 +51,7 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,7 @@ fun CartPanel(
     onUpdateQuantity: (CartItem, Int) -> Unit,
     onRemoveItem: (String) -> Unit,
     onCheckoutClick: () -> Unit,
+    onOpenCustomerPicker: () -> Unit = {},
     onEditItemPricing: (CartItem, Double, Double, Double) -> Unit = { _, _, _, _ -> },
     layerSplits: Map<String, List<Allocation>> = emptyMap(),
     currencyUnit: String = stringResource(R.string.currency_unit)
@@ -232,7 +234,8 @@ fun CartPanel(
                     onCustomerPhoneChange = onCustomerPhoneChange,
                     customerName = customerName,
                     onCustomerNameChange = onCustomerNameChange,
-                    matchedCustomer = matchedCustomer
+                    matchedCustomer = matchedCustomer,
+                    onOpenCustomerPicker = onOpenCustomerPicker
                 )
             }
 
@@ -644,7 +647,8 @@ fun CartPanelCustomerSection(
     onCustomerPhoneChange: (String) -> Unit,
     customerName: String,
     onCustomerNameChange: (String) -> Unit,
-    matchedCustomer: Customer?
+    matchedCustomer: Customer?,
+    onOpenCustomerPicker: () -> Unit = {}
 ) {
     Card(
         colors = CardDefaults.cardColors(
@@ -700,20 +704,38 @@ fun CartPanelCustomerSection(
             HorizontalDivider()
 
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = "اطلاعات مشتری",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "اطلاعات مشتری",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                TextButton(
+                    onClick = onOpenCustomerPicker,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "+ انتخاب مشتری",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             OutlinedTextField(

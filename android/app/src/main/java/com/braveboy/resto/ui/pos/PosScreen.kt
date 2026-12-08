@@ -45,16 +45,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,7 +69,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.SalesChannel
@@ -82,6 +80,7 @@ import com.braveboy.resto.ui.components.RestoTopBar
 import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
+import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(ExperimentalGetImage::class)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,18 +126,24 @@ fun PosScreen(
         }
     }
 
+    var isCustomerPickerOpen by remember { mutableStateOf(false) }
+    val customerSearchQuery by viewModel.customerSearchQuery.collectAsState()
+
     fun handleCheckoutClick() {
         val phoneClean = customerPhone.trim()
+        val nameClean = customerName.trim()
         if (matchedCustomer != null) {
             viewModel.selectCustomer(matchedCustomer)
             viewModel.openCheckoutModal()
         } else if (phoneClean.isNotBlank()) {
-            val nameClean = customerName.trim().ifBlank { "بی نام" }
-            viewModel.createQuickCustomer(name = nameClean, phone = phoneClean, address = "") {
+            val finalName = nameClean.ifBlank { "مشتری $phoneClean" }
+            viewModel.createQuickCustomer(name = finalName, phone = phoneClean, address = "") {
                 viewModel.openCheckoutModal()
             }
+        } else if (nameClean.isNotBlank()) {
+            viewModel.setCustomGuestName(nameClean)
+            viewModel.openCheckoutModal()
         } else {
-            viewModel.selectCustomer(null)
             viewModel.openCheckoutModal()
         }
     }
@@ -276,6 +281,11 @@ fun PosScreen(
                             modifier = Modifier.weight(1f)
                         )
                     } else {
+                        val cartQuantityMap = remember(cartItems) {
+                            cartItems.groupBy { it.productId }
+                                .mapValues { entry -> entry.value.sumOf { it.quantity } }
+                        }
+
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(if (isExpandedWidth) 3 else 2),
                             horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm),
@@ -287,6 +297,7 @@ fun PosScreen(
                                 ProductCard(
                                     product = product,
                                     activeWarehouseId = tenantState.activeWarehouseId,
+                                    cartQuantity = cartQuantityMap[product.id] ?: 0,
                                     onProductClick = { viewModel.onProductClicked(it) },
                                     currencyUnit = currencyUnit
                                 )
@@ -323,8 +334,14 @@ fun PosScreen(
                             },
                             onRemoveItem = { viewModel.removeFromCart(it) },
                             onCheckoutClick = { handleCheckoutClick() },
+                            onOpenCustomerPicker = { isCustomerPickerOpen = true },
                             onEditItemPricing = { item, newPrice, discountPercent, taxRate ->
-                                viewModel.updateCartItemPricing(item, newPrice, discountPercent, taxRate)
+                                viewModel.updateCartItemPricing(
+                                    item,
+                                    newPrice,
+                                    discountPercent,
+                                    taxRate
+                                )
                             },
                             currencyUnit = currencyUnit
                         )
@@ -357,10 +374,41 @@ fun PosScreen(
                         isMobileCartSheetOpen = false
                         handleCheckoutClick()
                     },
+                    onOpenCustomerPicker = { isCustomerPickerOpen = true },
                     onEditItemPricing = { item, newPrice, discountPercent, taxRate ->
                         viewModel.updateCartItemPricing(item, newPrice, discountPercent, taxRate)
                     },
                     currencyUnit = currencyUnit
+                )
+            }
+        }
+
+        // Customer Picker Modal
+        if (isCustomerPickerOpen) {
+            ModalBottomSheet(
+                onDismissRequest = { isCustomerPickerOpen = false }
+            ) {
+                CustomerPickerContent(
+                    customers = customers,
+                    selectedCustomer = selectedCustomer,
+                    selectedChannel = selectedChannel,
+                    customGuestName = customGuestName,
+                    searchQuery = customerSearchQuery,
+                    onSearchQueryChange = { viewModel.setCustomerSearchQuery(it) },
+                    onSelectChannel = { viewModel.selectSalesChannel(it) },
+                    onCustomGuestNameChange = { viewModel.setCustomGuestName(it) },
+                    onSelectCustomer = { customer ->
+                        viewModel.selectCustomer(customer)
+                        if (customer != null) {
+                            customerPhone = customer.phone
+                            customerName = customer.name
+                        }
+                        isCustomerPickerOpen = false
+                    },
+                    onCreateQuickCustomer = { name, phone, address ->
+                        viewModel.createQuickCustomer(name, phone, address) {}
+                    },
+                    onDismiss = { isCustomerPickerOpen = false }
                 )
             }
         }
@@ -721,7 +769,8 @@ fun CustomerPickerContent(
 
                                 Button(
                                     onClick = {
-                                        val finalName = newCustomerName.trim().ifBlank { "(بی نام)" }
+                                        val finalName =
+                                            newCustomerName.trim().ifBlank { "(بی نام)" }
                                         onCreateQuickCustomer(
                                             finalName,
                                             newCustomerPhone,

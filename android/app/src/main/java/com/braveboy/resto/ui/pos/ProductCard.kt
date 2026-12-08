@@ -45,6 +45,7 @@ fun ProductCard(
     activeWarehouseId: String,
     onProductClick: (Product) -> Unit,
     modifier: Modifier = Modifier,
+    cartQuantity: Int = 0,
     currencyUnit: String = stringResource(R.string.currency_unit)
 ) {
     val stockInWarehouse = product.getStockForWarehouse(activeWarehouseId)
@@ -108,6 +109,26 @@ fun ProductCard(
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
                             modifier = Modifier.size(38.dp)
                         )
+                    }
+
+                    // Cart Quantity Badge (Top Left Overlay)
+                    if (cartQuantity > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "${PersianFormatter.toPersianDigits(cartQuantity)} در سبد",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1
+                            )
+                        }
                     }
 
                     // Stock Status Pill Overlay (Top Right)
@@ -186,7 +207,13 @@ fun ProductCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isOutOfStock) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer)
+                    .background(
+                        when {
+                            isOutOfStock -> MaterialTheme.colorScheme.surfaceContainerHighest
+                            cartQuantity > 0 -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.primaryContainer
+                        }
+                    )
                     .clickable(enabled = !isOutOfStock) { onProductClick(product) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
@@ -198,14 +225,26 @@ fun ProductCard(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = if (isOutOfStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = when {
+                            isOutOfStock -> MaterialTheme.colorScheme.onSurfaceVariant
+                            cartQuantity > 0 -> MaterialTheme.colorScheme.onPrimary
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                        },
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (isOutOfStock) stringResource(R.string.out_of_stock) else stringResource(R.string.add_to_cart),
+                        text = when {
+                            isOutOfStock -> stringResource(R.string.out_of_stock)
+                            cartQuantity > 0 -> "افزودن بیشتر (${PersianFormatter.toPersianDigits(cartQuantity)})"
+                            else -> stringResource(R.string.add_to_cart)
+                        },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (isOutOfStock) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer
+                        color = when {
+                            isOutOfStock -> MaterialTheme.colorScheme.onSurfaceVariant
+                            cartQuantity > 0 -> MaterialTheme.colorScheme.onPrimary
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                        }
                     )
                 }
             }
