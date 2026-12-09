@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +63,7 @@ import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Supplier
+import com.braveboy.resto.domain.quantity.Quantity
 import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBadgeVariant
@@ -267,8 +269,8 @@ fun PurchasesScreen(
         com.braveboy.resto.ui.inventory.AddProductDialog(
             warehouses = warehouses,
             activeWarehouseId = tenantState.activeWarehouseId,
-            onSubmit = { name, sku, barcode, price, costPrice, category, unit, description, warehouseId, imageUrl ->
-                viewModel.addProduct(name, sku, barcode, category, unit, description, warehouseId, imageUrl)
+            onSubmit = { name, sku, barcode, price, costPrice, category, unit, description, warehouseId, imageUrl, tradeUnits ->
+                viewModel.addProduct(name, sku, barcode, category, unit, description, warehouseId, imageUrl, tradeUnits, price = price, costPrice = costPrice)
                 isAddProductDialogOpen = false
             },
             onDismiss = { isAddProductDialogOpen = false },
@@ -512,13 +514,25 @@ fun CreatePurchaseDialog(
     var selectedProduct by remember { mutableStateOf(lastCreatedProduct ?: products.firstOrNull()) }
     var productDropdownExpanded by remember { mutableStateOf(false) }
 
-    var quantityText by remember { mutableStateOf("10") }
-    var unitCostText by remember(selectedProduct) {
-        mutableStateOf(selectedProduct?.costPrice?.toLong()?.toString() ?: "0")
+    val availableUnits = remember(selectedProduct) {
+        selectedProduct?.effectiveTradeUnits().orEmpty()
     }
-    var newSalePriceText by remember(selectedProduct) {
-        mutableStateOf(selectedProduct?.price?.toLong()?.toString() ?: "0")
+    var selectedUnit by remember(selectedProduct?.id) {
+        mutableStateOf(availableUnits.firstOrNull())
     }
+    var unitDropdownExpanded by remember { mutableStateOf(false) }
+
+    var quantityText by remember { mutableStateOf("1") }
+    var unitCostText by remember(selectedProduct?.id) {
+        val conv = selectedUnit?.conversionToBase ?: 1.0
+        val initCost = ((selectedProduct?.costPrice ?: 0.0) * conv).toLong()
+        mutableStateOf(if (initCost > 0L) initCost.toString() else "")
+    }
+    var newSalePriceText by remember(selectedProduct?.id) {
+        val initSale = (selectedProduct?.priceForUnit(selectedUnit?.unitName) ?: 0.0).toLong()
+        mutableStateOf(if (initSale > 0L) initSale.toString() else "")
+    }
+    var updateSalePrice by remember { mutableStateOf(true) }
 
     LaunchedEffect(lastCreatedSupplier) {
         if (lastCreatedSupplier != null) {
@@ -529,8 +543,12 @@ fun CreatePurchaseDialog(
     LaunchedEffect(lastCreatedProduct) {
         if (lastCreatedProduct != null) {
             selectedProduct = lastCreatedProduct
-            unitCostText = lastCreatedProduct.costPrice.toLong().toString()
-            newSalePriceText = lastCreatedProduct.price.toLong().toString()
+            val firstUnit = lastCreatedProduct.effectiveTradeUnits().firstOrNull()
+            selectedUnit = firstUnit
+            val initCost = lastCreatedProduct.costPrice.toLong()
+            val initSale = lastCreatedProduct.priceForUnit(firstUnit?.unitName).toLong()
+            unitCostText = if (initCost > 0L) initCost.toString() else ""
+            newSalePriceText = if (initSale > 0L) initSale.toString() else ""
         }
     }
 
@@ -548,8 +566,9 @@ fun CreatePurchaseDialog(
         )
     }
 
-    val qty = quantityText.toIntOrNull() ?: 0
+    val qty = Quantity.parseDecimal(quantityText) ?: 0.0
     val cost = PersianFormatter.parsePrice(unitCostText)
+    val newSalePriceVal = PersianFormatter.parsePrice(newSalePriceText)
 
     RestoDialog(
         title = stringResource(R.string.new_purchase_invoice),
@@ -557,22 +576,25 @@ fun CreatePurchaseDialog(
         confirmLoading = confirmLoading,
         onConfirm = {
             val prod = selectedProduct ?: return@RestoDialog
-            if (qty > 0 && cost > 0) {
-                val newSalePriceVal = PersianFormatter.parsePrice(newSalePriceText)
+            if (qty > 0.0 && cost > 0) {
+                val resolvedUnit = selectedUnit ?: prod.resolveTradeUnit(null)
                 val item = PurchaseItem(
                     productId = prod.id,
                     productName = prod.name,
                     quantity = qty,
+                    unit = resolvedUnit.unitName,
+                    conversionToBase = resolvedUnit.conversionToBase,
                     unitCost = cost,
                     totalCost = qty * cost,
-                    newSalePrice = if (newSalePriceVal > 0) newSalePriceVal else null
+                    newSalePrice = if (newSalePriceVal > 0) newSalePriceVal else null,
+                    updateSalePrice = newSalePriceVal > 0 && (updateSalePrice || prod.price <= 0.0)
                 )
                 val supId = selectedSupplier?.id ?: ""
                 val supName = selectedSupplier?.name ?: unnamedSupplierText
                 onSubmit(supId, supName, listOf(item))
             }
         },
-        confirmEnabled = selectedProduct != null && qty > 0 && cost > 0,
+        confirmEnabled = selectedProduct != null && qty > 0.0 && cost > 0,
         onDismissRequest = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
@@ -704,8 +726,12 @@ fun CreatePurchaseDialog(
                             text = { Text("${prod.name} (${prod.sku})") },
                             onClick = {
                                 selectedProduct = prod
-                                unitCostText = prod.costPrice.toLong().toString()
-                                newSalePriceText = prod.price.toLong().toString()
+                                val defaultUnit = prod.effectiveTradeUnits().firstOrNull()
+                                selectedUnit = defaultUnit
+                                val initCost = prod.costPrice.toLong()
+                                val initSale = prod.priceForUnit(defaultUnit?.unitName).toLong()
+                                unitCostText = if (initCost > 0L) initCost.toString() else ""
+                                newSalePriceText = if (initSale > 0L) initSale.toString() else ""
                                 productDropdownExpanded = false
                             }
                         )
@@ -741,13 +767,53 @@ fun CreatePurchaseDialog(
                 }
             }
 
-            RestoTextField(
-                value = quantityText,
-                onValueChange = { quantityText = it.filter { ch -> ch.isDigit() } },
-                label = stringResource(R.string.purchase_quantity_label),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
+                RestoTextField(
+                    value = quantityText,
+                    onValueChange = { quantityText = Quantity.normalizeDecimalInput(it) },
+                    label = stringResource(R.string.purchase_quantity_label),
+                    helperText = selectedUnit?.unitName ?: selectedProduct?.unit,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (availableUnits.size > 1) {
+                    ExposedDropdownMenuBox(
+                        expanded = unitDropdownExpanded,
+                        onExpandedChange = { unitDropdownExpanded = it },
+                        modifier = Modifier.weight(0.9f)
+                    ) {
+                        OutlinedTextField(
+                            value = selectedUnit?.unitName ?: "",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("واحد خرید") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitDropdownExpanded) },
+                            shape = RestoShapes.medium,
+                            modifier = Modifier
+                                .menuAnchor()
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = unitDropdownExpanded,
+                            onDismissRequest = { unitDropdownExpanded = false }
+                        ) {
+                            availableUnits.forEach { u ->
+                                DropdownMenuItem(
+                                    text = { Text(u.unitName) },
+                                    onClick = {
+                                        selectedUnit = u
+                                        unitDropdownExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val activeUnitName = selectedUnit?.unitName ?: selectedProduct?.unit ?: "واحد"
+            val activeFactor = selectedUnit?.conversionToBase?.takeIf { it > 0.0 } ?: 1.0
 
             Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
                 RestoTextField(
@@ -758,7 +824,7 @@ fun CreatePurchaseDialog(
                     visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
                         true
                     ),
-                    label = "${stringResource(R.string.cost_price_label)} ($currencyUnit)",
+                    label = "قیمت خرید هر $activeUnitName ($currencyUnit)",
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)
                 )
@@ -771,9 +837,77 @@ fun CreatePurchaseDialog(
                     visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
                         true
                     ),
-                    label = "قیمت فروش جدید ($currencyUnit)",
+                    label = "قیمت فروش هر $activeUnitName ($currencyUnit)",
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (selectedProduct != null && (qty > 0.0 || cost > 0.0 || newSalePriceVal > 0.0)) {
+                val baseUnitLabel = selectedProduct?.unit ?: activeUnitName
+                val totalPurchase = qty * cost
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    if (activeFactor != 1.0 && qty > 0.0) {
+                        Text(
+                            text = "معادل انبار: ${PersianFormatter.formatQuantity(Quantity.multiply(qty, activeFactor))} $baseUnitLabel",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (totalPurchase > 0.0) {
+                        Text(
+                            text = "جمع خرید: ${PersianFormatter.formatTomans(totalPurchase)} $currencyUnit",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (activeFactor != 1.0 && cost > 0.0) {
+                        val baseCost = cost / activeFactor
+                        val baseSale = if (newSalePriceVal > 0.0) newSalePriceVal / activeFactor else 0.0
+                        Text(
+                            text = buildString {
+                                append("معادل هر $baseUnitLabel: خرید ${PersianFormatter.formatTomans(baseCost)}")
+                                if (baseSale > 0.0) append(" | فروش ${PersianFormatter.formatTomans(baseSale)}")
+                                append(" $currencyUnit")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (cost > 0.0 && newSalePriceVal in 1.0..(cost - 0.001)) {
+                Text(
+                    text = "هشدار: قیمت فروش هر $activeUnitName از قیمت خرید کمتر است (زیان).",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "قیمت فروش کالا هم به‌روز شود",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Switch(
+                    checked = updateSalePrice,
+                    onCheckedChange = { updateSalePrice = it }
                 )
             }
         }
@@ -868,7 +1002,8 @@ fun PurchaseDetailSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        val qtyText = "${PersianFormatter.toPersianDigits(item.quantity)} عدد × ${
+                        val unitText = item.unit.ifBlank { "عدد" }
+                        val qtyText = "${PersianFormatter.formatQuantity(item.quantity)} $unitText × ${
                             PersianFormatter.formatTomans(item.unitCost)
                         } $currencyUnit"
                         Text(

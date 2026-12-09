@@ -10,7 +10,9 @@ import com.braveboy.resto.data.local.db.entity.StockMoveEntity
 import com.braveboy.resto.data.local.db.entity.toEntity
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
+import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.quantity.Quantity
 import com.braveboy.resto.data.remote.RestoApiService
 import com.braveboy.resto.data.remote.NetworkModule
 import kotlinx.coroutines.flow.Flow
@@ -62,11 +64,15 @@ class PurchaseRepositoryImpl(
             val response = withTimeoutOrNull(2500L.milliseconds) { apiService.getPurchases(orgId = orgId) }
             if (response != null && response.isSuccessful && response.body() != null) {
                 val dtos = response.body()!!
-                val localById = purchaseDao.getAllPurchasesDirect().associateBy { it.id }
-                val purchases = dtos.map { dto ->
+                val localById = purchaseDao.getAllPurchasesIncludingDeletedDirect().associateBy { it.id }
+                val purchases = dtos.mapNotNull { dto ->
                     val existing = localById[dto.id]
+                    if (existing?.isDeleted == true) {
+                        return@mapNotNull null
+                    }
                     val resolvedStatus = if (existing != null && !existing.isSynced &&
-                        existing.status.equals("REJECTED", ignoreCase = true)
+                        (existing.status.equals("REJECTED", ignoreCase = true) ||
+                            existing.status.equals("CANCELLED", ignoreCase = true))
                     ) {
                         existing.status
                     } else {
@@ -187,7 +193,7 @@ class PurchaseRepositoryImpl(
                     )
                 }
 
-                val invalidQty = items.firstOrNull { it.quantity <= 0 }
+                val invalidQty = items.firstOrNull { Quantity.toMicros(it.quantity) <= 0L }
                 if (invalidQty != null) {
                     return@withTransaction PurchaseReceiveResult.Failed(
                         "تعداد «${invalidQty.productName.ifBlank { invalidQty.productId }}» نامعتبر است"
@@ -207,14 +213,34 @@ class PurchaseRepositoryImpl(
                             "کالای «${item.productName.ifBlank { item.productId }}» در انبار تعریف نشده است؛ موجودی افزایش نکرد"
                         )
 
-                    val unitCostToman = MoneyAdapter.toLong(item.unitCost)
+                    val domainProd = product.toDomain()
+                    val resolvedFactor = if (item.conversionToBase > 0.0 && item.conversionToBase != 1.0) {
+                        item.conversionToBase
+                    } else if (item.unit.isNotBlank()) {
+                        domainProd.conversionForUnit(item.unit)
+                    } else {
+                        1.0
+                    }
+                    val factorMicros = Quantity.toMicros(resolvedFactor)
+                    val baseQty = Quantity.multiply(item.quantity, resolvedFactor)
+                    val baseQtyMicros = Quantity.toMicros(baseQty)
 
-                    val newSalePrice = if (item.newSalePrice != null && item.newSalePrice > 0.0) {
+                    val unitCostPurchaseToman = MoneyAdapter.toLong(item.unitCost)
+                    val baseUnitCostToman = if (resolvedFactor == 1.0) unitCostPurchaseToman
+                    else Money.roundMulDiv(unitCostPurchaseToman, Quantity.SCALE, factorMicros).coerceAtLeast(1L)
+
+                    val salePriceInput = if (item.newSalePrice != null && item.newSalePrice > 0.0) {
                         item.newSalePrice
                     } else {
-                        product.price
+                        0.0
                     }
-                    val salePriceToman = MoneyAdapter.toLong(newSalePrice)
+                    val baseSalePriceToman = if (salePriceInput > 0.0) {
+                        val rawSale = MoneyAdapter.toLong(salePriceInput)
+                        if (resolvedFactor == 1.0) rawSale
+                        else Money.roundMulDiv(rawSale, Quantity.SCALE, factorMicros).coerceAtLeast(1L)
+                    } else {
+                        MoneyAdapter.toLong(product.price)
+                    }
 
                     val layerId = UUID.randomUUID().toString()
                     val layer = StockLayerEntity(
@@ -223,10 +249,10 @@ class PurchaseRepositoryImpl(
                         warehouseId = targetWarehouseId,
                         receivedAt = now,
                         createdAt = now,
-                        qtyIn = item.quantity,
-                        qtyRemaining = item.quantity,
-                        unitCost = unitCostToman,
-                        listSalePrice = salePriceToman,
+                        qtyIn = baseQtyMicros,
+                        qtyRemaining = baseQtyMicros,
+                        unitCost = baseUnitCostToman,
+                        listSalePrice = baseSalePriceToman,
                         sourceType = "PURCHASE",
                         sourceId = stored.id,
                         note = "فاکتور خرید ${stored.purchaseNumber} از ${stored.supplierName.ifBlank { "تأمین‌کننده" }}"
@@ -238,9 +264,9 @@ class PurchaseRepositoryImpl(
                         layerId = layerId,
                         productId = item.productId,
                         type = "IN",
-                        qty = item.quantity,
-                        unitCost = unitCostToman,
-                        unitSalePrice = salePriceToman,
+                        qty = baseQtyMicros,
+                        unitCost = baseUnitCostToman,
+                        unitSalePrice = baseSalePriceToman,
                         refType = "PURCHASE",
                         refId = stored.id,
                         occurredAt = now,
@@ -249,9 +275,14 @@ class PurchaseRepositoryImpl(
                     )
 
                     val stock = product.stockQuantityByWarehouse.toMutableMap()
-                    stock[targetWarehouseId] = (stock[targetWarehouseId] ?: 0) + item.quantity
+                    stock[targetWarehouseId] = Quantity.add(stock[targetWarehouseId] ?: 0.0, baseQty)
 
-                    val newCostPrice = if (item.unitCost > 0) item.unitCost else product.costPrice
+                    val newCostPrice = if (baseUnitCostToman > 0L) baseUnitCostToman.toDouble() else product.costPrice
+                    val newSalePrice = if (baseSalePriceToman > 0L && (item.updateSalePrice || product.price <= 0.0)) {
+                        baseSalePriceToman.toDouble()
+                    } else {
+                        product.price
+                    }
 
                     updatedProducts += product.copy(
                         costPrice = newCostPrice,
@@ -335,7 +366,7 @@ class PurchaseRepositoryImpl(
                     return@withTransaction PurchaseMutationResult.AlreadyReceived
                 }
 
-                purchaseDao.deletePurchaseById(purchaseId)
+                purchaseDao.softDeletePurchaseById(purchaseId)
                 PurchaseMutationResult.Success
             }
         } catch (error: Exception) {

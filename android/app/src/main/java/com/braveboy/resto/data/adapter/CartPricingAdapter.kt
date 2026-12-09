@@ -5,6 +5,7 @@ import com.braveboy.resto.domain.invoice.Discount
 import com.braveboy.resto.domain.invoice.InvoiceCalculator
 import com.braveboy.resto.domain.invoice.LineAmounts
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.quantity.Quantity
 
 /**
  * پل دادهٔ واقعی سبد فروش به موتور مالی.
@@ -28,7 +29,8 @@ object CartPricingAdapter {
             unitPrice = unitPrice,
             discount = discount,
             taxRateBp = taxRateBasisPoints,
-            unitCost = unitCostToman
+            unitCost = unitCostToman,
+            baseQty = Quantity.multiply(item.quantity, item.conversionToBase)
         )
     }
 }

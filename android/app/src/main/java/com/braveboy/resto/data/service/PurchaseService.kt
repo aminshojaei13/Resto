@@ -18,24 +18,46 @@ import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
-import com.braveboy.resto.domain.inventory.LayerAllocator
 import com.braveboy.resto.domain.invoice.PurchaseCosting
 import com.braveboy.resto.domain.invoice.PurchaseLineInput
 import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.quantity.Quantity
 import java.util.UUID
 
 /** یک ردیف فاکتور خرید. */
 data class PurchaseLineRequest(
     val productId: String,
-    val qty: Int,
+    val qty: Double,
+    val unit: String = "",
+    val conversionToBase: Double = 1.0,
     val unitCostToman: Long,
     /** ۰ یعنی از قیمت فروش فعلی کالا استفاده شود. */
     val salePriceToman: Long = 0L,
     val discountAmount: Long = 0L,
     val taxRateBp: Int = 0,
     val updateProductPrice: Boolean = false
-)
+) {
+    constructor(
+        productId: String,
+        qty: Int,
+        unitCostToman: Long,
+        salePriceToman: Long = 0L,
+        discountAmount: Long = 0L,
+        taxRateBp: Int = 0,
+        updateProductPrice: Boolean = false
+    ) : this(
+        productId = productId,
+        qty = qty.toDouble(),
+        unit = "",
+        conversionToBase = 1.0,
+        unitCostToman = unitCostToman,
+        salePriceToman = salePriceToman,
+        discountAmount = discountAmount,
+        taxRateBp = taxRateBp,
+        updateProductPrice = updateProductPrice
+    )
+}
 
 data class PurchaseRequest(
     val orgId: String,
@@ -65,8 +87,7 @@ sealed interface PurchaseResult {
 /**
  * فاکتور خرید چندردیفی — تنها مسیر ساخت لایه از خرید.
  *
- * همه‌چیز در یک تراکنش: `purchases` + `purchase_items` + لایهٔ هر ردیف با بهای واقعی
- * (کرایه توزیع‌شده) + حرکت IN + دفتر کل. اگر یک ردیف نامعتبر باشد هیچ چیزی نوشته نمی‌شود.
+ * مقدار و بهای خرید در واحد خرید به واحد پایهٔ کالا تبدیل و در لایه ذخیره می‌شوند.
  */
 class PurchaseService(
     private val database: AppDatabase,
@@ -79,8 +100,8 @@ class PurchaseService(
 
     suspend fun create(request: PurchaseRequest): PurchaseResult {
         if (request.lines.isEmpty()) return PurchaseResult.Rejected("فاکتور خرید بدون قلم است")
-        request.lines.firstOrNull { it.qty <= 0 }?.let {
-            return PurchaseResult.Rejected("تعداد هر ردیف باید بیشتر از صفر باشد")
+        request.lines.firstOrNull { Quantity.toMicros(it.qty) <= 0L }?.let {
+            return PurchaseResult.Rejected("مقدار هر ردیف باید بیشتر از صفر باشد")
         }
         request.lines.firstOrNull { it.unitCostToman <= 0L }?.let {
             return PurchaseResult.Rejected("بهای خرید هر ردیف را ثبت کنید")
@@ -102,36 +123,58 @@ class PurchaseService(
                 }
                 val shippingShares = PurchaseCosting.allocateShipping(inputs, request.shippingCost)
 
-                val landeds = mutableListOf<Long>()
-                val resolvedSalePrices = mutableListOf<Long>()
+                val landedsInPurchaseUnit = mutableListOf<Long>()
+                val landedsInBaseUnit = mutableListOf<Long>()
+                val baseQtysMicros = mutableListOf<Long>()
+                val resolvedSalePricesInBase = mutableListOf<Long>()
                 val products = mutableListOf<ProductEntity>()
+
                 request.lines.forEachIndexed { index, line ->
                     val product = productDao.getProductByIdDirect(line.productId)
                         ?: return@withTransaction PurchaseResult.Rejected(
                             "کالای فاکتور پیدا نشد: ${line.productId}"
                         )
-                    val salePrice = if (line.salePriceToman > 0L) line.salePriceToman
-                    else MoneyAdapter.toLong(product.price)
-                    if (salePrice <= 0L) {
+                    val factor = line.conversionToBase.takeIf { it > 0.0 } ?: 1.0
+                    val factorMicros = Quantity.toMicros(factor)
+                    val baseQty = Quantity.multiply(line.qty, factor)
+                    val baseQtyMicros = Quantity.toMicros(baseQty)
+
+                    val landedPurchase = PurchaseCosting.landedUnitCost(inputs[index], shippingShares[index])
+                    val landedBase = if (factor == 1.0) landedPurchase
+                    else Money.roundMulDiv(landedPurchase, Quantity.SCALE, factorMicros).coerceAtLeast(1L)
+
+                    val salePriceBase = if (line.salePriceToman > 0L) {
+                        if (factor == 1.0) line.salePriceToman
+                        else Money.roundMulDiv(line.salePriceToman, Quantity.SCALE, factorMicros).coerceAtLeast(1L)
+                    } else {
+                        MoneyAdapter.toLong(product.price)
+                    }
+                    if (salePriceBase <= 0L) {
                         return@withTransaction PurchaseResult.Rejected(
                             "قیمت فروش «${product.name}» مشخص نیست؛ آن را در کالا ثبت کنید"
                         )
                     }
                     products += product
-                    resolvedSalePrices += salePrice
-                    landeds += PurchaseCosting.landedUnitCost(inputs[index], shippingShares[index])
+                    landedsInPurchaseUnit += landedPurchase
+                    landedsInBaseUnit += landedBase
+                    baseQtysMicros += baseQtyMicros
+                    resolvedSalePricesInBase += salePriceBase
                 }
 
                 val itemsDomain = request.lines.mapIndexed { index, line ->
+                    val lineQtyMicros = Quantity.toMicros(line.qty)
+                    val lineTotal = Money.roundMulDiv(landedsInPurchaseUnit[index], lineQtyMicros, Quantity.SCALE)
                     PurchaseItem(
                         productId = line.productId,
                         productName = products[index].name,
                         quantity = line.qty,
-                        unitCost = landeds[index].toDouble(),
-                        totalCost = (landeds[index] * line.qty).toDouble()
+                        unit = line.unit.ifBlank { products[index].unit },
+                        conversionToBase = line.conversionToBase.takeIf { it > 0.0 } ?: 1.0,
+                        unitCost = landedsInPurchaseUnit[index].toDouble(),
+                        totalCost = lineTotal.toDouble()
                     )
                 }
-                val subtotal = landeds.mapIndexed { i, landed -> landed * request.lines[i].qty }.sum()
+                val subtotal = itemsDomain.sumOf { it.totalCost.toLong() }
                 val grandTotal = subtotal + request.shippingCost
 
                 purchaseDao.insertPurchase(
@@ -156,6 +199,8 @@ class PurchaseService(
                     val product = products[index]
                     val layerId = UUID.randomUUID().toString()
                     layerIds += layerId
+                    val baseQtyMicros = baseQtysMicros[index]
+                    val purchaseQtyMicros = Quantity.toMicros(line.qty)
 
                     layerDao.insertLayers(
                         listOf(
@@ -165,10 +210,10 @@ class PurchaseService(
                                 warehouseId = request.warehouseId,
                                 receivedAt = request.occurredAt,
                                 createdAt = now,
-                                qtyIn = line.qty,
-                                qtyRemaining = line.qty,
-                                unitCost = landeds[index],
-                                listSalePrice = resolvedSalePrices[index],
+                                qtyIn = baseQtyMicros,
+                                qtyRemaining = baseQtyMicros,
+                                unitCost = landedsInBaseUnit[index],
+                                listSalePrice = resolvedSalePricesInBase[index],
                                 sourceType = "PURCHASE",
                                 sourceId = purchaseId,
                                 note = "خرید $purchaseNumber"
@@ -183,9 +228,9 @@ class PurchaseService(
                                 layerId = layerId,
                                 productId = line.productId,
                                 type = "IN",
-                                qty = line.qty,
-                                unitCost = landeds[index],
-                                unitSalePrice = resolvedSalePrices[index],
+                                qty = baseQtyMicros,
+                                unitCost = landedsInBaseUnit[index],
+                                unitSalePrice = resolvedSalePricesInBase[index],
                                 refType = "PURCHASE",
                                 refId = purchaseId,
                                 occurredAt = request.occurredAt,
@@ -195,6 +240,9 @@ class PurchaseService(
                         )
                     )
 
+                    val grossPurchase = Money.roundMulDiv(purchaseQtyMicros, line.unitCostToman, Quantity.SCALE)
+                    val lineTotal = Money.roundMulDiv(landedsInPurchaseUnit[index], purchaseQtyMicros, Quantity.SCALE)
+
                     purchaseItemDao.insertItems(
                         listOf(
                             PurchaseItemEntity(
@@ -202,39 +250,40 @@ class PurchaseService(
                                 purchaseId = purchaseId,
                                 lineNo = index + 1,
                                 productId = line.productId,
-                                qty = line.qty,
+                                qty = baseQtyMicros,
+                                unit = line.unit.ifBlank { product.unit },
+                                purchaseQty = purchaseQtyMicros,
                                 unitCost = line.unitCostToman,
                                 discountMode = if (line.discountAmount > 0) "AMOUNT" else "NONE",
                                 discountValue = line.discountAmount,
                                 discountAmount = line.discountAmount,
                                 taxRateBp = line.taxRateBp,
                                 taxAmount = Money.percentOf(
-                                    line.qty.toLong() * line.unitCostToman - line.discountAmount,
+                                    grossPurchase - line.discountAmount,
                                     line.taxRateBp
                                 ),
                                 shippingShare = shippingShares[index],
-                                landedUnitCost = landeds[index],
-                                suggestedSalePrice = resolvedSalePrices[index],
-                                appliedSalePrice = resolvedSalePrices[index],
-                                lineTotal = landeds[index] * line.qty,
+                                landedUnitCost = landedsInBaseUnit[index],
+                                suggestedSalePrice = resolvedSalePricesInBase[index],
+                                appliedSalePrice = resolvedSalePricesInBase[index],
+                                lineTotal = lineTotal,
                                 updateProductPrice = line.updateProductPrice,
                                 createdLayerId = layerId
                             )
                         )
                     )
 
-                    // موجودی آینه‌ای از لایه‌ها (نه جمع کورکورانه)
-                    val remaining = layerDao.openLayers(line.productId)
+                    val remainingMicros = layerDao.openLayers(line.productId)
                         .filter { it.warehouseId == request.warehouseId || request.warehouseId.isBlank() }
                         .sumOf { it.qtyRemaining }
                     val stock = product.stockQuantityByWarehouse.toMutableMap()
-                    stock[request.warehouseId] = remaining
+                    stock[request.warehouseId] = Quantity.fromMicros(remainingMicros)
 
                     var updated = product.copy(stockQuantityByWarehouse = stock, isSynced = false)
                     if (line.updateProductPrice) {
                         updated = updated.copy(
-                            costPrice = MoneyAdapter.toDouble(landeds[index]),
-                            price = MoneyAdapter.toDouble(resolvedSalePrices[index])
+                            costPrice = MoneyAdapter.toDouble(landedsInBaseUnit[index]),
+                            price = MoneyAdapter.toDouble(resolvedSalePricesInBase[index])
                         )
                         layerDao.insertPriceChanges(
                             listOf(
@@ -245,9 +294,9 @@ class PurchaseService(
                                     occurredAt = now,
                                     scope = "PRODUCT",
                                     oldCost = MoneyAdapter.toLong(product.costPrice),
-                                    newCost = landeds[index],
+                                    newCost = landedsInBaseUnit[index],
                                     oldSale = MoneyAdapter.toLong(product.price),
-                                    newSale = resolvedSalePrices[index],
+                                    newSale = resolvedSalePricesInBase[index],
                                     reason = "فاکتور خرید $purchaseNumber",
                                     refType = "PURCHASE",
                                     refId = purchaseId
@@ -258,7 +307,7 @@ class PurchaseService(
                     productDao.insertProduct(updated)
 
                     if (request.raiseExistingSalePrice == true) {
-                        layerDao.relabelOpenLayers(line.productId, resolvedSalePrices[index])
+                        layerDao.relabelOpenLayers(line.productId, resolvedSalePricesInBase[index])
                     }
                 }
 

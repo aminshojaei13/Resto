@@ -13,13 +13,16 @@ import com.braveboy.resto.data.local.db.entity.SalesInvoiceEntity
 import com.braveboy.resto.data.local.db.entity.SalesLineEntity
 import com.braveboy.resto.data.local.db.entity.StockLayerEntity
 import com.braveboy.resto.data.local.db.entity.StockMoveEntity
+import com.braveboy.resto.domain.quantity.Quantity
 import kotlinx.coroutines.flow.Flow
 
 data class StockRow(
     val productId: String,
-    val qty: Int,
+    val qtyMicros: Long,
     val value: Long
-)
+) {
+    val qty: Double get() = Quantity.fromMicros(qtyMicros)
+}
 
 /** تجمیع فروش یک بازه؛ برای گزارش سود. */
 data class SalesRangeTotals(
@@ -31,30 +34,38 @@ data class SalesRangeTotals(
 /** تجمیع فروش یک کالا در بازه؛ برای گزارش سود هر کالا. */
 data class ProductSalesRow(
     val productId: String,
-    val qty: Int,
+    val qtyMicros: Long,
     val netRevenue: Long,
     val discountTotal: Long,
     val taxTotal: Long,
     val cogs: Long
-)
+) {
+    val qty: Double get() = Quantity.fromMicros(qtyMicros)
+}
 
 /** تجمیع خرید یک کالا در بازه. */
 data class ProductPurchaseRow(
     val productId: String,
-    val qty: Int,
+    val qtyMicros: Long,
     val minCost: Long,
     val maxCost: Long,
     val avgCost: Long
-)
+) {
+    val qty: Double get() = Quantity.fromMicros(qtyMicros)
+}
 
 /** موجودی و فروش یک کالا؛ برای گزارش سفارش. */
 data class StockAggRow(
     val productId: String,
-    val stock: Int,
+    val stockMicros: Long,
     val stockValue: Long,
-    val qtySold30: Int,
-    val qtySold60: Int
-)
+    val qtySold30Micros: Long,
+    val qtySold60Micros: Long
+) {
+    val stock: Double get() = Quantity.fromMicros(stockMicros)
+    val qtySold30: Double get() = Quantity.fromMicros(qtySold30Micros)
+    val qtySold60: Double get() = Quantity.fromMicros(qtySold60Micros)
+}
 
 @Dao
 interface StockLayerDao {
@@ -75,14 +86,15 @@ interface StockLayerDao {
     fun allOpenLayers(): Flow<List<StockLayerEntity>>
 
     @Query(
-        "SELECT productId AS productId, SUM(qtyRemaining) AS qty, SUM(qtyRemaining * unitCost) AS value " +
+        "SELECT productId AS productId, SUM(qtyRemaining) AS qtyMicros, " +
+            "CAST(ROUND(SUM(qtyRemaining * 1.0 * unitCost) / 10000.0) AS INTEGER) AS value " +
             "FROM stock_layers WHERE qtyRemaining > 0 GROUP BY productId"
     )
     fun stockByProduct(): Flow<List<StockRow>>
 
     /** اگر ۰ برگشت یعنی موجودی کافی نیست؛ باید همان تراکنش برگردد. */
-    @Query("UPDATE stock_layers SET qtyRemaining = qtyRemaining - :qty WHERE id = :layerId AND qtyRemaining >= :qty")
-    suspend fun consume(layerId: String, qty: Int): Int
+    @Query("UPDATE stock_layers SET qtyRemaining = qtyRemaining - :qtyMicros WHERE id = :layerId AND qtyRemaining >= :qtyMicros")
+    suspend fun consume(layerId: String, qtyMicros: Long): Int
 
     @Query("UPDATE stock_layers SET listSalePrice = :price WHERE productId = :productId AND qtyRemaining > 0 AND listSalePrice <> :price")
     suspend fun relabelOpenLayers(productId: String, price: Long): Int
@@ -103,18 +115,20 @@ interface StockLayerDao {
     fun movesForProduct(productId: String): Flow<List<StockMoveEntity>>
 
     /** زیان ضایعات/کسری یک بازه: ارزش بهای لایه‌های کسرشده. */
-    @Query("SELECT COALESCE(SUM(unitCost * qty),0) FROM stock_moves " +
-        "WHERE type = 'OUT' AND refType = 'ADJUST' AND occurredAt BETWEEN :from AND :to")
+    @Query(
+        "SELECT COALESCE(CAST(ROUND(SUM(unitCost * 1.0 * qty) / 10000.0) AS INTEGER), 0) FROM stock_moves " +
+            "WHERE type = 'OUT' AND refType = 'ADJUST' AND occurredAt BETWEEN :from AND :to"
+    )
     suspend fun lossBetween(from: Long, to: Long): Long
 
     @Query(
         "SELECT p.id AS productId, " +
-            "COALESCE(SUM(sl.qtyRemaining),0) AS stock, " +
-            "COALESCE(SUM(sl.qtyRemaining * sl.unitCost),0) AS stockValue, " +
+            "COALESCE(SUM(sl.qtyRemaining), 0) AS stockMicros, " +
+            "COALESCE(CAST(ROUND(SUM(sl.qtyRemaining * 1.0 * sl.unitCost) / 10000.0) AS INTEGER), 0) AS stockValue, " +
             "COALESCE((SELECT SUM(l.qty) FROM sales_lines l INNER JOIN sales_invoices i ON i.id=l.invoiceId " +
-            "WHERE l.productId=p.id AND i.status='ISSUED' AND i.occurredAt >= :since30),0) AS qtySold30, " +
+            "WHERE l.productId=p.id AND i.status='ISSUED' AND i.occurredAt >= :since30), 0) AS qtySold30Micros, " +
             "COALESCE((SELECT SUM(l.qty) FROM sales_lines l INNER JOIN sales_invoices i ON i.id=l.invoiceId " +
-            "WHERE l.productId=p.id AND i.status='ISSUED' AND i.occurredAt >= :since60),0) AS qtySold60 " +
+            "WHERE l.productId=p.id AND i.status='ISSUED' AND i.occurredAt >= :since60), 0) AS qtySold60Micros " +
             "FROM products p LEFT JOIN stock_layers sl ON sl.productId=p.id AND sl.qtyRemaining>0 " +
             "GROUP BY p.id"
     )
@@ -140,9 +154,9 @@ interface SalesInvoiceDao {
     suspend fun lastNumber(): Long
 
     @Query(
-        "SELECT COALESCE(SUM(l.qty * l.unitPrice),0) AS grossSales, " +
-            "COALESCE(SUM(l.discountAmount),0) AS lineDiscounts, " +
-            "COALESCE(SUM(l.cogsAmount),0) AS cogs " +
+        "SELECT COALESCE(SUM(l.netAmount + l.discountAmount), 0) AS grossSales, " +
+            "COALESCE(SUM(l.discountAmount), 0) AS lineDiscounts, " +
+            "COALESCE(SUM(l.cogsAmount), 0) AS cogs " +
             "FROM sales_lines l INNER JOIN sales_invoices i ON i.id = l.invoiceId " +
             "WHERE i.status = 'ISSUED' AND i.occurredAt BETWEEN :from AND :to"
     )
@@ -155,7 +169,7 @@ interface SalesInvoiceDao {
     suspend fun docDiscountTotal(from: Long, to: Long): Long
 
     @Query(
-        "SELECT l.productId AS productId, SUM(l.qty) AS qty, SUM(l.netAmount) AS netRevenue, " +
+        "SELECT l.productId AS productId, SUM(l.qty) AS qtyMicros, SUM(l.netAmount) AS netRevenue, " +
             "SUM(l.discountAmount) AS discountTotal, SUM(l.taxAmount) AS taxTotal, SUM(l.cogsAmount) AS cogs " +
             "FROM sales_lines l INNER JOIN sales_invoices i ON i.id = l.invoiceId " +
             "WHERE i.status = 'ISSUED' AND i.occurredAt BETWEEN :from AND :to " +
@@ -179,11 +193,11 @@ interface PurchaseItemDao {
     suspend fun itemsOf(purchaseId: String): List<PurchaseItemEntity>
 
     @Query(
-        "SELECT pi.productId AS productId, SUM(pi.qty) AS qty, " +
+        "SELECT pi.productId AS productId, SUM(pi.qty) AS qtyMicros, " +
             "MIN(pi.landedUnitCost) AS minCost, MAX(pi.landedUnitCost) AS maxCost, " +
-            "SUM(pi.qty * pi.landedUnitCost) / SUM(pi.qty) AS avgCost " +
+            "COALESCE(CAST(ROUND(SUM(pi.qty * 1.0 * pi.landedUnitCost) / NULLIF(SUM(pi.qty), 0)) AS INTEGER), 0) AS avgCost " +
             "FROM purchase_items pi INNER JOIN purchases p ON p.id = pi.purchaseId " +
-            "WHERE p.status = 'RECEIVED' AND p.createdAt BETWEEN :from AND :to " +
+            "WHERE p.status = 'RECEIVED' AND p.isDeleted = 0 AND p.createdAt BETWEEN :from AND :to " +
             "GROUP BY pi.productId"
     )
     suspend fun productPurchaseTotals(from: Long, to: Long): List<ProductPurchaseRow>

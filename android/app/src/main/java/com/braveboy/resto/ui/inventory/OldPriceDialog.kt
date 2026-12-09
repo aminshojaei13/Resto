@@ -14,14 +14,14 @@ import com.braveboy.resto.util.PersianFormatter
 @Composable
 fun OldPriceDialog(
     productName: String,
-    oldStockQty: Int,
+    oldStockQty: Double,
     oldSalePrice: Long,
     newSalePrice: Long,
     currencyUnit: String,
     onApplyToAll: () -> Unit,
     onKeepOldPrice: () -> Unit
 ) {
-    val qty = PersianFormatter.toPersianDigits(oldStockQty)
+    val qty = PersianFormatter.formatQuantity(oldStockQty)
     val newPrice = PersianFormatter.formatTomans(newSalePrice.toDouble())
     val oldPrice = PersianFormatter.formatTomans(oldSalePrice.toDouble())
 

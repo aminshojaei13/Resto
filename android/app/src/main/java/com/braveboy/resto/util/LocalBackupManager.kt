@@ -486,14 +486,14 @@ object LocalBackupManager {
                 val productEntities = mutableListOf<ProductEntity>()
                 for (i in 0 until arr.length()) {
                     val p = arr.getJSONObject(i)
-                    val stockMap = mutableMapOf<String, Int>()
+                    val stockMap = mutableMapOf<String, Double>()
                     if (p.has("stockMap")) {
                         val stockObj = p.optJSONObject("stockMap")
                         if (stockObj != null) {
                             val keys = stockObj.keys()
                             while (keys.hasNext()) {
                                 val key = keys.next()
-                                stockMap[key] = stockObj.optInt(key, 0)
+                                stockMap[key] = stockObj.optDouble(key, 0.0)
                             }
                         }
                     }
@@ -540,7 +540,9 @@ object LocalBackupManager {
                                 productName = itemObj.optString("productName"),
                                 sku = itemObj.optString("sku"),
                                 unitPrice = itemObj.optDouble("unitPrice", 0.0),
-                                quantity = itemObj.optInt("quantity", 1),
+                                quantity = itemObj.optDouble("quantity", 1.0),
+                                unit = itemObj.optString("unit", ""),
+                                baseQuantity = itemObj.optDouble("baseQuantity", itemObj.optDouble("quantity", 1.0)),
                                 discountPercent = itemObj.optDouble("discountPercent", 0.0),
                                 taxAmount = itemObj.optDouble("taxAmount", 0.0),
                                 totalPrice = itemObj.optDouble("totalPrice", 0.0)
@@ -646,7 +648,9 @@ object LocalBackupManager {
                                 purchaseId = itemObj.optString("purchaseId"),
                                 productId = itemObj.optString("productId"),
                                 productName = itemObj.optString("productName"),
-                                quantity = itemObj.optInt("quantity", 1),
+                                quantity = itemObj.optDouble("quantity", 1.0),
+                                unit = itemObj.optString("unit", ""),
+                                conversionToBase = itemObj.optDouble("conversionToBase", 1.0),
                                 unitCost = itemObj.optDouble("unitCost", 0.0),
                                 totalCost = itemObj.optDouble("totalCost", 0.0)
                             )

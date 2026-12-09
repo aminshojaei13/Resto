@@ -24,7 +24,7 @@ class CartPricingAdapterTest {
         sku = "CAKE-01",
         barcode = "6260000000011",
         price = price,
-        quantity = quantity,
+        quantity = quantity.toDouble(),
         discountPercent = discountPercent,
         taxRate = taxRate,
         imageUrl = ""

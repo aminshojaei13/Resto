@@ -1,12 +1,14 @@
 package com.braveboy.resto.domain.report
 
+import com.braveboy.resto.domain.money.Money
+import com.braveboy.resto.domain.quantity.Quantity
 import kotlin.math.ceil
 
 /**
  * گزارش‌های حسابداری نسخهٔ ۲ (بخش ۷ و ۹ سند) — منطق خالص و تست‌پذیر.
  *
  * قاعده‌ها: مالیات در سود نمی‌آید؛ سود منفی منفی می‌ماند؛ میانگین قیمت فروش وزنی و
- * پس از تخفیف است؛ هیچ Double در مبالغ (Double فقط برای حاشیه و پوشش نمایشی).
+ * پس از تخفیف است؛ هیچ Double در مبالغ (Double فقط برای حاشیه، مقدار غیرصحیح و پوشش نمایشی).
  */
 
 data class ProfitReport(
@@ -60,28 +62,45 @@ object ProfitReportBuilder {
     }
 }
 
-/** تجمیع فروش یک کالا در یک بازه. */
+/** تجمیع فروش یک کالا در یک بازه (مقدار بر حسب واحد پایهٔ کالا). */
 data class ProductSalesAgg(
     val productId: String,
-    val qty: Int,
+    val qty: Double,
     val netRevenue: Long,
     val discountTotal: Long,
     val taxTotal: Long,
     val cogs: Long
-)
+) {
+    constructor(
+        productId: String,
+        qty: Int,
+        netRevenue: Long,
+        discountTotal: Long,
+        taxTotal: Long,
+        cogs: Long
+    ) : this(productId, qty.toDouble(), netRevenue, discountTotal, taxTotal, cogs)
+}
 
-/** تجمیع خرید یک کالا در یک بازه (از purchase_items؛ تا PR 5 خالی است). */
+/** تجمیع خرید یک کالا در یک بازه (مقدار بر حسب واحد پایهٔ کالا). */
 data class ProductPurchaseAgg(
     val productId: String,
-    val qty: Int,
+    val qty: Double,
     val minCost: Long,
     val maxCost: Long,
     val avgCost: Long
-)
+) {
+    constructor(
+        productId: String,
+        qty: Int,
+        minCost: Long,
+        maxCost: Long,
+        avgCost: Long
+    ) : this(productId, qty.toDouble(), minCost, maxCost, avgCost)
+}
 
 data class ProductReportRow(
     val productId: String,
-    val qtySold: Int,
+    val qtySold: Double,
     val netRevenue: Long,
     val avgSalePrice: Long,
     val discountTotal: Long,
@@ -89,7 +108,7 @@ data class ProductReportRow(
     val cogs: Long,
     val profit: Long,
     val marginPercent: Double?,
-    val purchaseQty: Int,
+    val purchaseQty: Double,
     val purchaseMin: Long,
     val purchaseMax: Long,
     val purchaseAvg: Long
@@ -106,17 +125,21 @@ object ProductReportBuilder {
             val purchase = purchaseByProduct[row.productId]
             val profit = row.netRevenue - row.cogs
             val margin = if (row.netRevenue == 0L) null else profit.toDouble() / row.netRevenue.toDouble()
+            val qtyMicros = Quantity.toMicros(row.qty)
+            val avgSale = if (qtyMicros > 0L) {
+                Money.roundMulDiv(row.netRevenue, Quantity.SCALE, qtyMicros)
+            } else 0L
             ProductReportRow(
                 productId = row.productId,
                 qtySold = row.qty,
                 netRevenue = row.netRevenue,
-                avgSalePrice = if (row.qty > 0) row.netRevenue / row.qty else 0L,
+                avgSalePrice = avgSale,
                 discountTotal = row.discountTotal,
                 taxTotal = row.taxTotal,
                 cogs = row.cogs,
                 profit = profit,
                 marginPercent = margin,
-                purchaseQty = purchase?.qty ?: 0,
+                purchaseQty = purchase?.qty ?: 0.0,
                 purchaseMin = purchase?.minCost ?: 0L,
                 purchaseMax = purchase?.maxCost ?: 0L,
                 purchaseAvg = purchase?.avgCost ?: 0L
@@ -128,20 +151,28 @@ object ProductReportBuilder {
 /** تجمیع موجودی و فروش یک کالا برای گزارش سفارش. */
 data class StockAgg(
     val productId: String,
-    val stock: Int,
+    val stock: Double,
     val stockValue: Long,
-    val qtySold30: Int,
-    val qtySold60: Int
-)
+    val qtySold30: Double,
+    val qtySold60: Double
+) {
+    constructor(
+        productId: String,
+        stock: Int,
+        stockValue: Long,
+        qtySold30: Int,
+        qtySold60: Int
+    ) : this(productId, stock.toDouble(), stockValue, qtySold30.toDouble(), qtySold60.toDouble())
+}
 
 data class StockReportRow(
     val productId: String,
-    val stock: Int,
+    val stock: Double,
     val stockValue: Long,
-    val qtySold30: Int,
+    val qtySold30: Double,
     val daylySales: Double,
     val coverDays: Double?,
-    val suggestedQty: Int,
+    val suggestedQty: Double,
     val isDead: Boolean
 )
 
@@ -150,8 +181,8 @@ object StockReportBuilder {
     fun build(rows: List<StockAgg>, targetCoverDays: Int): List<StockReportRow> = rows.map { row ->
         val daily = row.qtySold30 / 30.0
         val cover = if (daily <= 0.0) null else row.stock / daily
-        val suggested = if (daily <= 0.0) 0
-        else ceil(daily * targetCoverDays - row.stock).toInt().coerceAtLeast(0)
+        val suggested = if (daily <= 0.0) 0.0
+        else ceil(daily * targetCoverDays - row.stock).coerceAtLeast(0.0)
         StockReportRow(
             productId = row.productId,
             stock = row.stock,
@@ -160,7 +191,7 @@ object StockReportBuilder {
             daylySales = daily,
             coverDays = cover,
             suggestedQty = suggested,
-            isDead = row.qtySold60 == 0 && row.stock > 0
+            isDead = row.qtySold60 <= 0.0 && row.stock > 0.0
         )
     }.sortedByDescending { it.qtySold30 }
 }

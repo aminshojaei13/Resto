@@ -17,7 +17,10 @@ import com.braveboy.resto.domain.inventory.Layer
 import com.braveboy.resto.domain.inventory.LayerAllocator
 import com.braveboy.resto.domain.inventory.StockInCommand
 import com.braveboy.resto.domain.inventory.StockInValidator
+import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -27,7 +30,9 @@ data class StockInRequest(
     val storeId: String,
     val productId: String,
     val warehouseId: String,
-    val qty: Int,
+    val qty: Double,
+    val unit: String = "",
+    val conversionToBase: Double = 1.0,
     val unitCostToman: Long,
     val salePriceToman: Long,
     /** قیمت فروش کالا هم به این مقدار به‌روز شود؟ */
@@ -35,10 +40,38 @@ data class StockInRequest(
     val purchaseId: String? = null,
     val note: String? = null,
     val receivedAt: Long = System.currentTimeMillis()
-)
+) {
+    constructor(
+        orgId: String,
+        storeId: String,
+        productId: String,
+        warehouseId: String,
+        qty: Int,
+        unitCostToman: Long,
+        salePriceToman: Long,
+        updateProductSalePrice: Boolean = true,
+        purchaseId: String? = null,
+        note: String? = null,
+        receivedAt: Long = System.currentTimeMillis()
+    ) : this(
+        orgId = orgId,
+        storeId = storeId,
+        productId = productId,
+        warehouseId = warehouseId,
+        qty = qty.toDouble(),
+        unit = "",
+        conversionToBase = 1.0,
+        unitCostToman = unitCostToman,
+        salePriceToman = salePriceToman,
+        updateProductSalePrice = updateProductSalePrice,
+        purchaseId = purchaseId,
+        note = note,
+        receivedAt = receivedAt
+    )
+}
 
 sealed interface StockDownResult {
-    data class Success(val qty: Int, val lossValue: Long) : StockDownResult
+    data class Success(val qty: Double, val lossValue: Long) : StockDownResult
     data class Rejected(val message: String) : StockDownResult
 }
 
@@ -46,8 +79,8 @@ sealed interface StockInResult {
     data class Success(
         val layerId: String,
         /** موجودی همین انبار پیش از این ورود؛ برای پرسش «قیمت موجودی قبلی». */
-        val previousQty: Int,
-        val qty: Int,
+        val previousQty: Double,
+        val qty: Double,
         val salePriceToman: Long
     ) : StockInResult
 
@@ -58,8 +91,8 @@ sealed interface StockInResult {
 /**
  * ورود کالا به موجودی — تنها مسیری که لایه می‌سازد.
  *
- * قاعده‌ها: بدون بهای خرید و بدون قیمت فروش ثبت نمی‌شود (StockInValidator)؛ موجودی لایه‌ای،
- * فیلد قدیمی `products.stockQuantityByWarehouse` و دفتر کل در یک تراکنش به‌روز می‌شوند.
+ * اگر ورود در واحدی غیر از واحد پایه باشد (مثلاً خرید به کیلوگرم برای کالای گرمی)،
+ * مقدار و قیمت به واحد پایه تبدیل می‌شوند تا یک استخر واحد انبار حفظ شود.
  */
 class StockInService(
     private val database: AppDatabase,
@@ -88,7 +121,23 @@ class StockInService(
                 val product = productDao.getProductByIdDirect(request.productId)
                     ?: return@withTransaction StockInResult.Failed("کالای انتخاب‌شده پیدا نشد")
 
-                val previousQty = product.stockQuantityByWarehouse[request.warehouseId] ?: 0
+                val factor = request.conversionToBase.takeIf { it > 0.0 } ?: 1.0
+                val baseQty = Quantity.multiply(request.qty, factor)
+                val baseQtyMicros = Quantity.toMicros(baseQty)
+                val factorMicros = Quantity.toMicros(factor)
+
+                val baseUnitCost = if (factor == 1.0) {
+                    request.unitCostToman
+                } else {
+                    Money.roundMulDiv(request.unitCostToman, Quantity.SCALE, factorMicros).coerceAtLeast(1L)
+                }
+                val baseSalePrice = if (factor == 1.0) {
+                    request.salePriceToman
+                } else {
+                    Money.roundMulDiv(request.salePriceToman, Quantity.SCALE, factorMicros).coerceAtLeast(1L)
+                }
+
+                val previousQty = product.stockQuantityByWarehouse[request.warehouseId] ?: 0.0
                 val now = System.currentTimeMillis()
                 val layerId = UUID.randomUUID().toString()
                 val oldSalePrice = MoneyAdapter.toLong(product.price)
@@ -101,10 +150,10 @@ class StockInService(
                             warehouseId = request.warehouseId,
                             receivedAt = request.receivedAt,
                             createdAt = now,
-                            qtyIn = request.qty,
-                            qtyRemaining = request.qty,
-                            unitCost = request.unitCostToman,
-                            listSalePrice = request.salePriceToman,
+                            qtyIn = baseQtyMicros,
+                            qtyRemaining = baseQtyMicros,
+                            unitCost = baseUnitCost,
+                            listSalePrice = baseSalePrice,
                             sourceType = if (request.purchaseId != null) "PURCHASE" else "ADJUST_UP",
                             sourceId = request.purchaseId,
                             note = request.note
@@ -119,9 +168,9 @@ class StockInService(
                             layerId = layerId,
                             productId = request.productId,
                             type = "IN",
-                            qty = request.qty,
-                            unitCost = request.unitCostToman,
-                            unitSalePrice = request.salePriceToman,
+                            qty = baseQtyMicros,
+                            unitCost = baseUnitCost,
+                            unitSalePrice = baseSalePrice,
                             refType = if (request.purchaseId != null) "PURCHASE" else "ADJUST",
                             refId = request.purchaseId,
                             occurredAt = request.receivedAt,
@@ -132,15 +181,15 @@ class StockInService(
                 )
 
                 val stock = product.stockQuantityByWarehouse.toMutableMap()
-                stock[request.warehouseId] = previousQty + request.qty
+                stock[request.warehouseId] = Quantity.add(previousQty, baseQty)
 
                 var updated = product.copy(
                     stockQuantityByWarehouse = stock,
-                    costPrice = request.unitCostToman.toDouble(),
+                    costPrice = baseUnitCost.toDouble(),
                     isSynced = false
                 )
                 if (request.updateProductSalePrice) {
-                    updated = updated.copy(price = request.salePriceToman.toDouble())
+                    updated = updated.copy(price = baseSalePrice.toDouble())
                 }
                 productDao.insertProduct(updated)
 
@@ -153,9 +202,9 @@ class StockInService(
                             occurredAt = now,
                             scope = "PRODUCT",
                             oldCost = MoneyAdapter.toLong(product.costPrice),
-                            newCost = request.unitCostToman,
+                            newCost = baseUnitCost,
                             oldSale = oldSalePrice,
-                            newSale = request.salePriceToman,
+                            newSale = baseSalePrice,
                             reason = "ورود کالا",
                             refType = "STOCK_IN",
                             refId = layerId
@@ -163,6 +212,8 @@ class StockInService(
                     )
                 )
 
+                val totalAmount = Money.roundMulDiv(request.unitCostToman, Quantity.toMicros(request.qty), Quantity.SCALE)
+                val displayUnit = request.unit.ifBlank { product.unit }
                 ledgerDao.insertLedgerEntry(
                     LedgerEntry(
                         orgId = request.orgId,
@@ -170,8 +221,8 @@ class StockInService(
                         entryNumber = "SIN-${now.toString().takeLast(6)}",
                         type = LedgerType.CREDIT,
                         category = LedgerCategory.PURCHASE,
-                        amount = request.unitCostToman.toDouble() * request.qty,
-                        description = "افزایش موجودی ${request.qty} ${product.unit} از ${product.name}",
+                        amount = totalAmount.toDouble(),
+                        description = "افزایش موجودی ${PersianFormatter.formatQuantity(request.qty)} $displayUnit از ${product.name}",
                         referenceId = request.productId
                     ).toEntity()
                 )
@@ -179,8 +230,8 @@ class StockInService(
                 StockInResult.Success(
                     layerId = layerId,
                     previousQty = previousQty,
-                    qty = request.qty,
-                    salePriceToman = request.salePriceToman
+                    qty = baseQty,
+                    salePriceToman = baseSalePrice
                 )
             }
         } catch (error: Exception) {
@@ -193,23 +244,27 @@ class StockInService(
         layerDao.allOpenLayers().map { layers -> layers.groupBy { it.productId } }
 
     /**
-     * کسر موجودی (ضایعات/کسری/مصرف داخلی) — فقط از لایه‌ها با FIFO.
-     * افزایش موجودی از این مسیر ممکن نیست؛ افزایش فقط با قیمت و از «ثبت کالا» انجام می‌شود.
+     * کسر موجودی (ضایعات/کسری/مصرف داخلی) — فقط از لایه‌ها با FIFO بر حسب واحد پایه.
      */
     suspend fun adjustDown(
         orgId: String,
         storeId: String,
         productId: String,
         warehouseId: String,
-        qty: Int,
+        qty: Double,
         reason: String,
+        unit: String = "",
+        conversionToBase: Double = 1.0,
         occurredAt: Long = System.currentTimeMillis()
     ): StockDownResult {
-        if (qty <= 0) return StockDownResult.Rejected("تعداد کسر باید بیشتر از صفر باشد")
+        if (Quantity.toMicros(qty) <= 0L) return StockDownResult.Rejected("مقدار کسر باید بیشتر از صفر باشد")
         return try {
             database.withTransaction {
                 val product = productDao.getProductByIdDirect(productId)
                     ?: return@withTransaction StockDownResult.Rejected("کالا پیدا نشد")
+
+                val factor = conversionToBase.takeIf { it > 0.0 } ?: 1.0
+                val baseQty = Quantity.multiply(qty, factor)
 
                 val open = layerDao.openLayers(productId)
                     .filter { it.warehouseId == warehouseId || warehouseId.isBlank() }
@@ -220,26 +275,29 @@ class StockInService(
                             Layer(
                                 id = it.id,
                                 receivedAt = it.receivedAt,
-                                remaining = it.qtyRemaining,
+                                remaining = Quantity.fromMicros(it.qtyRemaining),
                                 unitCost = it.unitCost,
                                 salePrice = it.listSalePrice
                             )
                         },
-                        qty = qty,
+                        qty = baseQty,
                         productId = productId
                     )
                 } catch (error: InsufficientStockException) {
+                    val availInUnit = Quantity.divide(error.available, factor)
+                    val displayUnit = unit.ifBlank { product.unit }
                     return@withTransaction StockDownResult.Rejected(
-                        "موجودی «${product.name}» کافی نیست: ${error.available} عدد در انبار است"
+                        "موجودی «${product.name}» کافی نیست: ${PersianFormatter.formatQuantity(availInUnit)} $displayUnit در انبار است"
                     )
                 }
 
                 val now = System.currentTimeMillis()
                 var lossValue = 0L
                 allocations.forEach { allocation ->
-                    val consumed = layerDao.consume(allocation.layerId, allocation.qty)
+                    val allocMicros = Quantity.toMicros(allocation.qty)
+                    val consumed = layerDao.consume(allocation.layerId, allocMicros)
                     check(consumed == 1) { "کسر هم‌زمان موجودی" }
-                    lossValue += allocation.qty.toLong() * allocation.unitCost
+                    lossValue += Money.roundMulDiv(allocMicros, allocation.unitCost, Quantity.SCALE)
                     layerDao.insertMoves(
                         listOf(
                             StockMoveEntity(
@@ -247,7 +305,7 @@ class StockInService(
                                 layerId = allocation.layerId,
                                 productId = productId,
                                 type = "OUT",
-                                qty = allocation.qty,
+                                qty = allocMicros,
                                 unitCost = allocation.unitCost,
                                 unitSalePrice = null,
                                 refType = "ADJUST",
@@ -260,13 +318,14 @@ class StockInService(
                     )
                 }
 
-                val remaining = layerDao.openLayers(productId)
+                val remainingMicros = layerDao.openLayers(productId)
                     .filter { it.warehouseId == warehouseId || warehouseId.isBlank() }
                     .sumOf { it.qtyRemaining }
                 val stock = product.stockQuantityByWarehouse.toMutableMap()
-                stock[warehouseId] = remaining
+                stock[warehouseId] = Quantity.fromMicros(remainingMicros)
                 productDao.insertProduct(product.copy(stockQuantityByWarehouse = stock, isSynced = false))
 
+                val displayUnit = unit.ifBlank { product.unit }
                 ledgerDao.insertLedgerEntry(
                     LedgerEntry(
                         orgId = orgId,
@@ -275,12 +334,12 @@ class StockInService(
                         type = LedgerType.DEBIT,
                         category = LedgerCategory.INVENTORY_ADJUSTMENT,
                         amount = lossValue.toDouble(),
-                        description = "کسر $qty ${product.unit} از ${product.name}: $reason",
+                        description = "کسر ${PersianFormatter.formatQuantity(qty)} $displayUnit از ${product.name}: $reason",
                         referenceId = productId
                     ).toEntity()
                 )
 
-                StockDownResult.Success(qty = qty, lossValue = lossValue)
+                StockDownResult.Success(qty = baseQty, lossValue = lossValue)
             }
         } catch (error: Exception) {
             StockDownResult.Rejected("کسر موجودی انجام نشد: ${error.localizedMessage ?: "خطای نامشخص"}")

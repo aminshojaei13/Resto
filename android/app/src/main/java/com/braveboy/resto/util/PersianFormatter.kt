@@ -35,6 +35,13 @@ object PersianFormatter {
         return if (isPersian) toPersianDigits(formatted) else formatted
     }
 
+    /** نمایش مقدار کالا تا ۴ رقم اعشار (مثلاً ۴٫۶۰۸ برای مثقال یا ۲٬۳۵۰ برای گرم). */
+    fun formatQuantity(qty: Double, isPersian: Boolean = true): String {
+        val formatter = DecimalFormat("#,##0.####", DecimalFormatSymbols(Locale.US))
+        val formatted = formatter.format(qty)
+        return if (isPersian) toPersianDigits(formatted) else formatted
+    }
+
     fun formatTomans(amount: Double): String {
         return formatNumber(amount, isPersian = true)
     }

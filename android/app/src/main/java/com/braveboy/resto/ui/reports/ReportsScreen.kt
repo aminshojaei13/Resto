@@ -819,7 +819,7 @@ private fun ComprehensiveReportView(
                                 maxLines = 1
                             )
                             Text(
-                                text = "${PersianFormatter.toPersianDigits(row.qtySold)} عدد ",
+                                text = "${PersianFormatter.formatQuantity(row.qtySold)} ",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -997,8 +997,8 @@ private fun InventoryReportView(
                 modifier = Modifier.weight(1f)
             )
             MetricCard(
-                title = "تعداد فیزیکی موجودی",
-                value = PersianFormatter.toPersianDigits(data.totalPhysicalStockUnits),
+                title = "مجموع مقادیر موجودی",
+                value = PersianFormatter.formatQuantity(data.totalPhysicalStockUnits),
                 icon = Icons.Rounded.PieChart,
                 iconBgColor = RestoTheme.colors.successContainer,
                 iconTint = RestoTheme.colors.success,
@@ -1689,8 +1689,8 @@ private fun StockCoverView(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "موجودی ${PersianFormatter.toPersianDigits(row.stock)} · " +
-                                    "پیشنهاد خرید ${PersianFormatter.toPersianDigits(row.suggestedQty)}",
+                            text = "موجودی ${PersianFormatter.formatQuantity(row.stock)} · " +
+                                    "پیشنهاد خرید ${PersianFormatter.formatQuantity(row.suggestedQty)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = RestoTheme.colors.warning
                         )
@@ -1863,7 +1863,7 @@ fun KardexReportView(
                         )
                     }
                     Text(
-                        text = "${PersianFormatter.toPersianDigits(kardexData.totalInwardQty)} عدد",
+                        text = "${PersianFormatter.formatQuantity(kardexData.totalInwardQty)} ${selectedProduct?.unit ?: "واحد"}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = RestoTheme.colors.success
@@ -1903,7 +1903,7 @@ fun KardexReportView(
                         )
                     }
                     Text(
-                        text = "${PersianFormatter.toPersianDigits(kardexData.totalOutwardQty)} عدد",
+                        text = "${PersianFormatter.formatQuantity(kardexData.totalOutwardQty)} ${selectedProduct?.unit ?: "واحد"}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -1935,9 +1935,9 @@ fun KardexReportView(
                     )
                     val displayQty = selectedProduct?.getTotalStock() ?: kardexData.netQtyChange
                     val sign =
-                        if (selectedProduct == null && kardexData.netQtyChange > 0) "+" else ""
+                        if (selectedProduct == null && kardexData.netQtyChange > 0.0) "+" else ""
                     Text(
-                        text = "$sign${PersianFormatter.toPersianDigits(displayQty)} عدد",
+                        text = "$sign${PersianFormatter.formatQuantity(displayQty)} ${selectedProduct?.unit ?: "واحد"}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -2041,7 +2041,7 @@ private fun KardexEntryCardItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (entry.balanceAfter > 0) {
+                    if (entry.balanceAfter > 0.0) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -2049,7 +2049,7 @@ private fun KardexEntryCardItem(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "مانده: ${PersianFormatter.toPersianDigits(entry.balanceAfter)}",
+                                text = "مانده: ${PersianFormatter.formatQuantity(entry.balanceAfter)}",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -2103,8 +2103,9 @@ private fun KardexEntryCardItem(
                         fontWeight = FontWeight.ExtraBold,
                         color = if (isInward) RestoTheme.colors.success else MaterialTheme.colorScheme.primary
                     )
+                    val unitText = entry.unit.ifBlank { "واحد" }
                     Text(
-                        text = "${PersianFormatter.toPersianDigits(qty)} عدد × ${
+                        text = "${PersianFormatter.formatQuantity(qty)} $unitText × ${
                             PersianFormatter.formatTomans(
                                 unitPrice
                             )
@@ -2126,13 +2127,13 @@ fun KardexReportViewPreview() {
             KardexReportView(
                 kardexData = KardexReportData(
                     selectedProductId = "p1",
-                    totalInwardQty = 50,
+                    totalInwardQty = 50.0,
                     totalInwardValue = 9000000.0,
                     avgInwardUnitCost = 180000.0,
-                    totalOutwardQty = 32,
+                    totalOutwardQty = 32.0,
                     totalOutwardValue = 8960000.0,
                     avgOutwardUnitPrice = 280000.0,
-                    netQtyChange = 18,
+                    netQtyChange = 18.0,
                     entries = listOf(
                         KardexEntry(
                             id = "e1",
@@ -2144,10 +2145,10 @@ fun KardexReportViewPreview() {
                             type = KardexType.PURCHASE,
                             referenceNumber = "PUR-00104",
                             partyName = "پخش مواد غذایی علوی",
-                            inwardQty = 50,
+                            inwardQty = 50.0,
                             inwardUnitCost = 180000.0,
                             inwardTotalCost = 9000000.0,
-                            balanceAfter = 50
+                            balanceAfter = 50.0
                         ),
                         KardexEntry(
                             id = "e2",
@@ -2159,10 +2160,10 @@ fun KardexReportViewPreview() {
                             type = KardexType.SALE,
                             referenceNumber = "ORD-00215",
                             partyName = "مشتری حضوری",
-                            outwardQty = 32,
+                            outwardQty = 32.0,
                             outwardUnitPrice = 280000.0,
                             outwardTotalRevenue = 8960000.0,
-                            balanceAfter = 18
+                            balanceAfter = 18.0
                         )
                     )
                 ),

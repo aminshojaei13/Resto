@@ -16,8 +16,8 @@ class PosAndInventoryUnitTest {
         assertNotNull(laptop)
         assertTrue(laptop!!.variants.isNotEmpty())
         val totalStock = laptop.getTotalStock()
-        assertTrue(totalStock > 0)
-        assertEquals(22, laptop.getStockForWarehouse("wh_apex_1a"))
+        assertTrue(totalStock > 0.0)
+        assertEquals(22.0, laptop.getStockForWarehouse("wh_apex_1a"), 0.0001)
     }
 
     @Test

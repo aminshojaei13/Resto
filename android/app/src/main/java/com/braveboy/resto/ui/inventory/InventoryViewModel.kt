@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.braveboy.resto.data.local.db.entity.StockLayerEntity
 import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Store
 import com.braveboy.resto.data.model.Supplier
@@ -16,7 +17,10 @@ import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.data.service.StockDownResult
 import com.braveboy.resto.data.service.StockInService
+import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.domain.unit.UnitCatalog
 import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,23 +46,12 @@ class InventoryViewModel(
     data class OldPricePrompt(
         val productId: String,
         val productName: String,
-        val oldStockQty: Int,
+        val oldStockQty: Double,
         val oldSalePrice: Long,
         val newSalePrice: Long
     )
 
-    val defaultUnits = listOf(
-        "عدد",
-        "کیلوگرم",
-        "گرم",
-        "لیتر",
-        "میلی‌لیتر",
-        "بسته",
-        "کارتُن",
-        "متر",
-        "جفت",
-        "سرویس"
-    )
+    val defaultUnits = UnitCatalog.defaultUnitNames
     val defaultCategories = listOf("عمومی")
 
     private val _customUnits = MutableStateFlow<List<String>>(emptyList())
@@ -152,7 +145,7 @@ class InventoryViewModel(
             list.filter { prod ->
                 val matchCategory =
                     (category == null || prod.category.equals(category, ignoreCase = true))
-                val matchLowStock = (!onlyLowStock || prod.getTotalStock() <= 9)
+                val matchLowStock = (!onlyLowStock || (prod.getTotalStock() > 0.0 && prod.getTotalStock() <= 9.0) || prod.getTotalStock() == 0.0)
                 matchCategory && matchLowStock
             }
         }
@@ -303,7 +296,8 @@ class InventoryViewModel(
         unit: String,
         description: String,
         warehouseId: String,
-        imageUrl: String = ""
+        imageUrl: String = "",
+        tradeUnits: List<ProductUnit> = emptyList()
     ) {
         viewModelScope.launch {
             _isSaving.value = true
@@ -320,13 +314,14 @@ class InventoryViewModel(
                     costPrice = costPrice,
                     category = category.trim().ifBlank { "عمومی" },
                     unit = unit.trim().ifBlank { "عدد" },
+                    tradeUnits = tradeUnits,
                     imageUrl = imageUrl.trim()
                 )
                 val targetWarehouseId = warehouseId.ifBlank { state.activeWarehouseId }
                 // کالا بدون موجودی ساخته می‌شود؛ موجودی اولیه فقط از مسیر لایه‌ساز (StockIn) ثبت می‌شود.
                 productRepository.addProduct(
                     product = newProduct,
-                    initialStock = 0,
+                    initialStock = 0.0,
                     warehouseId = targetWarehouseId,
                     storeId = state.activeStoreId
                 )
@@ -408,14 +403,16 @@ class InventoryViewModel(
     fun submitStockAdjustment(
         productId: String,
         warehouseId: String,
-        delta: Int,
-        reason: String
+        delta: Double,
+        reason: String,
+        unit: String = "",
+        conversionToBase: Double = 1.0
     ) {
         viewModelScope.launch {
             _isSaving.value = true
             try {
                 val state = tenantState.value
-                if (delta >= 0) {
+                if (delta >= 0.0) {
                     // افزایش موجودی فقط با ثبت قیمت و از مسیر «ثبت کالا» مجاز است.
                     _snackbarMessage.value = "برای افزایش موجودی از «ثبت کالا» استفاده کنید"
                     return@launch
@@ -427,12 +424,14 @@ class InventoryViewModel(
                         productId = productId,
                         warehouseId = warehouseId,
                         qty = -delta,
-                        reason = reason
+                        reason = reason,
+                        unit = unit,
+                        conversionToBase = conversionToBase
                     )
                 ) {
                     is StockDownResult.Success ->
                         _snackbarMessage.value =
-                            "${PersianFormatter.toPersianDigits(result.qty)} عدد از موجودی کسر شد"
+                            "${PersianFormatter.formatQuantity(result.qty)} واحد پایه از موجودی کسر شد"
 
                     is StockDownResult.Rejected -> _snackbarMessage.value = result.message
                 }
@@ -463,10 +462,12 @@ class InventoryViewModel(
         supplierId: String,
         supplierName: String,
         warehouseId: String,
-        qty: Int,
+        qty: Double,
         unitCostToman: Long,
         salePriceToman: Long,
-        updateProductSalePrice: Boolean
+        updateProductSalePrice: Boolean,
+        unit: String = "",
+        conversionToBase: Double = 1.0
     ) {
         val product = _selectedProductForStockIn.value ?: return
         viewModelScope.launch {
@@ -475,6 +476,9 @@ class InventoryViewModel(
                 val state = tenantState.value
                 val finalSupplierName = supplierName.ifBlank { "تامین‌کننده (سیستمی)" }
                 val salePriceDouble = MoneyAdapter.toDouble(salePriceToman)
+                val resolvedUnit = unit.ifBlank { product.unit }
+                val factor = conversionToBase.takeIf { it > 0.0 } ?: 1.0
+                val totalCostToman = Money.roundMulDiv(unitCostToman, Quantity.toMicros(qty), Quantity.SCALE)
 
                 purchaseRepository.createPurchase(
                     orgId = state.activeOrgId,
@@ -487,10 +491,12 @@ class InventoryViewModel(
                             productId = product.id,
                             productName = product.name,
                             quantity = qty,
+                            unit = resolvedUnit,
+                            conversionToBase = factor,
                             unitCost = MoneyAdapter.toDouble(unitCostToman),
-                            totalCost = MoneyAdapter.toDouble(unitCostToman * qty),
+                            totalCost = MoneyAdapter.toDouble(totalCostToman),
                             newSalePrice = salePriceDouble,
-                            updateSalePrice = updateProductSalePrice
+                            updateSalePrice = updateProductSalePrice || product.price <= 0.0
                         )
                     )
                 )

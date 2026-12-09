@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Supplier
@@ -207,7 +208,10 @@ class PurchasesViewModel(
         unit: String,
         description: String,
         warehouseId: String,
-        imageUrl: String
+        imageUrl: String,
+        tradeUnits: List<ProductUnit> = emptyList(),
+        price: Double = 0.0,
+        costPrice: Double = 0.0
     ) {
         viewModelScope.launch {
             _isSaving.value = true
@@ -218,14 +222,15 @@ class PurchasesViewModel(
                     name = name,
                     sku = sku,
                     barcode = barcode,
-                    price = 0.0,
-                    costPrice = 0.0,
+                    price = price,
+                    costPrice = costPrice,
                     category = category,
                     unit = unit,
+                    tradeUnits = tradeUnits,
                     description = description,
                     imageUrl = imageUrl
                 )
-                productRepository.addProduct(newProduct, initialStock = 0, warehouseId = warehouseId)
+                productRepository.addProduct(newProduct, initialStock = 0.0, warehouseId = warehouseId)
                 _lastCreatedProduct.value = newProduct
                 _snackbarMessage.value = "کالای '${newProduct.name}' تعریف و انتخاب شد"
             } catch (e: Exception) {

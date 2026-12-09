@@ -224,13 +224,20 @@ class ReportsViewModel(
         list.filter { isTimestampInTimeFrame(if (it.occurredOn > 0L) it.occurredOn else it.createdAt, frame) }
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
-    val filteredPurchases: StateFlow<List<Purchase>> = combine(purchases, _selectedTimeFrame) { list, frame ->
-        list.filter { isTimestampInTimeFrame(it.createdAt, frame) }
+    /**
+     * تنها خریدهایی که واقعاً وارد انبار شده‌اند (`RECEIVED`) در گزارش‌ها و محاسبات مالی لحاظ می‌شوند؛
+     * خریدهای ردشده (`REJECTED`)، لغوشده (`CANCELLED`) یا در انتظار تایید (`ORDERED`) از گزارش کنار گذاشته می‌شوند.
+     */
+    val filteredPurchases: StateFlow<List<Purchase>> = combine(purchases, _selectedTimeFrame, _customDateRange) { list, frame, _ ->
+        list.filter { purchase ->
+            purchase.status.equals("RECEIVED", ignoreCase = true) &&
+                isTimestampInTimeFrame(purchase.createdAt, frame)
+        }
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     /** سود روی مدل جدید (`sales_invoices` + `expenses.occurredOn`) — منبع اصلی گزارش. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val liveProfitReport: StateFlow<ProfitReport?> = combine(tenantState, _selectedTimeFrame) { state, frame ->
+    val liveProfitReport: StateFlow<ProfitReport?> = combine(tenantState, _selectedTimeFrame, _customDateRange) { state, frame, _ ->
         state.activeOrgId to rangeFor(frame)
     }.flatMapLatest { (orgId, range) ->
         flow {
@@ -261,7 +268,7 @@ class ReportsViewModel(
         val totalRevenue = ordersList.sumOf { it.totalAmount }
         val costByProductId = productList.associate { it.id to MoneyAdapter.toLong(it.costPrice) }
         val soldLines = ordersList.flatMap { order ->
-            order.items.map { CostLine(productId = it.productId, quantity = it.quantity) }
+            order.items.map { CostLine(productId = it.productId, quantity = it.baseQuantity) }
         }
         val cogsResult = ProfitMath.cogs(soldLines, costByProductId)
         val totalCogs = MoneyAdapter.toDouble(cogsResult.cogsToman)
@@ -314,7 +321,7 @@ class ReportsViewModel(
     /** سود هر کالا در بازهٔ انتخابی — روی مدل جدید. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val productReport: StateFlow<List<ProductReportRow>> =
-        combine(tenantState, _selectedTimeFrame) { state, frame ->
+        combine(tenantState, _selectedTimeFrame, _customDateRange) { state, frame, _ ->
             state.activeOrgId to rangeFor(frame)
         }.flatMapLatest { (orgId, range) ->
             flow {
@@ -361,10 +368,11 @@ class ReportsViewModel(
                             productId = item.productId,
                             productName = pName,
                             sku = pSku,
+                            unit = item.unit.ifBlank { prod?.unit.orEmpty() },
                             type = KardexType.PURCHASE,
                             referenceNumber = purchase.purchaseNumber,
                             partyName = purchase.supplierName.ifBlank { "تامین‌کننده" },
-                            inwardQty = item.quantity,
+                            inwardQty = item.baseQuantity,
                             inwardUnitCost = item.unitCost,
                             inwardTotalCost = item.totalCost
                         )
@@ -388,10 +396,11 @@ class ReportsViewModel(
                             productId = item.productId,
                             productName = pName,
                             sku = pSku,
+                            unit = item.unit.ifBlank { prod?.unit.orEmpty() },
                             type = KardexType.SALE,
                             referenceNumber = order.orderNumber,
                             partyName = order.customerName.ifBlank { "مشتری حضوری" },
-                            outwardQty = item.quantity,
+                            outwardQty = item.baseQuantity,
                             outwardUnitPrice = item.unitPrice,
                             outwardTotalRevenue = item.totalPrice
                         )
@@ -403,7 +412,7 @@ class ReportsViewModel(
         val sortedEntries = rawEntries.sortedBy { it.timestamp }
 
         val entriesWithBalance = if (selectedProdId != null) {
-            var runningStock = 0
+            var runningStock = 0.0
             sortedEntries.map { entry ->
                 runningStock += entry.inwardQty - entry.outwardQty
                 entry.copy(balanceAfter = runningStock)
@@ -414,11 +423,11 @@ class ReportsViewModel(
 
         val totalInQty = sortedEntries.sumOf { it.inwardQty }
         val totalInValue = sortedEntries.sumOf { it.inwardTotalCost }
-        val avgInCost = if (totalInQty > 0) totalInValue / totalInQty else 0.0
+        val avgInCost = if (totalInQty > 0.0) totalInValue / totalInQty else 0.0
 
         val totalOutQty = sortedEntries.sumOf { it.outwardQty }
         val totalOutValue = sortedEntries.sumOf { it.outwardTotalRevenue }
-        val avgOutPrice = if (totalOutQty > 0) totalOutValue / totalOutQty else 0.0
+        val avgOutPrice = if (totalOutQty > 0.0) totalOutValue / totalOutQty else 0.0
 
         KardexReportData(
             selectedProductId = selectedProdId,
@@ -465,7 +474,7 @@ class ReportsViewModel(
 
     val inventoryData: StateFlow<InventoryReportData> = combine(products, tenantState) { productList, state ->
         val productTypes = productList.size
-        var physicalUnits = 0
+        var physicalUnits = 0.0
         var totalValue = 0.0
         var lowStock = 0
 
@@ -473,7 +482,7 @@ class ReportsViewModel(
             val stock = if (state.activeWarehouseId.isNotBlank()) p.getStockForWarehouse(state.activeWarehouseId) else p.getTotalStock()
             physicalUnits += stock
             totalValue += (stock * p.costPrice)
-            if (stock in 0..5) lowStock++
+            if (stock in 0.0..5.0) lowStock++
         }
 
         InventoryReportData(

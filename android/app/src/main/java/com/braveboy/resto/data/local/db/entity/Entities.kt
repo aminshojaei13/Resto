@@ -15,6 +15,7 @@ import com.braveboy.resto.data.model.Organization
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.ProductVariant
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
@@ -125,8 +126,9 @@ data class ProductEntity(
     val category: String,
     val imageUrl: String,
     val unit: String,
+    val tradeUnits: List<ProductUnit> = emptyList(),
     val variants: List<ProductVariant>,
-    val stockQuantityByWarehouse: Map<String, Int>,
+    val stockQuantityByWarehouse: Map<String, Double>,
     val isSynced: Boolean = true
 ) {
     fun toDomain() = Product(
@@ -141,6 +143,7 @@ data class ProductEntity(
         category = category,
         imageUrl = imageUrl,
         unit = unit,
+        tradeUnits = tradeUnits,
         variants = variants,
         stockQuantityByWarehouse = stockQuantityByWarehouse
     )
@@ -158,6 +161,7 @@ fun Product.toEntity(isSynced: Boolean = true) = ProductEntity(
     category = category,
     imageUrl = imageUrl,
     unit = unit,
+    tradeUnits = tradeUnits,
     variants = variants,
     stockQuantityByWarehouse = stockQuantityByWarehouse,
     isSynced = isSynced
@@ -249,7 +253,8 @@ data class PurchaseEntity(
     val status: String,
     val paymentStatus: String,
     val createdAt: Long,
-    val isSynced: Boolean = true
+    val isSynced: Boolean = true,
+    val isDeleted: Boolean = false
 ) {
     fun toDomain() = Purchase(
         id = id,
@@ -449,7 +454,9 @@ data class CartItemEntity(
     val sku: String,
     val barcode: String,
     val price: Double,
-    val quantity: Int,
+    val quantity: Double,
+    val unit: String = "",
+    val conversionToBase: Double = 1.0,
     val discountPercent: Double,
     val taxRate: Double,
     val imageUrl: String,
@@ -467,6 +474,8 @@ data class CartItemEntity(
         barcode = barcode,
         price = price,
         quantity = quantity,
+        unit = unit,
+        conversionToBase = conversionToBase,
         discountPercent = discountPercent,
         taxRate = taxRate,
         imageUrl = imageUrl,
@@ -486,6 +495,8 @@ fun CartItem.toEntity() = CartItemEntity(
     barcode = barcode,
     price = price,
     quantity = quantity,
+    unit = unit,
+    conversionToBase = conversionToBase,
     discountPercent = discountPercent,
     taxRate = taxRate,
     imageUrl = imageUrl,

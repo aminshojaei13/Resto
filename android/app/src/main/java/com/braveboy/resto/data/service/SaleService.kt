@@ -19,10 +19,13 @@ import com.braveboy.resto.domain.inventory.InsufficientStockException
 import com.braveboy.resto.domain.inventory.Layer
 import com.braveboy.resto.domain.inventory.LayerAllocator
 import com.braveboy.resto.domain.invoice.Discount
-import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.domain.invoice.InvoiceCalculator
 import com.braveboy.resto.domain.invoice.InvoiceTotals
 import com.braveboy.resto.domain.invoice.LineAmounts
+import com.braveboy.resto.domain.money.Money
+import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.util.PersianFormatter
 import java.util.UUID
 
 /** یک ردیف درخواست فروش؛ همان چیزی که کاربر در سبد دیده است. */
@@ -30,11 +33,36 @@ data class SaleLineRequest(
     val productId: String,
     val productName: String,
     val sku: String = "",
-    val qty: Int,
+    val qty: Double,
+    val unit: String = "",
+    val conversionToBase: Double = 1.0,
     val unitPriceToman: Long,
     val discountBasisPoints: Int = 0,
     val taxRateBasisPoints: Int = 0
-)
+) {
+    constructor(
+        productId: String,
+        productName: String,
+        sku: String = "",
+        qty: Int,
+        unitPriceToman: Long,
+        discountBasisPoints: Int = 0,
+        taxRateBasisPoints: Int = 0
+    ) : this(
+        productId = productId,
+        productName = productName,
+        sku = sku,
+        qty = qty.toDouble(),
+        unit = "",
+        conversionToBase = 1.0,
+        unitPriceToman = unitPriceToman,
+        discountBasisPoints = discountBasisPoints,
+        taxRateBasisPoints = taxRateBasisPoints
+    )
+
+    val baseQty: Double
+        get() = Quantity.multiply(qty, conversionToBase.takeIf { it > 0.0 } ?: 1.0)
+}
 
 data class SaleRequest(
     val orgId: String,
@@ -57,15 +85,18 @@ data class PlannedSaleLine(
     val request: SaleLineRequest,
     val layerId: String,
     val layerReceivedAt: Long,
-    val layerRemaining: Int,
-    val qty: Int,
+    val layerRemaining: Double,
+    /** مقدار فروخته‌شده در واحد انتخابی فروش. */
+    val qty: Double,
+    /** مقدار کسرشده از لایه در واحد پایهٔ انبار. */
+    val baseQty: Double,
     val unitPrice: Long,
     val unitCost: Long,
     val listSalePrice: Long,
     val amounts: LineAmounts
 ) {
     val lineTotal: Long get() = amounts.lineTotal
-    val cogsAmount: Long get() = qty.toLong() * unitCost
+    val cogsAmount: Long get() = Money.roundMulDiv(Quantity.toMicros(baseQty), unitCost, Quantity.SCALE)
     val priceSource: String get() = if (listSalePrice == unitPrice) "LAYER" else "EDITED"
 }
 
@@ -95,7 +126,7 @@ sealed interface SaleResult {
 /**
  * فروش — تنها مسیری که لایه را مصرف می‌کند، فاکتور می‌نویسد و بهای تمام‌شده را قفل می‌کند.
  *
- * همه‌چیز در یک تراکنش: تخصیص FIFO، کسر لایه، حرکت OUT، `sales_invoices`/`sales_lines`،
+ * همه‌چیز در یک تراکنش: تخصیص FIFO (در واحد پایه)، کسر لایه، حرکت OUT، `sales_invoices`/`sales_lines`،
  * موجودی قدیمی کالا و قلم دفتر کل. اگر یک لایه کم بیاید، هیچ‌کدام از این‌ها نوشته نمی‌شود.
  */
 class SaleService(
@@ -123,8 +154,8 @@ class SaleService(
 
     suspend fun sale(request: SaleRequest): SaleResult {
         if (request.lines.isEmpty()) return SaleResult.Rejected("سبد فروش خالی است")
-        request.lines.firstOrNull { it.qty <= 0 }?.let {
-            return SaleResult.Rejected("تعداد «${it.productName}» باید بیشتر از صفر باشد")
+        request.lines.firstOrNull { Quantity.toMicros(it.qty) <= 0L }?.let {
+            return SaleResult.Rejected("مقدار «${it.productName}» باید بیشتر از صفر باشد")
         }
 
         return try {
@@ -158,7 +189,9 @@ class SaleService(
                 )
 
                 val lines = preview.planned.mapIndexed { index, line ->
-                    val consumed = layerDao.consume(line.layerId, line.qty)
+                    val baseQtyMicros = Quantity.toMicros(line.baseQty)
+                    val saleQtyMicros = Quantity.toMicros(line.qty)
+                    val consumed = layerDao.consume(line.layerId, baseQtyMicros)
                     check(consumed == 1) { "موجودی لایه در لحظهٔ ثبت کافی نبود" }
 
                     layerDao.insertMoves(
@@ -168,7 +201,7 @@ class SaleService(
                                 layerId = line.layerId,
                                 productId = line.request.productId,
                                 type = "OUT",
-                                qty = line.qty,
+                                qty = baseQtyMicros,
                                 unitCost = line.unitCost,
                                 unitSalePrice = line.unitPrice,
                                 refType = "SALE",
@@ -188,7 +221,9 @@ class SaleService(
                         groupKey = line.request.productId,
                         productId = line.request.productId,
                         layerId = line.layerId,
-                        qty = line.qty,
+                        qty = baseQtyMicros,
+                        unit = line.request.unit,
+                        saleQty = saleQtyMicros,
                         listUnitPrice = line.listSalePrice,
                         unitPrice = line.unitPrice,
                         discountMode = if (line.request.discountBasisPoints > 0) "PERCENT" else "NONE",
@@ -208,13 +243,13 @@ class SaleService(
 
                 invoiceDao.insertLines(lines)
 
-                preview.planned.groupBy { it.request.productId }.forEach { (productId, productLines) ->
+                preview.planned.groupBy { it.request.productId }.forEach { (productId, _) ->
                     val product = productDao.getProductByIdDirect(productId) ?: return@forEach
-                    val remaining = layerDao.openLayers(productId)
+                    val remainingMicros = layerDao.openLayers(productId)
                         .filter { it.warehouseId == request.warehouseId || request.warehouseId.isBlank() }
                         .sumOf { it.qtyRemaining }
                     val stock = product.stockQuantityByWarehouse.toMutableMap()
-                    stock[request.warehouseId] = remaining
+                    stock[request.warehouseId] = Quantity.fromMicros(remainingMicros)
                     productDao.insertProduct(
                         product.copy(stockQuantityByWarehouse = stock, isSynced = false)
                     )
@@ -228,7 +263,7 @@ class SaleService(
                         type = LedgerType.CREDIT,
                         category = LedgerCategory.SALES,
                         amount = preview.totals.total.toDouble(),
-                        description = "فاکتور فروش شمارهٔ ${number}",
+                        description = "فاکتور فروش شمارهٔ $number",
                         referenceId = invoiceId
                     ).toEntity()
                 )
@@ -252,19 +287,36 @@ class SaleService(
     private suspend fun buildPreview(request: SaleRequest, materializeLegacy: Boolean = false): SalePreview {
         val planned = mutableListOf<PlannedSaleLine>()
         val splits = mutableMapOf<String, List<Allocation>>()
+        // نگهداری باقیماندهٔ مجازی لایه‌ها در طول ردیف‌های یک فاکتور (وقتی یک کالا با ۲ واحد مختلف در سبد باشد)
+        val cachedLayersByProduct = mutableMapOf<String, MutableList<Layer>>()
 
         for (line in request.lines) {
-            val openLayers = layersFor(
-                productId = line.productId,
-                warehouseId = request.warehouseId,
-                materializeLegacy = materializeLegacy
-            )
+            val productLayers = cachedLayersByProduct.getOrPut(line.productId) {
+                layersFor(
+                    productId = line.productId,
+                    warehouseId = request.warehouseId,
+                    materializeLegacy = materializeLegacy
+                ).toMutableList()
+            }
+
+            val conversion = line.conversionToBase.takeIf { it > 0.0 } ?: 1.0
+            val baseNeed = line.baseQty
 
             val allocations = LayerAllocator.allocate(
-                layers = openLayers,
-                qty = line.qty,
+                layers = productLayers,
+                qty = baseNeed,
                 productId = line.productId
             )
+
+            // کاهش باقیماندهٔ مجازی برای ردیف‌های بعدی همین کالا در همین سبد
+            allocations.forEach { alloc ->
+                val idx = productLayers.indexOfFirst { it.id == alloc.layerId }
+                if (idx >= 0) {
+                    val cur = productLayers[idx]
+                    productLayers[idx] = cur.copy(remaining = Quantity.subtract(cur.remaining, alloc.qty))
+                }
+            }
+
             splits[line.productId] = splits[line.productId].orEmpty() + allocations
 
             val discount = if (line.discountBasisPoints > 0) {
@@ -273,22 +325,33 @@ class SaleService(
                 Discount.NONE
             }
 
-            allocations.forEach { allocation ->
+            var assignedSaleQty = 0.0
+            allocations.forEachIndexed { idx, allocation ->
+                val saleQtyForSplit = if (idx == allocations.lastIndex) {
+                    Quantity.subtract(line.qty, assignedSaleQty).coerceAtLeast(0.0)
+                } else {
+                    val q = Quantity.divide(allocation.qty, conversion)
+                    assignedSaleQty = Quantity.add(assignedSaleQty, q)
+                    q
+                }
+
                 planned += PlannedSaleLine(
                     request = line,
                     layerId = allocation.layerId,
-                    layerReceivedAt = openLayers.first { it.id == allocation.layerId }.receivedAt,
+                    layerReceivedAt = productLayers.first { it.id == allocation.layerId }.receivedAt,
                     layerRemaining = allocation.qty,
-                    qty = allocation.qty,
+                    qty = saleQtyForSplit,
+                    baseQty = allocation.qty,
                     unitPrice = line.unitPriceToman,
                     unitCost = allocation.unitCost,
                     listSalePrice = allocation.listSalePrice,
                     amounts = InvoiceCalculator.calcLine(
-                        qty = allocation.qty,
+                        qty = saleQtyForSplit,
                         unitPrice = line.unitPriceToman,
                         discount = discount,
                         taxRateBp = line.taxRateBasisPoints,
-                        unitCost = allocation.unitCost
+                        unitCost = allocation.unitCost,
+                        baseQty = allocation.qty
                     )
                 )
             }
@@ -318,10 +381,7 @@ class SaleService(
     }
 
     /**
-     * لایه‌های قابل فروش این کالا در این انبار.
-     *
-     * کالاهایی که با دیالوگ قدیمی ساخته شده‌اند موجودی دارند اما لایه ندارند؛ اختلاف موجودی قدیمی
-     * با مجموع لایه‌ها به‌صورت یک لایهٔ LEGACY دیده می‌شود — در پیش‌نمایش مجازی و در فروش واقعاً ساخته می‌شود.
+     * لایه‌های قابل فروش این کالا در این انبار (همه بر حسب واحد پایهٔ کالا).
      */
     private suspend fun layersFor(
         productId: String,
@@ -336,21 +396,22 @@ class SaleService(
                 Layer(
                     id = it.id,
                     receivedAt = it.receivedAt,
-                    remaining = it.qtyRemaining,
+                    remaining = Quantity.fromMicros(it.qtyRemaining),
                     unitCost = it.unitCost,
                     salePrice = it.listSalePrice
                 )
             }
 
         val product = productDao.getProductByIdDirect(productId) ?: return dbLayers
-        val legacyQty = product.stockQuantityByWarehouse[warehouseId] ?: 0
-        val missing = legacyQty - dbLayers.sumOf { it.remaining }
-        if (missing <= 0) return dbLayers
+        val legacyQty = product.stockQuantityByWarehouse[warehouseId] ?: 0.0
+        val layerSumMicros = dbLayers.sumOf { Quantity.toMicros(it.remaining) }
+        val missingMicros = Quantity.toMicros(legacyQty) - layerSumMicros
+        if (missingMicros <= 0L) return dbLayers
 
         return dbLayers + Layer(
             id = "legacy:$productId",
             receivedAt = 0L,
-            remaining = missing,
+            remaining = Quantity.fromMicros(missingMicros),
             unitCost = MoneyAdapter.toLong(product.costPrice),
             salePrice = MoneyAdapter.toLong(product.price)
         )
@@ -359,11 +420,11 @@ class SaleService(
     private suspend fun materializeLegacyLayer(productId: String, warehouseId: String) {
         val product = productDao.getProductByIdDirect(productId) ?: return
         val legacyQty = product.stockQuantityByWarehouse[warehouseId] ?: return
-        val layerQty = layerDao.openLayers(productId)
+        val layerQtyMicros = layerDao.openLayers(productId)
             .filter { it.warehouseId == warehouseId || warehouseId.isBlank() }
             .sumOf { it.qtyRemaining }
-        val missing = legacyQty - layerQty
-        if (missing <= 0) return
+        val missingMicros = Quantity.toMicros(legacyQty) - layerQtyMicros
+        if (missingMicros <= 0L) return
 
         layerDao.insertLayers(
             listOf(
@@ -373,8 +434,8 @@ class SaleService(
                     warehouseId = warehouseId,
                     receivedAt = 0L,
                     createdAt = System.currentTimeMillis(),
-                    qtyIn = missing,
-                    qtyRemaining = missing,
+                    qtyIn = missingMicros,
+                    qtyRemaining = missingMicros,
                     unitCost = MoneyAdapter.toLong(product.costPrice),
                     listSalePrice = MoneyAdapter.toLong(product.price),
                     sourceType = "LEGACY",
@@ -385,12 +446,15 @@ class SaleService(
     }
 
     private fun insufficientMessage(request: SaleRequest, error: InsufficientStockException): String {
-        val product = request.lines.firstOrNull { it.productId == error.productId }
-        val name = product?.productName ?: "کالا"
-        return if (error.available == 0) {
-            "«$name» موجودی لایه‌ای ندارد؛ ابتدا از طریق «ثبت کالا» موجودی ثبت کنید"
+        val line = request.lines.firstOrNull { it.productId == error.productId }
+        val name = line?.productName ?: "کالا"
+        return if (error.available <= 0.0) {
+            "«$name» موجودی لایه‌ای ندارد؛ ابتدا موجودی ثبت کنید"
         } else {
-            "موجودی «$name» کافی نیست: ${error.available} عدد در انبار است"
+            val conv = line?.conversionToBase?.takeIf { it > 0.0 } ?: 1.0
+            val availInUnit = Quantity.divide(error.available, conv)
+            val unitLabel = line?.unit?.ifBlank { null } ?: "واحد پایه"
+            "موجودی «$name» کافی نیست: ${PersianFormatter.formatQuantity(availInUnit)} $unitLabel در انبار است"
         }
     }
 }

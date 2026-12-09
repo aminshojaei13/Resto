@@ -11,6 +11,7 @@ import com.braveboy.resto.data.remote.RestoApiService
 import com.braveboy.resto.data.remote.NetworkModule
 import com.braveboy.resto.data.remote.dto.ProductDto
 import com.braveboy.resto.data.remote.dto.StockAdjustRequestDto
+import com.braveboy.resto.domain.quantity.Quantity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,7 +24,7 @@ interface ProductRepository {
     suspend fun adjustStock(
         productId: String,
         warehouseId: String,
-        delta: Int,
+        delta: Double,
         reason: String,
         orgId: String,
         storeId: String
@@ -31,10 +32,16 @@ interface ProductRepository {
     suspend fun upsertProduct(product: Product)
     suspend fun addProduct(
         product: Product,
-        initialStock: Int = 0,
+        initialStock: Double = 0.0,
         warehouseId: String = "",
         storeId: String = ""
     )
+    suspend fun addProduct(
+        product: Product,
+        initialStock: Int,
+        warehouseId: String = "",
+        storeId: String = ""
+    ) = addProduct(product, initialStock.toDouble(), warehouseId, storeId)
     suspend fun updateProduct(product: Product)
     suspend fun deleteProduct(productId: String)
     suspend fun refreshProducts(orgId: String)
@@ -53,22 +60,32 @@ class ProductRepositoryImpl(
             val response = withTimeoutOrNull(2500L) { apiService.getProducts(orgId = orgId) }
             if (response != null && response.isSuccessful && response.body() != null) {
                 val dtos = response.body()!!
-                val products = dtos.map { dto ->
-                    Product(
-                        id = dto.id,
-                        orgId = dto.organizationId,
-                        sku = dto.sku,
-                        barcode = dto.barcode,
-                        name = dto.name,
-                        description = dto.description ?: "",
-                        price = dto.price,
-                        costPrice = dto.costPrice,
-                        category = dto.category,
-                        unit = dto.unit,
-                        imageUrl = dto.imageUrl ?: ""
-                    )
+                val localById = productDao.getAllProductsDirect().associateBy { it.id }
+                val entities = dtos.map { dto ->
+                    val existing = localById[dto.id]
+                    if (existing != null && !existing.isSynced) {
+                        existing
+                    } else {
+                        val resolvedPrice = if (dto.price > 0.0) dto.price else (existing?.price ?: 0.0)
+                        val resolvedCost = if (dto.costPrice > 0.0) dto.costPrice else (existing?.costPrice ?: 0.0)
+                        Product(
+                            id = dto.id,
+                            orgId = dto.organizationId,
+                            sku = dto.sku,
+                            barcode = dto.barcode,
+                            name = dto.name,
+                            description = dto.description ?: "",
+                            price = resolvedPrice,
+                            costPrice = resolvedCost,
+                            category = dto.category,
+                            unit = dto.unit,
+                            tradeUnits = existing?.tradeUnits ?: emptyList(),
+                            stockQuantityByWarehouse = existing?.stockQuantityByWarehouse ?: emptyMap(),
+                            imageUrl = dto.imageUrl ?: ""
+                        ).toEntity(isSynced = true)
+                    }
                 }
-                productDao.insertProducts(products.map { it.toEntity() })
+                productDao.insertProducts(entities)
             }
         } catch (_: Exception) {
             // Keep local cache if offline
@@ -99,7 +116,7 @@ class ProductRepositoryImpl(
     override suspend fun adjustStock(
         productId: String,
         warehouseId: String,
-        delta: Int,
+        delta: Double,
         reason: String,
         orgId: String,
         storeId: String
@@ -108,8 +125,8 @@ class ProductRepositoryImpl(
         val existingProduct = existingEntity.toDomain()
 
         val updatedStock = existingProduct.stockQuantityByWarehouse.toMutableMap()
-        val currentQty = updatedStock[warehouseId] ?: 0
-        val newQty = (currentQty + delta).coerceAtLeast(0)
+        val currentQty = updatedStock[warehouseId] ?: 0.0
+        val newQty = Quantity.add(currentQty, delta).coerceAtLeast(0.0)
         updatedStock[warehouseId] = newQty
 
         val updatedProduct = existingProduct.copy(stockQuantityByWarehouse = updatedStock)
@@ -117,7 +134,7 @@ class ProductRepositoryImpl(
 
         // Record inventory ledger entry locally
         val valueChanged = delta * existingProduct.costPrice
-        val ledgerType = if (delta >= 0) LedgerType.CREDIT else LedgerType.DEBIT
+        val ledgerType = if (delta >= 0.0) LedgerType.CREDIT else LedgerType.DEBIT
         val ledgerEntry = LedgerEntry(
             orgId = orgId,
             storeId = storeId,
@@ -125,7 +142,7 @@ class ProductRepositoryImpl(
             type = ledgerType,
             category = LedgerCategory.INVENTORY_ADJUSTMENT,
             amount = kotlin.math.abs(valueChanged),
-            description = "Stock adjustment ($delta pcs) for ${existingProduct.name}: $reason",
+            description = "Stock adjustment ($delta ${existingProduct.unit}) for ${existingProduct.name}: $reason",
             referenceId = productId
         )
         ledgerDao.insertLedgerEntry(ledgerEntry.toEntity())
@@ -139,7 +156,7 @@ class ProductRepositoryImpl(
                         warehouseId = warehouseId,
                         productId = productId,
                         variantId = null,
-                        delta = delta,
+                        delta = delta.toInt(),
                         reason = reason,
                         referenceId = null
                     )
@@ -156,12 +173,12 @@ class ProductRepositoryImpl(
 
     override suspend fun addProduct(
         product: Product,
-        initialStock: Int,
+        initialStock: Double,
         warehouseId: String,
         storeId: String
     ) {
         val activeWhId = if (warehouseId.isNotBlank()) warehouseId else "default_warehouse"
-        val stockMap = if (initialStock > 0) {
+        val stockMap = if (initialStock > 0.0) {
             mapOf(activeWhId to initialStock)
         } else {
             emptyMap()
@@ -171,7 +188,7 @@ class ProductRepositoryImpl(
         // Save locally first so UI updates instantly
         productDao.insertProduct(productWithStock.toEntity(isSynced = false))
 
-        if (initialStock > 0) {
+        if (initialStock > 0.0) {
             val value = initialStock * productWithStock.costPrice
             val ledgerEntry = LedgerEntry(
                 orgId = productWithStock.orgId,
@@ -264,6 +281,9 @@ class ProductRepositoryImpl(
             p.copy(
                 price = p.price * multiplier,
                 costPrice = p.costPrice * multiplier,
+                tradeUnits = p.tradeUnits.map { tu ->
+                    tu.copy(salePrice = tu.salePrice?.let { it * multiplier })
+                },
                 isSynced = false
             )
         }

@@ -7,6 +7,7 @@ import com.braveboy.resto.data.model.LedgerType
 import com.braveboy.resto.data.model.OrderItem
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
+import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.ProductVariant
 import com.braveboy.resto.data.model.PurchaseItem
 import com.squareup.moshi.Moshi
@@ -40,18 +41,38 @@ class Converters {
     }
 
     @TypeConverter
-    fun fromStringIntMap(value: Map<String, Int>?): String {
-        if (value == null) return "{}"
-        val type = Types.newParameterizedType(Map::class.java, String::class.java, Int::class.javaObjectType)
-        val adapter = moshi.adapter<Map<String, Int>>(type)
+    fun fromProductUnitList(value: List<ProductUnit>?): String {
+        if (value == null) return "[]"
+        val type = Types.newParameterizedType(List::class.java, ProductUnit::class.java)
+        val adapter = moshi.adapter<List<ProductUnit>>(type)
         return adapter.toJson(value)
     }
 
     @TypeConverter
-    fun toStringIntMap(value: String): Map<String, Int> {
+    fun toProductUnitList(value: String): List<ProductUnit> {
+        if (value.isBlank()) return emptyList()
+        val type = Types.newParameterizedType(List::class.java, ProductUnit::class.java)
+        val adapter = moshi.adapter<List<ProductUnit>>(type)
+        return try {
+            adapter.fromJson(value) ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    @TypeConverter
+    fun fromStringDoubleMap(value: Map<String, Double>?): String {
+        if (value == null) return "{}"
+        val type = Types.newParameterizedType(Map::class.java, String::class.java, Double::class.javaObjectType)
+        val adapter = moshi.adapter<Map<String, Double>>(type)
+        return adapter.toJson(value)
+    }
+
+    @TypeConverter
+    fun toStringDoubleMap(value: String): Map<String, Double> {
         if (value.isBlank()) return emptyMap()
-        val type = Types.newParameterizedType(Map::class.java, String::class.java, Int::class.javaObjectType)
-        val adapter = moshi.adapter<Map<String, Int>>(type)
+        val type = Types.newParameterizedType(Map::class.java, String::class.java, Double::class.javaObjectType)
+        val adapter = moshi.adapter<Map<String, Double>>(type)
         return try {
             adapter.fromJson(value) ?: emptyMap()
         } catch (e: Exception) {

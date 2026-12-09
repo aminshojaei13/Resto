@@ -43,8 +43,8 @@ fun RestoProductCard(
     onClick: (() -> Unit)? = null
 ) {
     val stock = if (warehouseId.isNotBlank()) product.getStockForWarehouse(warehouseId) else product.getTotalStock()
-    val isOutOfStock = stock <= 0
-    val isLowStock = stock in 1..5
+    val isOutOfStock = stock <= 0.0
+    val isLowStock = !isOutOfStock && stock <= 5.0
 
     val stockBadgeVariant = when {
         isOutOfStock -> RestoBadgeVariant.Error
@@ -54,8 +54,8 @@ fun RestoProductCard(
 
     val stockBadgeText = when {
         isOutOfStock -> stringResource(R.string.stock_out_of_stock)
-        isLowStock -> stringResource(R.string.stock_low_label, toPersianDigits(stock))
-        else -> "${toPersianDigits(stock)} ${product.unit}"
+        isLowStock -> stringResource(R.string.stock_low_label, com.braveboy.resto.util.PersianFormatter.formatQuantity(stock))
+        else -> "${com.braveboy.resto.util.PersianFormatter.formatQuantity(stock)} ${product.unit}"
     }
 
     val formattedPrice = "${formatTomans(product.price)} $currencySymbol"

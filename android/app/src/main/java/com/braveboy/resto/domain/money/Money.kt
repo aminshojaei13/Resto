@@ -1,5 +1,7 @@
 package com.braveboy.resto.domain.money
 
+import java.math.BigInteger
+
 /**
  * پول، درصد و گرد کردن — تنها منبع عملیات عددی مالی.
  * قاعدهٔ سند: هیچ Double در مسیر پول؛ همه‌چیز Long تومان.
@@ -14,6 +16,18 @@ object Money {
         val negative = value < 0
         val abs = if (negative) -value else value
         val q = (abs + divisor / 2) / divisor
+        return if (negative) -q else q
+    }
+
+    /** ضرب و تقسیم با گرد کردن نیم‌به‌بالا و بدون سرریز (BigInteger). */
+    fun roundMulDiv(a: Long, b: Long, divisor: Long): Long {
+        require(divisor > 0) { "divisor must be positive" }
+        val product = BigInteger.valueOf(a).multiply(BigInteger.valueOf(b))
+        val negative = product.signum() < 0
+        val abs = product.abs()
+        val div = BigInteger.valueOf(divisor)
+        val half = div.shiftRight(1)
+        val q = abs.add(half).divide(div).longValueExact()
         return if (negative) -q else q
     }
 

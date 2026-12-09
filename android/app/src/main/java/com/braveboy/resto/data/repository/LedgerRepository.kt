@@ -99,7 +99,7 @@ class LedgerRepositoryImpl(
                         order.items.map {
                             CostLine(
                                 productId = it.productId,
-                                quantity = it.quantity
+                                quantity = it.baseQuantity
                             )
                         }
                     },
@@ -191,7 +191,7 @@ class LedgerRepositoryImpl(
                 todaySalesCount = todayOrders.size,
                 totalExpenses = totalExpenses,
                 netProfit = netProfit,
-                totalInventoryItems = totalInventoryItems,
+                totalInventoryItems = totalInventoryItems.toInt(),
                 totalInventoryValue = totalInventoryValue,
                 lowStockCount = lowStockCount,
                 ordersTrendPercent = ordersTrendPercent,

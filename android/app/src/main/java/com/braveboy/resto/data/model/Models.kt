@@ -1,6 +1,8 @@
 package com.braveboy.resto.data.model
 
+import com.braveboy.resto.domain.quantity.Quantity
 import com.braveboy.resto.domain.tax.SaleTax
+import com.braveboy.resto.domain.unit.UnitCatalog
 import java.util.UUID
 
 enum class PaymentMethod(val displayName: String, val displayNameFa: String) {
@@ -106,6 +108,16 @@ data class Warehouse(
     val address: String
 )
 
+data class ProductUnit(
+    val unitName: String,
+    /** هر ۱ واحدِ این مقیاس معادل چند واحد پایه (`Product.unit`) است؟ مثلاً مثقال در پایهٔ گرم = 4.608 */
+    val conversionToBase: Double = 1.0,
+    /** قیمت فروش اختصاصی این واحد (اختیاری). اگر null یا صفر باشد از قیمت پایه × ضریب حساب می‌شود. */
+    val salePrice: Double? = null,
+    /** گام پیش‌فرض +/- در سبد خرید برای این واحد. */
+    val step: Double = 1.0
+)
+
 data class ProductVariant(
     val id: String = UUID.randomUUID().toString(),
     val productId: String,
@@ -114,7 +126,7 @@ data class ProductVariant(
     val name: String,
     val price: Double,
     val costPrice: Double,
-    val stockQuantityByWarehouse: Map<String, Int> = emptyMap()
+    val stockQuantityByWarehouse: Map<String, Double> = emptyMap()
 )
 
 data class Product(
@@ -128,14 +140,75 @@ data class Product(
     val costPrice: Double,
     val category: String,
     val imageUrl: String = "",
-    val unit: String = "pcs",
+    val unit: String = "عدد",
+    val tradeUnits: List<ProductUnit> = emptyList(),
     val variants: List<ProductVariant> = emptyList(),
-    val stockQuantityByWarehouse: Map<String, Int> = emptyMap() // warehouseId -> qty
+    val stockQuantityByWarehouse: Map<String, Double> = emptyMap() // warehouseId -> qty in base unit
 ) {
-    fun getTotalStock(): Int = stockQuantityByWarehouse.values.sum()
-    fun getStockForWarehouse(warehouseId: String): Int {
+    fun getTotalStock(): Double =
+        Quantity.fromMicros(stockQuantityByWarehouse.values.sumOf { Quantity.toMicros(it) })
+
+    fun getStockForWarehouse(warehouseId: String): Double {
         if (warehouseId.isBlank()) return getTotalStock()
         return stockQuantityByWarehouse[warehouseId] ?: stockQuantityByWarehouse.values.firstOrNull() ?: getTotalStock()
+    }
+
+    /** فهرست واحدهای قابل معامله: همیشه واحد پایه اول است و واحدهای اضافه بدون تکرار به دنبالش می‌آیند. */
+    fun effectiveTradeUnits(): List<ProductUnit> {
+        val baseName = unit.trim().ifBlank { "عدد" }
+        val baseUnit = ProductUnit(
+            unitName = baseName,
+            conversionToBase = 1.0,
+            salePrice = price.takeIf { it > 0.0 },
+            step = UnitCatalog.defaultStepFor(baseName)
+        )
+        val extras = tradeUnits
+            .filter { it.unitName.isNotBlank() && !it.unitName.equals(baseName, ignoreCase = true) && it.conversionToBase > 0.0 }
+            .distinctBy { it.unitName.trim().lowercase() }
+        return listOf(baseUnit) + extras
+    }
+
+    fun hasMultipleUnits(): Boolean = effectiveTradeUnits().size > 1
+
+    /** آیا این کالا وزنی/مقیاسی یا چندواحدی است و در POS باید مقدار و واحد آن انتخاب شود؟ */
+    fun isScaleable(): Boolean =
+        hasMultipleUnits() || (UnitCatalog.specOf(unit)?.allowDecimal == true)
+
+    fun resolveTradeUnit(unitName: String?): ProductUnit {
+        val all = effectiveTradeUnits()
+        if (unitName.isNullOrBlank()) return all.first()
+        val exact = all.find { it.unitName.equals(unitName.trim(), ignoreCase = true) }
+        if (exact != null) return exact
+        val autoRatio = UnitCatalog.conversionBetween(unitName.trim(), unit)
+        return if (autoRatio != null && autoRatio > 0.0) {
+            ProductUnit(
+                unitName = UnitCatalog.normalizeName(unitName),
+                conversionToBase = autoRatio,
+                salePrice = null,
+                step = UnitCatalog.defaultStepFor(unitName)
+            )
+        } else {
+            all.first()
+        }
+    }
+
+    fun priceForUnit(unitName: String?): Double {
+        val resolved = resolveTradeUnit(unitName)
+        val overridePrice = resolved.salePrice
+        return if (overridePrice != null && overridePrice > 0.0) overridePrice
+        else price * resolved.conversionToBase
+    }
+
+    fun conversionForUnit(unitName: String?): Double =
+        resolveTradeUnit(unitName).conversionToBase
+
+    fun stepForUnit(unitName: String?): Double =
+        resolveTradeUnit(unitName).step.takeIf { it > 0.0 } ?: UnitCatalog.defaultStepFor(unitName ?: unit)
+
+    fun stockInUnit(warehouseId: String, unitName: String?): Double {
+        val baseStock = getStockForWarehouse(warehouseId)
+        val factor = conversionForUnit(unitName)
+        return if (factor <= 0.0) baseStock else Quantity.divide(baseStock, factor)
     }
 }
 
@@ -150,12 +223,53 @@ data class CartItem(
     val sku: String,
     val barcode: String,
     val price: Double,
-    val quantity: Int = 1,
+    val quantity: Double = 1.0,
+    val unit: String = "",
+    val conversionToBase: Double = 1.0,
     val discountPercent: Double = 0.0,
     val taxRate: Double = 0.0, // Dynamic from business settings
     val imageUrl: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
+    constructor(
+        id: String = UUID.randomUUID().toString(),
+        orgId: String,
+        storeId: String,
+        productId: String,
+        variantId: String? = null,
+        productName: String,
+        variantName: String? = null,
+        sku: String,
+        barcode: String,
+        price: Double,
+        quantity: Int,
+        unit: String = "",
+        conversionToBase: Double = 1.0,
+        discountPercent: Double = 0.0,
+        taxRate: Double = 0.0,
+        imageUrl: String = "",
+        createdAt: Long = System.currentTimeMillis()
+    ) : this(
+        id = id,
+        orgId = orgId,
+        storeId = storeId,
+        productId = productId,
+        variantId = variantId,
+        productName = productName,
+        variantName = variantName,
+        sku = sku,
+        barcode = barcode,
+        price = price,
+        quantity = quantity.toDouble(),
+        unit = unit,
+        conversionToBase = conversionToBase,
+        discountPercent = discountPercent,
+        taxRate = taxRate,
+        imageUrl = imageUrl,
+        createdAt = createdAt
+    )
+
+    val baseQuantity: Double get() = Quantity.multiply(quantity, conversionToBase)
     val subtotal: Double get() = SaleTax.lineSubtotal(price, quantity)
     val discountAmount: Double get() = SaleTax.lineDiscount(subtotal, discountPercent)
     val taxableAmount: Double get() = SaleTax.lineTaxable(subtotal, discountAmount)
@@ -190,12 +304,42 @@ data class PurchaseItem(
     val purchaseId: String = "",
     val productId: String,
     val productName: String = "",
-    val quantity: Int,
+    val quantity: Double,
+    val unit: String = "",
+    val conversionToBase: Double = 1.0,
     val unitCost: Double,
     val totalCost: Double = Math.round(quantity * unitCost * 100.0) / 100.0,
     val newSalePrice: Double? = null,
     val updateSalePrice: Boolean = false
-)
+) {
+    constructor(
+        id: String = UUID.randomUUID().toString(),
+        purchaseId: String = "",
+        productId: String,
+        productName: String = "",
+        quantity: Int,
+        unit: String = "",
+        conversionToBase: Double = 1.0,
+        unitCost: Double,
+        totalCost: Double = Math.round(quantity * unitCost * 100.0) / 100.0,
+        newSalePrice: Double? = null,
+        updateSalePrice: Boolean = false
+    ) : this(
+        id = id,
+        purchaseId = purchaseId,
+        productId = productId,
+        productName = productName,
+        quantity = quantity.toDouble(),
+        unit = unit,
+        conversionToBase = conversionToBase,
+        unitCost = unitCost,
+        totalCost = totalCost,
+        newSalePrice = newSalePrice,
+        updateSalePrice = updateSalePrice
+    )
+
+    val baseQuantity: Double get() = Quantity.multiply(quantity, conversionToBase)
+}
 
 data class Purchase(
     val id: String = UUID.randomUUID().toString(),
@@ -232,11 +376,39 @@ data class OrderItem(
     val productName: String,
     val sku: String,
     val unitPrice: Double,
-    val quantity: Int,
+    val quantity: Double,
+    val unit: String = "",
+    val baseQuantity: Double = quantity,
     val discountPercent: Double,
     val taxAmount: Double,
     val totalPrice: Double
-)
+) {
+    constructor(
+        productId: String,
+        variantId: String? = null,
+        productName: String,
+        sku: String,
+        unitPrice: Double,
+        quantity: Int,
+        unit: String = "",
+        baseQuantity: Double = quantity.toDouble(),
+        discountPercent: Double,
+        taxAmount: Double,
+        totalPrice: Double
+    ) : this(
+        productId = productId,
+        variantId = variantId,
+        productName = productName,
+        sku = sku,
+        unitPrice = unitPrice,
+        quantity = quantity.toDouble(),
+        unit = unit,
+        baseQuantity = baseQuantity,
+        discountPercent = discountPercent,
+        taxAmount = taxAmount,
+        totalPrice = totalPrice
+    )
+}
 
 data class SalesOrder(
     val id: String = UUID.randomUUID().toString(),

@@ -479,7 +479,8 @@ fun OrderDetailSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        val qtyText = "${PersianFormatter.toPersianDigits(item.quantity)} عدد × ${
+                        val unitText = item.unit.ifBlank { "عدد" }
+                        val qtyText = "${PersianFormatter.formatQuantity(item.quantity)} $unitText × ${
                             PersianFormatter.formatTomans(item.unitPrice)
                         } $currencyUnit"
 

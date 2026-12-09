@@ -8,8 +8,11 @@ package com.braveboy.resto.domain.tax
  */
 object SaleTax {
 
-    fun lineSubtotal(unitPrice: Double, quantity: Int): Double =
+    fun lineSubtotal(unitPrice: Double, quantity: Double): Double =
         round2(unitPrice * quantity)
+
+    fun lineSubtotal(unitPrice: Double, quantity: Int): Double =
+        lineSubtotal(unitPrice, quantity.toDouble())
 
     fun lineDiscount(subtotal: Double, discountPercent: Double): Double =
         round2(subtotal * (discountPercent / 100.0))

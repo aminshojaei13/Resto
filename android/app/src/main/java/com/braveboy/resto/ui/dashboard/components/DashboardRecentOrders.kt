@@ -234,7 +234,7 @@ fun DashboardSalesOrderCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "• ${item.productName} (${PersianFormatter.toPersianDigits(item.quantity)} عدد)",
+                                text = "• ${item.productName} (${PersianFormatter.formatQuantity(item.quantity)} ${item.unit.ifBlank { "عدد" }})",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,

@@ -1420,7 +1420,7 @@ fun MessagesScreenPreview() {
                     costPrice = 30000.0,
                     category = "نوشیدنی",
                     unit = "عدد",
-                    stockQuantityByWarehouse = mapOf("wh_1" to 50)
+                    stockQuantityByWarehouse = mapOf("wh_1" to 50.0)
                 )
             ),
             warehouses = listOf(

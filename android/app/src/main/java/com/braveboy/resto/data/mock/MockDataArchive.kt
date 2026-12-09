@@ -134,10 +134,10 @@ object MockDataArchive {
                     name = "Silver - 512GB",
                     price = 1299.99,
                     costPrice = 850.00,
-                    stockQuantityByWarehouse = mapOf("wh_apex_1a" to 14, "wh_apex_1b" to 5)
+                    stockQuantityByWarehouse = mapOf("wh_apex_1a" to 14.0, "wh_apex_1b" to 5.0)
                 )
             ),
-            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 22, "wh_apex_1b" to 7)
+            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 22.0, "wh_apex_1b" to 7.0)
         ),
         Product(
             id = "prod_2",
@@ -151,7 +151,7 @@ object MockDataArchive {
             category = "Audio",
             imageUrl = "https://picsum.photos/id/1057/300/300",
             unit = "pcs",
-            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 45, "wh_apex_1b" to 18)
+            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 45.0, "wh_apex_1b" to 18.0)
         ),
         Product(
             id = "prod_3",
@@ -165,7 +165,7 @@ object MockDataArchive {
             category = "Smartphones",
             imageUrl = "https://picsum.photos/id/160/300/300",
             unit = "pcs",
-            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 18, "wh_apex_1b" to 9)
+            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 18.0, "wh_apex_1b" to 9.0)
         ),
         Product(
             id = "prod_4",
@@ -179,7 +179,7 @@ object MockDataArchive {
             category = "Accessories",
             imageUrl = "https://picsum.photos/id/367/300/300",
             unit = "pcs",
-            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 30, "wh_apex_1b" to 12)
+            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 30.0, "wh_apex_1b" to 12.0)
         ),
         Product(
             id = "prod_5",
@@ -193,7 +193,7 @@ object MockDataArchive {
             category = "Monitors",
             imageUrl = "https://picsum.photos/id/201/300/300",
             unit = "pcs",
-            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 8, "wh_apex_1b" to 3)
+            stockQuantityByWarehouse = mapOf("wh_apex_1a" to 8.0, "wh_apex_1b" to 3.0)
         )
     )
 

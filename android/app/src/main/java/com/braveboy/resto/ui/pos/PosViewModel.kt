@@ -9,6 +9,7 @@ import com.braveboy.resto.data.model.FulfillmentStatus
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.ProductVariant
 import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.data.model.SalesOrder
@@ -24,6 +25,7 @@ import com.braveboy.resto.data.service.SaleRequest
 import com.braveboy.resto.data.service.SaleResult
 import com.braveboy.resto.data.service.SaleService
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.quantity.Quantity
 import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -162,10 +164,24 @@ class PosViewModel(
         val productMap = productList.associateBy { it.id }
         rawCartItems.map { item ->
             val product = productMap[item.productId]
-            if (product != null && (item.price != product.price || item.productName != product.name)) {
+            if (product != null) {
+                val resolvedUnitName = item.unit.ifBlank { product.unit }
+                val resolvedConv = product.conversionForUnit(resolvedUnitName)
+                val resolvedPrice = if (item.price <= 0.0) {
+                    if (item.variantId != null) {
+                        val v = product.variants.find { it.id == item.variantId }
+                        (v?.price ?: product.price) * resolvedConv
+                    } else {
+                        product.priceForUnit(resolvedUnitName)
+                    }
+                } else {
+                    item.price
+                }
                 item.copy(
-                    price = product.price,
-                    productName = product.name
+                    productName = product.name,
+                    unit = resolvedUnitName,
+                    conversionToBase = resolvedConv,
+                    price = resolvedPrice
                 )
             } else {
                 item
@@ -218,6 +234,9 @@ class PosViewModel(
 
     private val _selectedVariantProduct = MutableStateFlow<Product?>(null)
     val selectedVariantProduct: StateFlow<Product?> = _selectedVariantProduct.asStateFlow()
+
+    private val _pendingScaleAdd = MutableStateFlow<Pair<Product, ProductVariant?>?>(null)
+    val pendingScaleAdd: StateFlow<Pair<Product, ProductVariant?>?> = _pendingScaleAdd.asStateFlow()
 
     private val _isCheckoutModalOpen = MutableStateFlow(false)
     val isCheckoutModalOpen: StateFlow<Boolean> = _isCheckoutModalOpen.asStateFlow()
@@ -289,8 +308,16 @@ class PosViewModel(
     }
 
     fun onProductClicked(product: Product) {
+        val state = tenantState.value
+        val availableBaseStock = product.getStockForWarehouse(state.activeWarehouseId)
+        if (Quantity.toMicros(availableBaseStock) <= 0L) {
+            _snackbarMessage.value = "موجودی کالای '${product.name}' صفر است و امکان افزودن به سبد وجود ندارد"
+            return
+        }
         if (product.variants.isNotEmpty()) {
             _selectedVariantProduct.value = product
+        } else if (product.isScaleable() || product.price <= 0.0) {
+            _pendingScaleAdd.value = product to null
         } else {
             addToCart(product)
         }
@@ -301,39 +328,114 @@ class PosViewModel(
     }
 
     fun onVariantSelected(product: Product, variant: ProductVariant) {
-        addToCart(product, variant)
         _selectedVariantProduct.value = null
+        if (product.isScaleable() || variant.price <= 0.0) {
+            _pendingScaleAdd.value = product to variant
+        } else {
+            addToCart(product, variant)
+        }
     }
 
-    fun addToCart(product: Product, variant: ProductVariant? = null, qty: Int = 1) {
+    fun dismissScaleAdd() {
+        _pendingScaleAdd.value = null
+    }
+
+    fun confirmScaleAdd(
+        product: Product,
+        variant: ProductVariant?,
+        selectedUnit: ProductUnit,
+        qty: Double,
+        customUnitSalePrice: Double?
+    ) {
+        viewModelScope.launch {
+            if (Quantity.toMicros(qty) <= 0L) {
+                _snackbarMessage.value = "مقدار باید بیشتر از صفر باشد"
+                return@launch
+            }
+            var targetProduct = product
+            val factor = selectedUnit.conversionToBase.takeIf { it > 0.0 } ?: 1.0
+            val defaultUnitPrice = if (variant != null) {
+                variant.price * factor
+            } else {
+                product.priceForUnit(selectedUnit.unitName)
+            }
+            val effectiveUnitPrice = customUnitSalePrice?.takeIf { it > 0.0 } ?: defaultUnitPrice
+
+            // اگر کالای بدون قیمت بوده و کاربر قیمت را تعیین کرد، روی خود کالا هم ذخیره شود تا دیگر ۰ نماند.
+            if (variant == null && targetProduct.price <= 0.0 && effectiveUnitPrice > 0.0) {
+                val baseUnitPrice = kotlin.math.round(effectiveUnitPrice / factor).coerceAtLeast(1.0)
+                val updatedTradeUnits = if (selectedUnit.unitName.equals(targetProduct.unit, ignoreCase = true)) {
+                    targetProduct.tradeUnits
+                } else {
+                    targetProduct.tradeUnits.map { tu ->
+                        if (tu.unitName.equals(selectedUnit.unitName, ignoreCase = true)) {
+                            tu.copy(salePrice = effectiveUnitPrice)
+                        } else {
+                            tu
+                        }
+                    }
+                }
+                targetProduct = targetProduct.copy(
+                    price = baseUnitPrice,
+                    tradeUnits = updatedTradeUnits
+                )
+                productRepository.updateProduct(targetProduct)
+            }
+
+            _pendingScaleAdd.value = null
+            addToCart(
+                product = targetProduct,
+                variant = variant,
+                unit = selectedUnit.unitName,
+                qty = qty,
+                unitPriceOverride = effectiveUnitPrice.takeIf { it > 0.0 }
+            )
+        }
+    }
+
+    fun addToCart(
+        product: Product,
+        variant: ProductVariant? = null,
+        unit: String? = null,
+        qty: Double = 1.0,
+        unitPriceOverride: Double? = null
+    ) {
         viewModelScope.launch {
             val state = tenantState.value
             val activeWhId = state.activeWarehouseId
-            val availableStock = product.getStockForWarehouse(activeWhId)
+            val availableBaseStock = product.getStockForWarehouse(activeWhId)
+            val resolvedUnit = product.resolveTradeUnit(unit)
 
-            val existingItem = cartItems.value.find { it.productId == product.id && it.variantId == variant?.id }
-            val currentInCart = existingItem?.quantity ?: 0
-            val requestedTotal = currentInCart + qty
+            // جمع مصرف کل این کالا در سبد (در تمام واحدها) بر حسب واحد پایه
+            val currentBaseInCart = cartItems.value
+                .filter { it.productId == product.id && it.variantId == variant?.id }
+                .sumOf { it.baseQuantity }
+            val addBase = Quantity.multiply(qty, resolvedUnit.conversionToBase)
+            val requestedBaseTotal = Quantity.add(currentBaseInCart, addBase)
 
-            if (availableStock <= 0) {
+            if (Quantity.toMicros(availableBaseStock) <= 0L) {
                 _snackbarMessage.value = "موجودی کالای '${product.name}' صفر است و امکان افزودن به سبد وجود ندارد"
                 return@launch
             }
 
-            if (requestedTotal > availableStock) {
-                val canAdd = availableStock - currentInCart
-                if (canAdd > 0) {
+            if (Quantity.toMicros(requestedBaseTotal) > Quantity.toMicros(availableBaseStock)) {
+                val remainingBase = Quantity.subtract(availableBaseStock, currentBaseInCart)
+                val canAddInUnit = Quantity.divide(remainingBase, resolvedUnit.conversionToBase)
+                if (Quantity.toMicros(canAddInUnit) > 0L) {
                     cartRepository.addToCart(
                         orgId = state.activeOrgId,
                         storeId = state.activeStoreId,
                         product = product,
                         variant = variant,
-                        quantity = canAdd,
-                        taxRate = _defaultTaxRate.value
+                        unit = resolvedUnit.unitName,
+                        quantity = canAddInUnit,
+                        taxRate = _defaultTaxRate.value,
+                        unitPriceOverride = unitPriceOverride
                     )
-                    _snackbarMessage.value = "موجودی کافی نیست؛ فقط ${PersianFormatter.toPersianDigits(canAdd)} عدد دیگر اضافه شد (کل موجودی: ${PersianFormatter.toPersianDigits(availableStock)} عدد)"
+                    val availInUnit = Quantity.divide(availableBaseStock, resolvedUnit.conversionToBase)
+                    _snackbarMessage.value = "موجودی کافی نیست؛ فقط ${PersianFormatter.formatQuantity(canAddInUnit)} ${resolvedUnit.unitName} دیگر اضافه شد (کل موجودی: ${PersianFormatter.formatQuantity(availInUnit)} ${resolvedUnit.unitName})"
                 } else {
-                    _snackbarMessage.value = "امکان افزودن بیش از ${PersianFormatter.toPersianDigits(availableStock)} عدد (کل موجودی انبار) وجود ندارد"
+                    _snackbarMessage.value = "امکان افزودن بیش از کل موجودی انبار (${PersianFormatter.formatQuantity(availableBaseStock)} ${product.unit}) وجود ندارد"
                 }
                 return@launch
             }
@@ -343,27 +445,76 @@ class PosViewModel(
                 storeId = state.activeStoreId,
                 product = product,
                 variant = variant,
+                unit = resolvedUnit.unitName,
                 quantity = qty,
-                taxRate = _defaultTaxRate.value
+                taxRate = _defaultTaxRate.value,
+                unitPriceOverride = unitPriceOverride
             )
             _snackbarMessage.value = "کالای '${product.name}' به سبد افزوده شد"
         }
     }
 
-    fun updateCartQuantity(cartItem: CartItem, delta: Int) {
+    fun updateCartQuantity(cartItem: CartItem, delta: Double) {
+        setCartQuantity(cartItem, Quantity.add(cartItem.quantity, delta))
+    }
+
+    fun setCartQuantity(cartItem: CartItem, newQty: Double) {
         viewModelScope.launch {
             val state = tenantState.value
-            val newQty = cartItem.quantity + delta
-            if (delta > 0) {
+            val clampedQty = if (Quantity.toMicros(newQty) <= 0L) 0.0 else newQty
+            if (clampedQty > 0.0) {
                 val product = products.value.find { it.id == cartItem.productId }
                     ?: productRepository.getProductById(cartItem.productId).firstOrNull()
-                val availableStock = product?.getStockForWarehouse(state.activeWarehouseId) ?: Int.MAX_VALUE
-                if (newQty > availableStock) {
-                    _snackbarMessage.value = "امکان افزایش وجود ندارد؛ حداکثر موجودی انبار ${PersianFormatter.toPersianDigits(availableStock)} عدد است"
-                    return@launch
+                if (product != null) {
+                    val availableBaseStock = product.getStockForWarehouse(state.activeWarehouseId)
+                    val otherBaseInCart = cartItems.value
+                        .filter { it.productId == cartItem.productId && it.variantId == cartItem.variantId && it.id != cartItem.id }
+                        .sumOf { it.baseQuantity }
+                    val newBaseTotal = Quantity.add(otherBaseInCart, Quantity.multiply(clampedQty, cartItem.conversionToBase))
+                    if (Quantity.toMicros(newBaseTotal) > Quantity.toMicros(availableBaseStock)) {
+                        val maxBaseForLine = Quantity.subtract(availableBaseStock, otherBaseInCart).coerceAtLeast(0.0)
+                        val maxInUnit = Quantity.divide(maxBaseForLine, cartItem.conversionToBase)
+                        val unitLabel = cartItem.unit.ifBlank { product.unit }
+                        _snackbarMessage.value = "حداکثر مقدار قابل‌فروش برای این ردیف ${PersianFormatter.formatQuantity(maxInUnit)} $unitLabel است"
+                        return@launch
+                    }
                 }
             }
-            cartRepository.updateQuantity(cartItem.id, newQty)
+            cartRepository.updateQuantity(cartItem.id, clampedQty)
+        }
+    }
+
+    fun changeCartItemUnit(cartItem: CartItem, newUnit: ProductUnit) {
+        viewModelScope.launch {
+            val state = tenantState.value
+            val product = products.value.find { it.id == cartItem.productId }
+                ?: productRepository.getProductById(cartItem.productId).firstOrNull()
+                ?: return@launch
+
+            val availableBaseStock = product.getStockForWarehouse(state.activeWarehouseId)
+            val otherBaseInCart = cartItems.value
+                .filter { it.productId == cartItem.productId && it.variantId == cartItem.variantId && it.id != cartItem.id }
+                .sumOf { it.baseQuantity }
+            val newLineBase = Quantity.multiply(cartItem.quantity, newUnit.conversionToBase)
+            val totalNeededBase = Quantity.add(otherBaseInCart, newLineBase)
+
+            if (Quantity.toMicros(totalNeededBase) > Quantity.toMicros(availableBaseStock)) {
+                val maxBase = Quantity.subtract(availableBaseStock, otherBaseInCart).coerceAtLeast(0.0)
+                val maxInNewUnit = Quantity.divide(maxBase, newUnit.conversionToBase)
+                if (Quantity.toMicros(maxInNewUnit) <= 0L) {
+                    _snackbarMessage.value = "موجودی برای واحد «${newUnit.unitName}» کافی نیست"
+                    return@launch
+                }
+                // اگر موجودی برای مقدار فعلی در واحد جدید کم بود، به حداکثر مجاز تعدیل کن
+                cartRepository.changeUnit(cartItem.id, product, newUnit, _defaultTaxRate.value)
+                val newId = com.braveboy.resto.data.repository.CartRepositoryImpl.buildCartItemId(
+                    product.id, cartItem.variantId, newUnit.unitName
+                )
+                cartRepository.updateQuantity(newId, maxInNewUnit)
+                _snackbarMessage.value = "واحد به «${newUnit.unitName}» تغییر کرد و مقدار با سقف موجودی (${PersianFormatter.formatQuantity(maxInNewUnit)}) تنظیم شد"
+            } else {
+                cartRepository.changeUnit(cartItem.id, product, newUnit, _defaultTaxRate.value)
+            }
         }
     }
 
@@ -541,6 +692,8 @@ class PosViewModel(
                     productName = item.productName,
                     sku = item.sku,
                     qty = item.quantity,
+                    unit = item.unit,
+                    conversionToBase = item.conversionToBase,
                     unitPriceToman = MoneyAdapter.toLong(item.price),
                     discountBasisPoints = MoneyAdapter.percentToBasisPoints(item.discountPercent),
                     taxRateBasisPoints = MoneyAdapter.fractionToBasisPoints(item.taxRate)

@@ -441,7 +441,8 @@ class MessagesViewModel(
                 sku = item.sku ?: "",
                 barcode = "",
                 price = item.unitPrice,
-                quantity = item.quantity,
+                quantity = item.quantity.toDouble(),
+                unit = item.unitLabel.ifBlank { "عدد" },
                 discountPercent = item.discountPercent,
                 taxRate = taxFraction
             )

@@ -1,5 +1,8 @@
 package com.braveboy.resto.domain.report
 
+import com.braveboy.resto.domain.money.Money
+import com.braveboy.resto.domain.quantity.Quantity
+
 /**
  * فرمول مشترک سود. داشبورد و گزارش‌ها باید از همین توابع استفاده کنند
  * تا دو عدد متفاوت برای یک کسب‌وکار نبینیم (فاز ۰ سند پیاده‌سازی، بند ۰٫۴).
@@ -8,8 +11,10 @@ package com.braveboy.resto.domain.report
  */
 data class CostLine(
     val productId: String,
-    val quantity: Int
-)
+    val quantity: Double
+) {
+    constructor(productId: String, quantity: Int) : this(productId, quantity.toDouble())
+}
 
 data class CogsResult(
     val cogsToman: Long,
@@ -35,7 +40,7 @@ object ProfitMath {
                 unpriced++
                 continue
             }
-            cogs += unitCost * line.quantity
+            cogs += Money.roundMulDiv(unitCost, Quantity.toMicros(line.quantity), Quantity.SCALE)
             priced++
         }
         return CogsResult(cogsToman = cogs, pricedLines = priced, unpricedLines = unpriced)

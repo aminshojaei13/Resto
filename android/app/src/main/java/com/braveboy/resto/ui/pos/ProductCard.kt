@@ -45,13 +45,13 @@ fun ProductCard(
     activeWarehouseId: String,
     onProductClick: (Product) -> Unit,
     modifier: Modifier = Modifier,
-    cartQuantity: Int = 0,
+    cartQuantity: Double = 0.0,
     currencyUnit: String = stringResource(R.string.currency_unit)
 ) {
     val stockInWarehouse = product.getStockForWarehouse(activeWarehouseId)
     val totalStock = product.getTotalStock()
-    val isLowStock = totalStock in 1..9
-    val isOutOfStock = totalStock == 0
+    val isOutOfStock = totalStock <= 0.0
+    val isLowStock = !isOutOfStock && totalStock < 10.0
 
     val statusContainerColor = when {
         isOutOfStock -> MaterialTheme.colorScheme.errorContainer
@@ -73,8 +73,8 @@ fun ProductCard(
 
     val statusText = when {
         isOutOfStock -> stringResource(R.string.stock_out_of_stock)
-        isLowStock -> stringResource(R.string.stock_low_label, PersianFormatter.toPersianDigits(totalStock))
-        else -> stringResource(R.string.stock_available_label, PersianFormatter.toPersianDigits(totalStock))
+        isLowStock -> stringResource(R.string.stock_low_label, PersianFormatter.formatQuantity(totalStock))
+        else -> stringResource(R.string.stock_available_label, PersianFormatter.formatQuantity(totalStock))
     }
 
     Card(
@@ -111,22 +111,23 @@ fun ProductCard(
                         )
                     }
 
-                    // Cart Quantity Badge (Top Left Overlay)
-                    if (cartQuantity > 0) {
+                    // Cart Quantity Badge (Bottom Start Overlay — prevents overlap with TopEnd stock pill)
+                    if (cartQuantity > 0.0) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopStart)
+                                .align(Alignment.BottomStart)
                                 .padding(6.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = "${PersianFormatter.toPersianDigits(cartQuantity)} در سبد",
-                                fontSize = 10.sp,
+                                text = "${PersianFormatter.formatQuantity(cartQuantity)} ${product.unit} در سبد",
+                                fontSize = 8.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -174,14 +175,16 @@ fun ProductCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "موجودی: ${PersianFormatter.toPersianDigits(stockInWarehouse)}",
+                        text = "موجودی: ${PersianFormatter.formatQuantity(stockInWarehouse)} ${product.unit}",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = product.category,
@@ -194,12 +197,29 @@ fun ProductCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
+                val positiveTradeUnit = product.effectiveTradeUnits()
+                    .firstOrNull { (it.salePrice ?: 0.0) > 0.0 }
+                val priceLabel = when {
+                    product.price > 0.0 && product.hasMultipleUnits() ->
+                        "${PersianFormatter.formatTomans(product.price)} $currencyUnit / ${product.unit}"
+                    product.price > 0.0 ->
+                        "${PersianFormatter.formatTomans(product.price)} $currencyUnit"
+                    positiveTradeUnit != null ->
+                        "${PersianFormatter.formatTomans(positiveTradeUnit.salePrice ?: 0.0)} $currencyUnit / ${positiveTradeUnit.unitName}"
+                    else -> "قیمت ثبت نشده"
+                }
+
                 Text(
-                    text = "${PersianFormatter.formatTomans(product.price)} $currencyUnit",
+                    text = priceLabel,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1
+                    color = if (product.price <= 0.0 && positiveTradeUnit == null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -210,7 +230,7 @@ fun ProductCard(
                     .background(
                         when {
                             isOutOfStock -> MaterialTheme.colorScheme.surfaceContainerHighest
-                            cartQuantity > 0 -> MaterialTheme.colorScheme.primary
+                            cartQuantity > 0.0 -> MaterialTheme.colorScheme.primary
                             else -> MaterialTheme.colorScheme.primaryContainer
                         }
                     )
@@ -227,7 +247,7 @@ fun ProductCard(
                         contentDescription = null,
                         tint = when {
                             isOutOfStock -> MaterialTheme.colorScheme.onSurfaceVariant
-                            cartQuantity > 0 -> MaterialTheme.colorScheme.onPrimary
+                            cartQuantity > 0.0 -> MaterialTheme.colorScheme.onPrimary
                             else -> MaterialTheme.colorScheme.onPrimaryContainer
                         },
                         modifier = Modifier.size(16.dp)
@@ -235,14 +255,19 @@ fun ProductCard(
                     Text(
                         text = when {
                             isOutOfStock -> stringResource(R.string.out_of_stock)
-                            cartQuantity > 0 -> "افزودن بیشتر (${PersianFormatter.toPersianDigits(cartQuantity)})"
+                            cartQuantity > 0.0 -> "در سبد: ${PersianFormatter.formatQuantity(cartQuantity)} ${product.unit}"
+                            product.price <= 0.0 -> "تعیین قیمت و افزودن"
+                            product.hasMultipleUnits() -> "انتخاب واحد و مقدار"
+                            product.isScaleable() -> "انتخاب ${product.unit}"
                             else -> stringResource(R.string.add_to_cart)
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = when {
                             isOutOfStock -> MaterialTheme.colorScheme.onSurfaceVariant
-                            cartQuantity > 0 -> MaterialTheme.colorScheme.onPrimary
+                            cartQuantity > 0.0 -> MaterialTheme.colorScheme.onPrimary
                             else -> MaterialTheme.colorScheme.onPrimaryContainer
                         }
                     )
@@ -269,7 +294,7 @@ fun ProductCardPreview() {
                     costPrice = 20000.0,
                     category = "نوشیدنی",
                     unit = "عدد",
-                    stockQuantityByWarehouse = mapOf("w1" to 15)
+                    stockQuantityByWarehouse = mapOf("w1" to 15.0)
                 ),
                 activeWarehouseId = "w1",
                 onProductClick = {}

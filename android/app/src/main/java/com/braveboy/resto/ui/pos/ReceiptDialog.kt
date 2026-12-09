@@ -58,6 +58,7 @@ import com.braveboy.resto.R
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.ui.theme.RestoTheme
+import com.braveboy.resto.util.PersianFormatter
 import com.braveboy.resto.util.PersianFormatter.formatShamsiDate
 import com.braveboy.resto.util.PersianFormatter.formatTomans
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
@@ -92,8 +93,9 @@ fun ReceiptDialog(
         sb.appendLine("مشتری: ${order.customerName}")
         sb.appendLine("-------------------------")
         order.items.forEach { item ->
+            val unitText = item.unit.ifBlank { "عدد" }
             sb.appendLine(
-                "• ${item.productName} (${toPersianDigits(item.quantity)} عدد): ${
+                "• ${item.productName} (${PersianFormatter.formatQuantity(item.quantity)} $unitText): ${
                     formatTomans(
                         item.totalPrice
                     )
@@ -142,11 +144,12 @@ fun ReceiptDialog(
 
         val itemsHtml = StringBuilder()
         order.items.forEach { item ->
+            val unitText = item.unit.ifBlank { "عدد" }
             itemsHtml.append(
                 """
                 <tr>
                     <td style="text-align: right; padding: 4px 0;">${item.productName}</td>
-                    <td style="text-align: center; padding: 4px 0;">${toPersianDigits(item.quantity)}</td>
+                    <td style="text-align: center; padding: 4px 0;">${PersianFormatter.formatQuantity(item.quantity)} $unitText</td>
                     <td style="text-align: left; padding: 4px 0;">${formatTomans(item.totalPrice)} $currencyUnit</td>
                 </tr>
             """.trimIndent()
@@ -484,8 +487,9 @@ fun ReceiptDialog(
                                         softWrap = false
                                     )
                                 }
+                                val unitText = item.unit.ifBlank { "عدد" }
                                 Text(
-                                    text = "${toPersianDigits(item.quantity)} عدد",
+                                    text = "${PersianFormatter.formatQuantity(item.quantity)} $unitText",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center,
@@ -599,22 +603,24 @@ fun ReceiptDialog(
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
+                            val profitVal = saleProfit ?: 0L
+                            val isProfit = profitVal >= 0L
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "سود این فاکتور:",
+                                    text = if (isProfit) "سود این فاکتور:" else "زیان این فاکتور:",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
                                 )
                                 Text(
-                                    "${formatTomans((saleProfit ?: 0L).toDouble())} $currencyUnit",
+                                    text = "${if (isProfit) "" else "−"}${formatTomans(kotlin.math.abs(profitVal).toDouble())} $currencyUnit",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = RestoTheme.colors.success,
+                                    color = if (isProfit) RestoTheme.colors.success else MaterialTheme.colorScheme.error,
                                     maxLines = 1
                                 )
                             }

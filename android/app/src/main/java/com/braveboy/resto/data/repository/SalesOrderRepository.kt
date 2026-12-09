@@ -22,6 +22,7 @@ import com.braveboy.resto.data.remote.NetworkModule
 import com.braveboy.resto.data.remote.dto.CheckoutItemDto
 import com.braveboy.resto.data.remote.dto.CheckoutRequestDto
 import com.braveboy.resto.data.remote.dto.OrderDto
+import com.braveboy.resto.domain.quantity.Quantity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
@@ -163,7 +164,7 @@ class SalesOrderRepositoryImpl(
                                 productName = it.productName,
                                 sku = it.sku,
                                 price = it.price,
-                                quantity = it.quantity,
+                                quantity = it.quantity.toInt().coerceAtLeast(1),
                                 discountPercent = it.discountPercent,
                                 taxRate = it.taxRate
                             )
@@ -201,6 +202,8 @@ class SalesOrderRepositoryImpl(
                 sku = cartItem.sku,
                 unitPrice = cartItem.price,
                 quantity = cartItem.quantity,
+                unit = cartItem.unit,
+                baseQuantity = cartItem.baseQuantity,
                 discountPercent = cartItem.discountPercent,
                 taxAmount = cartItem.taxAmount,
                 totalPrice = cartItem.total
@@ -236,13 +239,13 @@ class SalesOrderRepositoryImpl(
         // Save Order to Room DB with sync status
         salesOrderDao.insertSalesOrder(order.toEntity(isSynced = isSynced))
 
-        // Decrement product stock in warehouse
-        if (applyStockChanges) for ((_, _, _, productId, _, _, _, _, _, _, quantity) in cartItems) {
-            val productEntity = productDao.getProductByIdDirect(productId) ?: continue
+        // Decrement product stock in warehouse (in base unit)
+        if (applyStockChanges) for (cartItem in cartItems) {
+            val productEntity = productDao.getProductByIdDirect(cartItem.productId) ?: continue
             val product = productEntity.toDomain()
             val currentStockMap = product.stockQuantityByWarehouse.toMutableMap()
-            val currentQty = currentStockMap[warehouseId] ?: 0
-            val newQty = (currentQty - quantity).coerceAtLeast(0)
+            val currentQty = currentStockMap[warehouseId] ?: 0.0
+            val newQty = Quantity.subtract(currentQty, cartItem.baseQuantity).coerceAtLeast(0.0)
             currentStockMap[warehouseId] = newQty
 
             val updatedProduct = product.copy(stockQuantityByWarehouse = currentStockMap)

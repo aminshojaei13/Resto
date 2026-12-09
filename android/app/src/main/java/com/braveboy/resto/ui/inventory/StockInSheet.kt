@@ -52,6 +52,7 @@ import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.domain.money.Money
 import com.braveboy.resto.domain.pricing.PricingEngine
 import com.braveboy.resto.domain.pricing.SalePriceMode
+import com.braveboy.resto.domain.quantity.Quantity
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoTextField
@@ -64,7 +65,9 @@ data class StockInInput(
     val supplierId: String,
     val supplierName: String,
     val warehouseId: String,
-    val qty: Int,
+    val qty: Double,
+    val unit: String = "",
+    val conversionToBase: Double = 1.0,
     val unitCostToman: Long,
     val salePriceToman: Long,
     val updateProductSalePrice: Boolean
@@ -163,7 +166,11 @@ fun StockInSheetContent(
     }
     var warehouseExpanded by remember { mutableStateOf(false) }
 
-    val qty = qtyText.onlyDigits().toIntOrNull() ?: 0
+    val availableUnits = remember(product) { product.effectiveTradeUnits() }
+    var selectedUnit by remember(product.id) { mutableStateOf(availableUnits.first()) }
+    var unitExpanded by remember { mutableStateOf(false) }
+
+    val qty = Quantity.parseDecimal(qtyText) ?: 0.0
     val unitCost = unitCostText.toToman()
     val salePrice = salePriceText.toToman()
 
@@ -185,10 +192,12 @@ fun StockInSheetContent(
             )
     }
 
-    val currentStock = selectedWarehouse?.let { product.stockQuantityByWarehouse[it.id] ?: 0 } ?: 0
-    val isQtyValid = qty > 0
+    val currentStock = selectedWarehouse?.let { product.stockQuantityByWarehouse[it.id] ?: 0.0 } ?: 0.0
+    val isQtyValid = Quantity.toMicros(qty) > 0L
     val isUnitCostValid = unitCost > 0L
-    val effectiveSalePrice = if (salePrice > 0L) salePrice else if (suggestedPrice > 0L) suggestedPrice else com.braveboy.resto.domain.money.MoneyAdapter.toLong(product.price)
+    val effectiveSalePrice = if (salePrice > 0L) salePrice
+    else if (suggestedPrice > 0L) suggestedPrice
+    else com.braveboy.resto.domain.money.MoneyAdapter.toLong(product.priceForUnit(selectedUnit.unitName))
     val isSalePriceValid = effectiveSalePrice > 0L
     val canSubmit =
         isQtyValid && isUnitCostValid && isSalePriceValid && selectedWarehouse != null && !isSaving
@@ -226,7 +235,7 @@ fun StockInSheetContent(
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = "موجودی ${PersianFormatter.toPersianDigits(currentStock)} ${product.unit}",
+                    text = "موجودی ${PersianFormatter.formatQuantity(currentStock)} ${product.unit}",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = RestoTheme.colors.onSuccessContainer
@@ -349,17 +358,69 @@ fun StockInSheetContent(
             }
         }
 
+        // واحد ورود (اگر کالا چندواحدی است)
+        if (availableUnits.size > 1) {
+            ExposedDropdownMenuBox(
+                expanded = unitExpanded,
+                onExpandedChange = { unitExpanded = it }
+            ) {
+                OutlinedTextField(
+                    value = if (selectedUnit.conversionToBase == 1.0) {
+                        "${selectedUnit.unitName} (واحد پایه)"
+                    } else {
+                        "${selectedUnit.unitName} (معادل ${PersianFormatter.formatQuantity(selectedUnit.conversionToBase)} ${product.unit})"
+                    },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("واحد ورود / خرید") },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = unitExpanded,
+                    onDismissRequest = { unitExpanded = false }
+                ) {
+                    availableUnits.forEach { u ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (u.conversionToBase == 1.0) "${u.unitName} (واحد پایه)"
+                                    else "${u.unitName} (هر ۱ ${u.unitName} = ${PersianFormatter.formatQuantity(u.conversionToBase)} ${product.unit})"
+                                )
+                            },
+                            onClick = {
+                                selectedUnit = u
+                                unitExpanded = false
+                            },
+                            contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                        )
+                    }
+                }
+            }
+        }
+
         // تعداد و قیمت خرید
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             RestoTextField(
                 value = qtyText,
-                onValueChange = { qtyText = PersianFormatter.toPersianDigits(it.onlyDigits()) },
-                label = "تعداد",
-                helperText = product.unit,
+                onValueChange = { qtyText = Quantity.normalizeDecimalInput(it) },
+                label = "مقدار",
+                helperText = if (selectedUnit.conversionToBase != 1.0 && qty > 0.0) {
+                    "${selectedUnit.unitName} (معادل ${PersianFormatter.formatQuantity(Quantity.multiply(qty, selectedUnit.conversionToBase))} ${product.unit})"
+                } else {
+                    selectedUnit.unitName
+                },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 isError = !isQtyValid,
-                errorText = if (!isQtyValid) "تعداد لازم است" else null,
+                errorText = if (!isQtyValid) "مقدار لازم است" else null,
                 modifier = Modifier.weight(1f)
             )
             RestoTextField(
@@ -367,7 +428,7 @@ fun StockInSheetContent(
                 onValueChange = {
                     unitCostText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
                 },
-                label = "قیمت خرید هر واحد",
+                label = "قیمت خرید هر ${selectedUnit.unitName}",
                 helperText = currencyUnit,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -377,7 +438,11 @@ fun StockInSheetContent(
             )
         }
 
-        // قیمت خرید واقعی هر واحد
+        // قیمت خرید واقعی هر واحد انتخاب‌شده (+ معادل واحد پایه)
+        val unitFactorMicros = Quantity.toMicros(selectedUnit.conversionToBase.takeIf { it > 0.0 } ?: 1.0)
+        val baseUnitCostPreview = if (selectedUnit.conversionToBase == 1.0 || unitCost <= 0L) unitCost
+        else Money.roundMulDiv(unitCost, Quantity.SCALE, unitFactorMicros).coerceAtLeast(1L)
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,7 +451,7 @@ fun StockInSheetContent(
         ) {
             Column {
                 Text(
-                    text = "قیمت خرید واقعی هر واحد",
+                    text = "قیمت خرید واقعی هر ${selectedUnit.unitName}",
                     fontSize = 12.sp,
                     color = RestoTheme.colors.onSuccessContainer
                 )
@@ -398,7 +463,7 @@ fun StockInSheetContent(
                     color = RestoTheme.colors.onSuccessContainer
                 )
                 Text(
-                    text = "${PersianFormatter.toPersianDigits(qty)} × ${
+                    text = "${PersianFormatter.formatQuantity(qty)} ${selectedUnit.unitName} × ${
                         PersianFormatter.formatTomans(
                             unitCost.toDouble()
                         )
@@ -406,6 +471,15 @@ fun StockInSheetContent(
                     fontSize = 11.sp,
                     color = RestoTheme.colors.onSuccessContainer.copy(alpha = 0.75f)
                 )
+                if (selectedUnit.conversionToBase != 1.0 && unitCost > 0L) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "معادل هر ${product.unit}: ${PersianFormatter.formatTomans(baseUnitCostPreview.toDouble())} $currencyUnit",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = RestoTheme.colors.onSuccessContainer
+                    )
+                }
             }
         }
 
@@ -622,6 +696,9 @@ fun StockInSheetContent(
             }
         }
 
+        val baseSalePreview = if (selectedUnit.conversionToBase == 1.0 || effectiveSalePrice <= 0L) effectiveSalePrice
+        else Money.roundMulDiv(effectiveSalePrice, Quantity.SCALE, unitFactorMicros).coerceAtLeast(1L)
+
         // قیمت فروش و پیشنهاد
         RestoTextField(
             value = salePriceText,
@@ -630,13 +707,33 @@ fun StockInSheetContent(
                 salePriceTouched = true
                 salePriceText = PersianFormatter.formatPriceInput(it.onlyDigits(), true)
             },
-            label = "قیمت فروش هر واحد",
-            helperText = currencyUnit,
+            label = "قیمت فروش هر ${selectedUnit.unitName}",
+            helperText = if (selectedUnit.conversionToBase != 1.0 && effectiveSalePrice > 0L) {
+                "$currencyUnit • معادل هر ${product.unit}: ${PersianFormatter.formatTomans(baseSalePreview.toDouble())} $currencyUnit"
+            } else {
+                currencyUnit
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             isError = salePriceTouched && !isSalePriceValid,
             errorText = if (salePriceTouched && !isSalePriceValid) "قیمت فروش لازم است" else null
         )
+
+        if (unitCost > 0L && effectiveSalePrice in 1L until unitCost) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "هشدار: قیمت فروش هر ${selectedUnit.unitName} از قیمت خرید کمتر است و فروش این کالا با زیان ثبت می‌شود.",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
 
         if (suggestedPrice > 0L) {
             Row(
@@ -719,6 +816,8 @@ fun StockInSheetContent(
                         supplierName = selectedSupplier?.name ?: "تأمین‌کننده نامشخص",
                         warehouseId = warehouse.id,
                         qty = qty,
+                        unit = selectedUnit.unitName,
+                        conversionToBase = selectedUnit.conversionToBase,
                         unitCostToman = unitCost,
                         salePriceToman = effectiveSalePrice,
                         updateProductSalePrice = updateSalePrice
@@ -754,7 +853,7 @@ fun StockInScreenPreview() {
                 costPrice = 0.0,
                 category = "شیرینی",
                 unit = "عدد",
-                stockQuantityByWarehouse = mapOf("wh1" to 20)
+                stockQuantityByWarehouse = mapOf("wh1" to 20.0)
             ),
             warehouses = listOf(
                 Warehouse(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
@@ -44,13 +47,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,25 +70,34 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
+import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.domain.inventory.Allocation
+import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.domain.unit.UnitCatalog
 import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoTextField
 import com.braveboy.resto.ui.components.scrollOnFocus
 import com.braveboy.resto.ui.theme.RestoTheme
+import com.braveboy.resto.util.PersianFormatter
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
 
 @Composable
 fun CartPanel(
     modifier: Modifier = Modifier,
     cartItems: List<CartItem>,
+    productsById: Map<String, Product> = emptyMap(),
+    activeWarehouseId: String = "",
     selectedChannel: SalesChannel = SalesChannel.WALK_IN,
     onSelectChannel: (SalesChannel) -> Unit = {},
     customerPhone: String = "",
@@ -93,7 +107,14 @@ fun CartPanel(
     matchedCustomer: Customer? = null,
     invoiceNumber: String = "",
     onInvoiceNumberChange: (String) -> Unit = {},
-    onUpdateQuantity: (CartItem, Int) -> Unit,
+    onUpdateQuantity: (CartItem, Double) -> Unit,
+    onSetQuantity: (CartItem, Double) -> Unit = { item, qty ->
+        onUpdateQuantity(
+            item,
+            Quantity.subtract(qty, item.quantity)
+        )
+    },
+    onChangeUnit: (CartItem, ProductUnit) -> Unit = { _, _ -> },
     onRemoveItem: (String) -> Unit,
     onCheckoutClick: () -> Unit,
     onOpenCustomerPicker: () -> Unit = {},
@@ -106,9 +127,10 @@ fun CartPanel(
     val discountTotal = cartItems.sumOf { it.discountAmount }
     val taxTotal = cartItems.sumOf { it.taxAmount }
     val grandTotal = cartItems.sumOf { it.total }
-    val totalItemCount = cartItems.sumOf { it.quantity }
+    val totalLineCount = cartItems.size
 
     var editingCartItem by remember { mutableStateOf<CartItem?>(null) }
+    var quantityEditingCartItem by remember { mutableStateOf<CartItem?>(null) }
 
     Surface(
         modifier = modifier.fillMaxHeight(),
@@ -156,7 +178,7 @@ fun CartPanel(
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = toPersianDigits(totalItemCount),
+                                text = "${toPersianDigits(totalLineCount)} قلم",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -215,11 +237,15 @@ fun CartPanel(
                 }
             } else {
                 items(cartItems, key = { it.id }) { item ->
+                    val product = productsById[item.productId]
                     CartItemRow(
                         item = item,
+                        product = product,
                         layerSplits = layerSplits[item.productId].orEmpty(),
                         currencyUnit = currencyUnit,
                         onQuantityChange = { delta -> onUpdateQuantity(item, delta) },
+                        onOpenQuantityEditor = { quantityEditingCartItem = item },
+                        onChangeUnit = { newUnit -> onChangeUnit(item, newUnit) },
                         onRemove = { onRemoveItem(item.id) },
                         onEditClick = { editingCartItem = item }
                     )
@@ -385,19 +411,67 @@ fun CartPanel(
             }
         )
     }
+
+    quantityEditingCartItem?.let { item ->
+        val product = productsById[item.productId]
+        val availableBaseStock = product?.getStockForWarehouse(activeWarehouseId)
+        val otherBaseInCart = cartItems
+            .filter { it.productId == item.productId && it.variantId == item.variantId && it.id != item.id }
+            .sumOf { it.baseQuantity }
+        val maxBaseForLine =
+            availableBaseStock?.let { Quantity.subtract(it, otherBaseInCart).coerceAtLeast(0.0) }
+
+        QuantityEditorDialog(
+            item = item,
+            product = product,
+            maxBaseForLine = maxBaseForLine,
+            currencyUnit = currencyUnit,
+            onDismiss = { quantityEditingCartItem = null },
+            onChangeUnit = { newUnit ->
+                onChangeUnit(item, newUnit)
+                quantityEditingCartItem = null
+            },
+            onConfirm = { newQty ->
+                onSetQuantity(item, newQty)
+                quantityEditingCartItem = null
+            }
+        )
+    }
 }
 
 @Composable
 fun CartItemRow(
     item: CartItem,
-    onQuantityChange: (Int) -> Unit,
+    product: Product? = null,
+    onQuantityChange: (Double) -> Unit,
+    onOpenQuantityEditor: () -> Unit = {},
+    onChangeUnit: (ProductUnit) -> Unit = {},
     onRemove: () -> Unit,
     onEditClick: () -> Unit = {},
     layerSplits: List<Allocation> = emptyList(),
     currencyUnit: String = stringResource(R.string.currency_unit)
 ) {
+    val availableUnits = remember(product, item.unit) {
+        product?.effectiveTradeUnits() ?: listOf(
+            ProductUnit(
+                unitName = item.unit.ifBlank { "عدد" },
+                conversionToBase = item.conversionToBase.takeIf { it > 0.0 } ?: 1.0,
+                salePrice = item.price,
+                step = UnitCatalog.defaultStepFor(item.unit.ifBlank { "عدد" })
+            )
+        )
+    }
+    val activeUnitName = item.unit.ifBlank { product?.unit ?: "عدد" }
+    val step = remember(product, activeUnitName) {
+        product?.stepForUnit(activeUnitName) ?: UnitCatalog.defaultStepFor(activeUnitName)
+    }
+    var isUnitMenuExpanded by remember { mutableStateOf(false) }
+
     Card(
-        border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.primary),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
@@ -432,25 +506,102 @@ fun CartItemRow(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onEditClick() }
-                            .padding(vertical = 2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(top = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "ویرایش قیمت و تخفیف",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(item.price)} $currencyUnit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onEditClick() }
+                                .padding(vertical = 2.dp, horizontal = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "ویرایش قیمت و تخفیف",
+                                tint = if (item.price <= 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (item.price <= 0.0) {
+                                    "تعیین قیمت ($activeUnitName)"
+                                } else {
+                                    "${PersianFormatter.formatTomans(item.price)} $currencyUnit / $activeUnitName"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (item.price <= 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+
+                        if (availableUnits.size > 1) {
+                            Box {
+                                Surface(
+                                    onClick = { isUnitMenuExpanded = true },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    tonalElevation = 1.dp
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(
+                                            horizontal = 7.dp,
+                                            vertical = 2.dp
+                                        )
+                                    ) {
+                                        Text(
+                                            text = activeUnitName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowDropDown,
+                                            contentDescription = "تغییر واحد",
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+
+                                DropdownMenu(
+                                    expanded = isUnitMenuExpanded,
+                                    onDismissRequest = { isUnitMenuExpanded = false }
+                                ) {
+                                    availableUnits.forEach { u ->
+                                        val uPrice =
+                                            product?.priceForUnit(u.unitName) ?: (u.salePrice
+                                                ?: item.price)
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = u.unitName,
+                                                        fontWeight = if (u.unitName == activeUnitName) FontWeight.Bold else FontWeight.Medium
+                                                    )
+                                                    Text(
+                                                        text = "${
+                                                            PersianFormatter.formatTomans(
+                                                                uPrice
+                                                            )
+                                                        } $currencyUnit",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                isUnitMenuExpanded = false
+                                                onChangeUnit(u)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (item.discountPercent > 0) {
                             Text(
                                 text = "(${toPersianDigits(item.discountPercent.toInt())}٪ تخفیف)",
@@ -476,6 +627,7 @@ fun CartItemRow(
             Spacer(modifier = Modifier.height(8.dp))
 
             if (layerSplits.size > 1) {
+                val baseUnitLabel = product?.unit?.ifBlank { activeUnitName } ?: activeUnitName
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     layerSplits.forEach { split ->
                         Row(
@@ -487,20 +639,12 @@ fun CartItemRow(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${toPersianDigits(split.qty)} × ${
-                                    com.braveboy.resto.util.PersianFormatter.formatTomans(
-                                        item.price
-                                    )
-                                }",
+                                text = "${PersianFormatter.formatQuantity(split.qty)} $baseUnitLabel",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "خرید ${
-                                    com.braveboy.resto.util.PersianFormatter.formatTomans(
-                                        split.unitCost.toDouble()
-                                    )
-                                }",
+                                text = "خرید ${PersianFormatter.formatTomans(split.unitCost.toDouble())}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -515,54 +659,479 @@ fun CartItemRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Quantity buttons
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = CircleShape
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    OutlinedIconButton(
-                        onClick = { onQuantityChange(-1) },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = stringResource(R.string.decrease),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    Text(
-                        text = toPersianDigits(item.quantity),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-
-                    OutlinedIconButton(
-                        onClick = { onQuantityChange(1) },
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.increase),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
+                // کنترل استاندارد کم و زیاد کردن + ورود مستقیم عددی/اعشاری
+                RestoQuantityControl(
+                    quantity = item.quantity,
+                    unitLabel = activeUnitName,
+                    step = step,
+                    onDecrease = { onQuantityChange(-step) },
+                    onIncrease = { onQuantityChange(step) },
+                    onTapValue = onOpenQuantityEditor
+                )
 
                 Text(
-                    text = "${com.braveboy.resto.util.PersianFormatter.formatTomans(item.total)} $currencyUnit",
+                    text = "${PersianFormatter.formatTomans(item.total)} $currencyUnit",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+        }
+    }
+}
+
+/**
+ * کنترل استاندارد کم/زیاد کردن مقدار در سبد خرید:
+ * - دکمه‌های ۳۶dp با سطح لمسی مناسب
+ * - گام هوشمند بر اساس واحد (مثلاً ۰٫۵ برای مثقال/کیلوگرم و ۱ برای عدد)
+ * - وسطِ قابل لمس برای باز کردن کیپد عددی و انتخابگر سریع مقادیر زیاد یا اعشاری
+ */
+@Composable
+private fun RestoQuantityControl(
+    quantity: Double,
+    unitLabel: String,
+    step: Double,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    onTapValue: () -> Unit
+) {
+    val isAtMinimum = Quantity.toMicros(quantity) <= Quantity.toMicros(step)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(3.dp)
+    ) {
+        Surface(
+            onClick = onDecrease,
+            shape = RoundedCornerShape(9.dp),
+            color = if (isAtMinimum) {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (isAtMinimum) Icons.Rounded.DeleteOutline else Icons.Rounded.Remove,
+                    contentDescription = stringResource(R.string.decrease),
+                    tint = if (isAtMinimum) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Surface(
+            onClick = onTapValue,
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .padding(horizontal = 4.dp)
+                .defaultMinSize(minWidth = 74.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "${PersianFormatter.formatQuantity(quantity)} $unitLabel",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
+        }
+
+        Surface(
+            onClick = onIncrease,
+            shape = RoundedCornerShape(9.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.increase),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * ویرایشگر سریع مقدار کالا (کیپد عددی اعشاری + کلیدهای آماده + تعویض واحد).
+ * مناسب برای مقادیر بزرگ (مثل ۱۵۰ عدد یا ۵۰۰ گرم) و مقادیر اعشاری دقیق (مثل ۱٫۵ مثقال یا ۰٫۷۵ کیلوگرم).
+ */
+@Composable
+private fun QuantityEditorDialog(
+    item: CartItem,
+    product: Product?,
+    maxBaseForLine: Double?,
+    currencyUnit: String,
+    onDismiss: () -> Unit,
+    onChangeUnit: (ProductUnit) -> Unit,
+    onConfirm: (Double) -> Unit
+) {
+    val availableUnits = remember(product, item.unit) {
+        product?.effectiveTradeUnits() ?: listOf(
+            ProductUnit(
+                unitName = item.unit.ifBlank { "عدد" },
+                conversionToBase = item.conversionToBase.takeIf { it > 0.0 } ?: 1.0,
+                salePrice = item.price
+            )
+        )
+    }
+    val activeUnitName = item.unit.ifBlank { product?.unit ?: "عدد" }
+    val conversion = item.conversionToBase.takeIf { it > 0.0 } ?: 1.0
+    val allowDecimal =
+        UnitCatalog.supportsDecimal(activeUnitName) || conversion != 1.0 || availableUnits.size > 1
+    val maxInUnit = maxBaseForLine?.let { Quantity.divide(it, conversion) }
+
+    var inputText by remember(item.id) {
+        mutableStateOf(
+            if (Quantity.isWholeNumber(item.quantity)) {
+                item.quantity.toLong().toString()
+            } else {
+                java.math.BigDecimal.valueOf(item.quantity).stripTrailingZeros().toPlainString()
+            }
+        )
+    }
+    var hasEdited by remember(item.id) { mutableStateOf(false) }
+
+    val parsedQty = Quantity.parseDecimal(inputText) ?: 0.0
+    val isOverStock =
+        maxInUnit != null && Quantity.toMicros(parsedQty) > Quantity.toMicros(maxInUnit)
+    val isPositive = Quantity.toMicros(parsedQty) > 0L
+    val liveLineTotal = item.copy(quantity = parsedQty).total
+    val baseEquivalent = Quantity.multiply(parsedQty, conversion)
+    val baseUnitName = product?.unit?.ifBlank { activeUnitName } ?: activeUnitName
+
+    val presets = remember(activeUnitName) { UnitCatalog.quickPresetsFor(activeUnitName) }
+    val addDeltas = remember(activeUnitName, allowDecimal) {
+        if (allowDecimal && activeUnitName in listOf("مثقال", "کیلوگرم", "تن", "لیتر", "متر")) {
+            listOf(0.5, 1.0, 5.0, 10.0)
+        } else {
+            listOf(1.0, 5.0, 10.0, 50.0)
+        }
+    }
+
+    fun appendKey(key: String) {
+        val base = if (!hasEdited) "" else inputText
+        hasEdited = true
+        when (key) {
+            "." -> {
+                if (!allowDecimal) return
+                val cur = if (base.isEmpty()) "0" else base
+                if (!cur.contains('.')) inputText = "$cur."
+            }
+
+            "00" -> {
+                if (base.isNotEmpty() && base != "0") {
+                    inputText = Quantity.normalizeDecimalInput("${base}00")
+                }
+            }
+
+            else -> {
+                val next = if (base == "0") key else "$base$key"
+                inputText = Quantity.normalizeDecimalInput(next)
+            }
+        }
+    }
+
+    fun setExactValue(value: Double) {
+        hasEdited = true
+        inputText = if (Quantity.isWholeNumber(value)) {
+            value.toLong().toString()
+        } else {
+            java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.productName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (maxInUnit != null) {
+                            Text(
+                                text = "موجودی قابل‌فروش: ${
+                                    PersianFormatter.formatQuantity(
+                                        maxInUnit
+                                    )
+                                } $activeUnitName",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.close)
+                        )
+                    }
+                }
+
+                // Unit switcher inside dialog when multiple units exist
+                if (availableUnits.size > 1) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(availableUnits) { unit ->
+                            val selected = unit.unitName.equals(activeUnitName, ignoreCase = true)
+                            FilterChip(
+                                selected = selected,
+                                onClick = { if (!selected) onChangeUnit(unit) },
+                                label = {
+                                    Text(
+                                        text = unit.unitName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Numeric Readout
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isOverStock) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isOverStock) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary.copy(
+                            alpha = 0.35f
+                        )
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "${toPersianDigits(inputText.ifBlank { "0" })} $activeUnitName",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isOverStock) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val meta = buildList {
+                            if (conversion != 1.0 && !activeUnitName.equals(
+                                    baseUnitName,
+                                    ignoreCase = true
+                                )
+                            ) {
+                                add("معادل ${PersianFormatter.formatQuantity(baseEquivalent)} $baseUnitName")
+                            }
+                            add("${PersianFormatter.formatTomans(liveLineTotal)} $currencyUnit")
+                        }.joinToString("  •  ")
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (isOverStock) {
+                    val safeMax = maxInUnit ?: 0.0
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "بیش از موجودی انبار است",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FilledTonalButton(
+                            modifier = Modifier.height(28.dp),
+                            onClick = { setExactValue(safeMax) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "حداکثر (${PersianFormatter.formatQuantity(safeMax)})",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+
+                // Quick Preset Values
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(presets) { preset ->
+                        Surface(
+                            onClick = { setExactValue(preset) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        ) {
+                            Text(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                text = PersianFormatter.formatQuantity(preset),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Quick Add Deltas
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(addDeltas) { delta ->
+                        Surface(
+                            modifier = Modifier.weight(1F),
+                            onClick = {
+                                val next = Quantity.add(parsedQty, delta)
+                                setExactValue(next)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                text = "+ ${PersianFormatter.formatQuantity(delta)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Keypad Grid (LTR order for standard 1-2-3 / 4-5-6 / 7-8-9)
+                val keypadRows = listOf(
+                    listOf("1", "2", "3"),
+                    listOf("4", "5", "6"),
+                    listOf("7", "8", "9"),
+                    listOf(if (allowDecimal) "." else "00", "0", "BACK")
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    keypadRows.forEach { rowKeys ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowKeys.forEach { key ->
+                                Surface(
+                                    onClick = {
+                                        when (key) {
+                                            "BACK" -> {
+                                                hasEdited = true
+                                                inputText =
+                                                    if (inputText.length <= 1) "" else inputText.dropLast(
+                                                        1
+                                                    )
+                                            }
+
+                                            else -> appendKey(key)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (key == "BACK") MaterialTheme.colorScheme.surfaceContainerHighest
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        if (key == "BACK") {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                                contentDescription = "پاک کردن",
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = toPersianDigits(key),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Action Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            hasEdited = true
+                            inputText = ""
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.height(44.dp)
+                    ) {
+                        Text("پاک", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Button(
+                        onClick = { onConfirm(parsedQty) },
+                        enabled = isPositive && !isOverStock,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        Text(
+                            text = "تایید مقدار",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
     }
@@ -1319,9 +1888,10 @@ fun EditCartItemDialogContent(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                 .padding(12.dp)
         ) {
+            val unitLabel = item.unit.ifBlank { "عدد" }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "محاسبه نهایی ردیف (تعداد: ${toPersianDigits(item.quantity)} عدد)",
+                    text = "محاسبه نهایی ردیف (مقدار: ${PersianFormatter.formatQuantity(item.quantity)} $unitLabel)",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
@@ -1454,5 +2024,47 @@ fun EditCartItemDialogContentPreview() {
         }
     }
 }
+
+@Preview(name = "Quantity Editor Dialog Preview", showBackground = true, widthDp = 400)
+@Composable
+fun QuantityEditorDialogPreview() {
+    RestoTheme {
+        QuantityEditorDialog(
+            item = CartItem(
+                id = "1",
+                orgId = "org1",
+                storeId = "store1",
+                productId = "p1",
+                productName = "کیک شکلاتی مخصوص",
+                variantName = "اسلایس دونفره",
+                sku = "CAK-001",
+                barcode = "123456",
+                price = 150000.0,
+                quantity = 2.5,
+                unit = "عدد",
+                conversionToBase = 1.0,
+                discountPercent = 10.0,
+                taxRate = 0.09
+            ),
+            product = Product(
+                id = "p1",
+                orgId = "org1",
+                sku = "CAK-001",
+                barcode = "123456",
+                name = "کیک شکلاتی مخصوص",
+                price = 150000.0,
+                costPrice = 100000.0,
+                category = "دسر",
+                unit = "عدد"
+            ),
+            maxBaseForLine = 50.0,
+            currencyUnit = "تومان",
+            onDismiss = {},
+            onChangeUnit = {},
+            onConfirm = {}
+        )
+    }
+}
+
 
 

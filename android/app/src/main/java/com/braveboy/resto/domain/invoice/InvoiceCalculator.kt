@@ -1,6 +1,7 @@
 package com.braveboy.resto.domain.invoice
 
 import com.braveboy.resto.domain.money.Money
+import com.braveboy.resto.domain.quantity.Quantity
 
 data class Discount(val mode: String, val value: Long) {
     companion object {
@@ -39,9 +40,33 @@ object InvoiceCalculator {
         discount: Discount,
         taxRateBp: Int,
         unitCost: Long
+    ): LineAmounts = calcLine(
+        qty = qty.toDouble(),
+        unitPrice = unitPrice,
+        discount = discount,
+        taxRateBp = taxRateBp,
+        unitCost = unitCost,
+        baseQty = qty.toDouble()
+    )
+
+    /**
+     * محاسبهٔ خط فروش با پشتیبانی از مقدار اعشاری و تبدیل واحد:
+     * - مبلغ فروش بر اساس `qty * unitPrice` (واحد انتخابی فروش، مثلاً مثقال)
+     * - بهای تمام‌شده بر اساس `baseQty * unitCost` (واحد پایهٔ انبار، مثلاً گرم)
+     */
+    fun calcLine(
+        qty: Double,
+        unitPrice: Long,
+        discount: Discount,
+        taxRateBp: Int,
+        unitCost: Long,
+        baseQty: Double = qty
     ): LineAmounts {
-        require(qty >= 0) { "qty must not be negative" }
-        val gross = qty.toLong() * unitPrice
+        val qtyMicros = Quantity.toMicros(qty)
+        val baseQtyMicros = Quantity.toMicros(baseQty)
+        require(qtyMicros >= 0L && baseQtyMicros >= 0L) { "qty must not be negative" }
+
+        val gross = Money.roundMulDiv(unitPrice, qtyMicros, Quantity.SCALE)
         val discountAmount = when (discount.mode) {
             "PERCENT" -> Money.percentOf(gross, discount.value.toInt())
             "AMOUNT" -> minOf(discount.value, gross)
@@ -50,7 +75,7 @@ object InvoiceCalculator {
         val net = gross - discountAmount
         val tax = Money.percentOf(net, taxRateBp)
         val total = net + tax
-        val cogs = qty.toLong() * unitCost
+        val cogs = Money.roundMulDiv(unitCost, baseQtyMicros, Quantity.SCALE)
         return LineAmounts(
             discountAmount = discountAmount,
             taxAmount = tax,

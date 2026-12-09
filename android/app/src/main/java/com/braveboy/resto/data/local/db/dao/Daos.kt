@@ -160,29 +160,35 @@ interface PurchaseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPurchase(purchase: PurchaseEntity)
 
-    @Query("SELECT * FROM purchases WHERE orgId = :orgId ORDER BY createdAt DESC")
+    @Query("SELECT * FROM purchases WHERE orgId = :orgId AND isDeleted = 0 ORDER BY createdAt DESC")
     fun getPurchasesByOrg(orgId: String): Flow<List<PurchaseEntity>>
 
-    @Query("SELECT * FROM purchases WHERE id = :id")
+    @Query("SELECT * FROM purchases WHERE id = :id AND isDeleted = 0")
     fun getPurchaseById(id: String): Flow<PurchaseEntity?>
 
-    @Query("SELECT * FROM purchases WHERE id = :id")
+    @Query("SELECT * FROM purchases WHERE id = :id AND isDeleted = 0")
     suspend fun getPurchaseByIdDirect(id: String): PurchaseEntity?
 
-    @Query("SELECT * FROM purchases WHERE isSynced = 0")
+    @Query("SELECT * FROM purchases WHERE isSynced = 0 AND isDeleted = 0")
     suspend fun getUnsyncedPurchases(): List<PurchaseEntity>
 
-    @Query("SELECT * FROM purchases")
+    @Query("SELECT * FROM purchases WHERE isDeleted = 0")
     suspend fun getAllPurchasesDirect(): List<PurchaseEntity>
+
+    @Query("SELECT * FROM purchases")
+    suspend fun getAllPurchasesIncludingDeletedDirect(): List<PurchaseEntity>
 
     @Query("UPDATE purchases SET isSynced = 1 WHERE id = :id")
     suspend fun markPurchaseSynced(id: String)
+
+    @Query("UPDATE purchases SET isDeleted = 1, isSynced = 0 WHERE id = :id")
+    suspend fun softDeletePurchaseById(id: String)
 
     @Query("DELETE FROM purchases WHERE id = :id")
     suspend fun deletePurchaseById(id: String)
 
     /** جمع خریدهای دریافت‌شدهٔ یک بازه (برای دید نقدی گزارش). */
-    @Query("SELECT COALESCE(SUM(totalAmount),0) FROM purchases WHERE status = 'RECEIVED' AND createdAt BETWEEN :from AND :to")
+    @Query("SELECT COALESCE(SUM(totalAmount),0) FROM purchases WHERE status = 'RECEIVED' AND isDeleted = 0 AND createdAt BETWEEN :from AND :to")
     suspend fun totalBetween(from: Long, to: Long): Double
 }
 
@@ -249,7 +255,7 @@ interface SalesOrderDao {
     @Query("UPDATE sales_orders SET isSynced = 1 WHERE id = :id")
     suspend fun markSalesOrderSynced(id: String)
 
-    @Query("SELECT COUNT(*) FROM (SELECT id FROM sales_orders WHERE isSynced = 0 UNION ALL SELECT id FROM products WHERE isSynced = 0 UNION ALL SELECT id FROM customers WHERE isSynced = 0 UNION ALL SELECT id FROM expenses WHERE isSynced = 0 UNION ALL SELECT id FROM suppliers WHERE isSynced = 0 UNION ALL SELECT id FROM purchases WHERE isSynced = 0)")
+    @Query("SELECT COUNT(*) FROM (SELECT id FROM sales_orders WHERE isSynced = 0 UNION ALL SELECT id FROM products WHERE isSynced = 0 UNION ALL SELECT id FROM customers WHERE isSynced = 0 UNION ALL SELECT id FROM expenses WHERE isSynced = 0 UNION ALL SELECT id FROM suppliers WHERE isSynced = 0 UNION ALL SELECT id FROM purchases WHERE isSynced = 0 AND isDeleted = 0)")
     fun getTotalUnsyncedCount(): Flow<Int>
 }
 

@@ -226,7 +226,7 @@ object RestoMigrations {
                 val stockJson = if (cursor.isNull(stockIndex)) "{}" else cursor.getString(stockIndex)
                 snapshots += StockSnapshot(
                     productId = cursor.getString(idIndex),
-                    stockByWarehouse = converters.toStringIntMap(stockJson),
+                    stockByWarehouse = converters.toStringDoubleMap(stockJson).mapValues { it.value.toInt() },
                     costPriceToman = cursor.getDouble(costIndex).toLong(),
                     salePriceToman = cursor.getDouble(priceIndex).toLong()
                 )

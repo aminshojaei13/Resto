@@ -278,8 +278,9 @@ fun ReceiptRedesignContent(
                                     softWrap = false
                                 )
                             }
+                            val unitText = item.unit.ifBlank { "عدد" }
                             Text(
-                                text = "${toPersianDigits(item.quantity)} عدد",
+                                text = "${com.braveboy.resto.util.PersianFormatter.formatQuantity(item.quantity)} $unitText",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,

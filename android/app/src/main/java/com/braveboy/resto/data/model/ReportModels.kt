@@ -34,27 +34,28 @@ data class KardexEntry(
     val productId: String,
     val productName: String,
     val sku: String = "",
+    val unit: String = "",
     val type: KardexType,
     val referenceNumber: String,
     val partyName: String = "",
-    val inwardQty: Int = 0,
+    val inwardQty: Double = 0.0,
     val inwardUnitCost: Double = 0.0,
     val inwardTotalCost: Double = 0.0,
-    val outwardQty: Int = 0,
+    val outwardQty: Double = 0.0,
     val outwardUnitPrice: Double = 0.0,
     val outwardTotalRevenue: Double = 0.0,
-    val balanceAfter: Int = 0
+    val balanceAfter: Double = 0.0
 )
 
 data class KardexReportData(
     val selectedProductId: String? = null,
-    val totalInwardQty: Int = 0,
+    val totalInwardQty: Double = 0.0,
     val totalInwardValue: Double = 0.0,
     val avgInwardUnitCost: Double = 0.0,
-    val totalOutwardQty: Int = 0,
+    val totalOutwardQty: Double = 0.0,
     val totalOutwardValue: Double = 0.0,
     val avgOutwardUnitPrice: Double = 0.0,
-    val netQtyChange: Int = 0,
+    val netQtyChange: Double = 0.0,
     val entries: List<KardexEntry> = emptyList()
 )
 
@@ -84,7 +85,7 @@ data class SalesReportData(
 
 data class InventoryReportData(
     val totalProductTypesCount: Int = 0,
-    val totalPhysicalStockUnits: Int = 0,
+    val totalPhysicalStockUnits: Double = 0.0,
     val totalInventoryValue: Double = 0.0,
     val lowStockCount: Int = 0,
     val products: List<Product> = emptyList()

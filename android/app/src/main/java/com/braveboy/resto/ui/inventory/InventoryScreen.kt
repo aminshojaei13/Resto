@@ -25,13 +25,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
@@ -68,11 +73,16 @@ import coil.compose.AsyncImage
 import com.braveboy.resto.R
 import com.braveboy.resto.data.local.db.entity.StockLayerEntity
 import com.braveboy.resto.data.model.Product
+import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.domain.inventory.Layer
 import com.braveboy.resto.domain.inventory.LayerAllocator
 import com.braveboy.resto.domain.money.Money
+import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.domain.unit.UnitCatalog
+import com.braveboy.resto.ui.components.RestoButton
+import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoChip
 import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoDropdownField
@@ -156,8 +166,8 @@ fun InventoryScreen(
         oldPricePrompt = oldPricePrompt,
         onOpenStockIn = { viewModel.openStockIn(it) },
         onCloseStockIn = { viewModel.closeStockIn() },
-        onSubmitStockIn = { supplierId, supplierName, warehouseId, qty, unitCost, salePrice, updatePrice ->
-            viewModel.submitStockIn(supplierId, supplierName, warehouseId, qty, unitCost, salePrice, updatePrice)
+        onSubmitStockIn = { supplierId, supplierName, warehouseId, qty, unitCost, salePrice, updatePrice, unit, conversionToBase ->
+            viewModel.submitStockIn(supplierId, supplierName, warehouseId, qty, unitCost, salePrice, updatePrice, unit, conversionToBase)
         },
         onAddSupplier = { name, email, phone, address ->
             viewModel.addSupplier(name, email, phone, address)
@@ -165,7 +175,7 @@ fun InventoryScreen(
         onNavigateToPurchases = onNavigateToPurchases,
         onApplyPriceToPreviousStock = { viewModel.applyPriceToPreviousStock() },
         onDismissOldPricePrompt = { viewModel.keepOldPriceForPreviousStock() },
-        onAddProduct = { name, sku, barcode, price, costPrice, category, unit, description, warehouseId, imageUrl ->
+        onAddProduct = { name, sku, barcode, price, costPrice, category, unit, description, warehouseId, imageUrl, tradeUnits ->
             viewModel.addProduct(
                 name = name,
                 sku = sku,
@@ -176,11 +186,12 @@ fun InventoryScreen(
                 unit = unit,
                 description = description,
                 warehouseId = warehouseId,
-                imageUrl = imageUrl
+                imageUrl = imageUrl,
+                tradeUnits = tradeUnits
             )
         },
-        onSubmitStockAdjustment = { productId, warehouseId, delta, reason ->
-            viewModel.submitStockAdjustment(productId, warehouseId, delta, reason)
+        onSubmitStockAdjustment = { productId, warehouseId, delta, reason, unit, conversionToBase ->
+            viewModel.submitStockAdjustment(productId, warehouseId, delta, reason, unit, conversionToBase)
         },
         onUpdateProduct = { viewModel.updateProduct(it) },
         onDeleteProduct = { viewModel.deleteProduct(it) },
@@ -192,7 +203,7 @@ fun InventoryScreen(
 fun CompactInventoryStatsBar(
     modifier: Modifier = Modifier,
     totalSkus: Int,
-    totalStockUnits: Int,
+    totalStockUnits: Double,
     lowStockCount: Int,
     outOfStockCount: Int,
     showOnlyLowStock: Boolean = false,
@@ -288,7 +299,7 @@ fun CompactInventoryStatsBar(
                         )
                     }
                     Text(
-                        text = "${PersianFormatter.toPersianDigits(totalStockUnits)} عدد",
+                        text = PersianFormatter.formatQuantity(totalStockUnits),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -403,9 +414,17 @@ fun InventoryScreenContent(
         unit: String,
         description: String,
         warehouseId: String,
-        imageUrl: String
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
-    onSubmitStockAdjustment: (productId: String, warehouseId: String, delta: Int, reason: String) -> Unit = { _, _, _, _ -> },
+        imageUrl: String,
+        tradeUnits: List<ProductUnit>
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
+    onSubmitStockAdjustment: (
+        productId: String,
+        warehouseId: String,
+        delta: Double,
+        reason: String,
+        unit: String,
+        conversionToBase: Double
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateProduct: (Product) -> Unit = {},
     onDeleteProduct: (Product) -> Unit = {},
     selectedProductForStockIn: Product? = null,
@@ -416,11 +435,13 @@ fun InventoryScreenContent(
         supplierId: String,
         supplierName: String,
         warehouseId: String,
-        qty: Int,
+        qty: Double,
         unitCostToman: Long,
         salePriceToman: Long,
-        updateProductSalePrice: Boolean
-    ) -> Unit = { _, _, _, _, _, _, _ -> },
+        updateProductSalePrice: Boolean,
+        unit: String,
+        conversionToBase: Double
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onAddSupplier: (name: String, email: String, phone: String, address: String) -> Unit = { _, _, _, _ -> },
     onNavigateToPurchases: () -> Unit = {},
     currencyUnit: String = "تومان",
@@ -449,8 +470,8 @@ fun InventoryScreenContent(
 
     val totalSkus = products.size
     val totalStockUnits = products.sumOf { it.getTotalStock() }
-    val lowStockCount = products.count { it.getTotalStock() in 1..9 }
-    val outOfStockCount = products.count { it.getTotalStock() == 0 }
+    val lowStockCount = products.count { it.getTotalStock() > 0.0 && it.getTotalStock() < 10.0 }
+    val outOfStockCount = products.count { it.getTotalStock() <= 0.0 }
 
     val categories = remember(availableCategories, products) {
         (availableCategories + products.map { it.category }).filter { it.isNotBlank() }.distinct()
@@ -661,7 +682,9 @@ fun InventoryScreenContent(
                     input.qty,
                     input.unitCostToman,
                     input.salePriceToman,
-                    input.updateProductSalePrice
+                    input.updateProductSalePrice,
+                    input.unit,
+                    input.conversionToBase
                 )
             }
         )
@@ -743,15 +766,16 @@ fun InventoryItemCard(
             Layer(
                 id = it.id,
                 receivedAt = it.receivedAt,
-                remaining = it.qtyRemaining,
+                remaining = it.qtyRemainingDisplay,
                 unitCost = it.unitCost,
                 salePrice = it.listSalePrice
             )
         }
     )
-    val avgCost = if (totalStock > 0) Money.roundDiv(totalValue, totalStock.toLong()) else 0L
-    val isOutOfStock = totalStock == 0
-    val isLowStock = totalStock in 1..9
+    val totalMicros = Quantity.toMicros(totalStock)
+    val avgCost = if (totalMicros > 0L) Money.roundMulDiv(totalValue, Quantity.SCALE, totalMicros) else 0L
+    val isOutOfStock = totalStock <= 0.0
+    val isLowStock = !isOutOfStock && totalStock < 10.0
 
     val stockBg = when {
         isOutOfStock -> MaterialTheme.colorScheme.errorContainer
@@ -767,8 +791,8 @@ fun InventoryItemCard(
 
     val stockBadgeText = when {
         isOutOfStock -> stringResource(R.string.out_of_stock)
-        isLowStock -> "کمبود موجودی (${PersianFormatter.toPersianDigits(totalStock)})"
-        else -> "${PersianFormatter.toPersianDigits(totalStock)} ${product.unit}"
+        isLowStock -> "کمبود موجودی (${PersianFormatter.formatQuantity(totalStock)} ${product.unit})"
+        else -> "${PersianFormatter.formatQuantity(totalStock)} ${product.unit}"
     }
 
     val formattedPrice = "${PersianFormatter.formatTomans(product.price)} $currencyUnit"
@@ -833,6 +857,15 @@ fun InventoryItemCard(
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (product.hasMultipleUnits()) {
+                            val unitSummary = product.effectiveTradeUnits()
+                                .joinToString(" · ") { it.unitName }
+                            Text(
+                                text = "واحدها: $unitSummary",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
 
@@ -920,7 +953,7 @@ fun InventoryItemCard(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = PersianFormatter.toPersianDigits(layer.qtyRemaining) + " " + product.unit,
+                            text = PersianFormatter.formatQuantity(layer.qtyRemainingDisplay) + " " + product.unit,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -1049,6 +1082,7 @@ fun EditProductDialog(
     }
     var category by remember { mutableStateOf(product.category) }
     var unit by remember { mutableStateOf(product.unit) }
+    var tradeUnits by remember { mutableStateOf(product.tradeUnits) }
     var imageUrl by remember { mutableStateOf(product.imageUrl) }
     var showErrors by remember { mutableStateOf(false) }
 
@@ -1102,6 +1136,7 @@ fun EditProductDialog(
                         costPrice = costVal,
                         category = category.trim(),
                         unit = unit.trim(),
+                        tradeUnits = tradeUnits,
                         imageUrl = imageUrl.trim()
                     )
                 )
@@ -1241,6 +1276,20 @@ fun EditProductDialog(
                 )
             }
 
+            TradeUnitsSection(
+                baseUnit = unit,
+                basePrice = PersianFormatter.parsePrice(priceStr),
+                tradeUnits = tradeUnits,
+                currencyUnit = currencyUnit,
+                initiallyExpanded = tradeUnits.isNotEmpty(),
+                onAddTradeUnit = { newTu ->
+                    tradeUnits = tradeUnits.filterNot { it.unitName.equals(newTu.unitName, ignoreCase = true) } + newTu
+                },
+                onRemoveTradeUnit = { toRemove ->
+                    tradeUnits = tradeUnits.filterNot { it.unitName.equals(toRemove.unitName, ignoreCase = true) }
+                }
+            )
+
             RestoTextField(
                 value = description,
                 onValueChange = { description = it },
@@ -1312,7 +1361,8 @@ fun AddProductDialog(
         unit: String,
         description: String,
         warehouseId: String,
-        imageUrl: String
+        imageUrl: String,
+        tradeUnits: List<ProductUnit>
     ) -> Unit,
     onDismiss: () -> Unit,
     currencyUnit: String = stringResource(R.string.currency_unit),
@@ -1335,6 +1385,8 @@ fun AddProductDialog(
     var barcode by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("عمومی") }
     var unit by remember { mutableStateOf("عدد") }
+    var priceStr by remember { mutableStateOf("") }
+    var tradeUnits by remember { mutableStateOf<List<ProductUnit>>(emptyList()) }
     var description by remember { mutableStateOf("") }
     var imageUrl by remember { mutableStateOf("") }
     var showErrors by remember { mutableStateOf(false) }
@@ -1348,7 +1400,7 @@ fun AddProductDialog(
     val errors = ProductErrorMapper.validate(
         name = name,
         sku = sku,
-        priceStr = "",
+        priceStr = priceStr,
         costPriceStr = "",
         category = category,
         unit = unit,
@@ -1384,17 +1436,19 @@ fun AddProductDialog(
         confirmLoading = confirmLoading,
         onConfirm = {
             if (!errors.hasError) {
+                val initialSalePrice = PersianFormatter.parsePrice(priceStr)
                 onSubmit(
                     name.trim(),
                     sku.trim(),
                     barcode.trim(),
-                    0.0,
+                    initialSalePrice,
                     0.0,
                     category.trim(),
                     unit.trim(),
                     description.trim(),
                     selectedWarehouseId.value,
-                    imageUrl.trim()
+                    imageUrl.trim(),
+                    tradeUnits
                 )
             } else {
                 showErrors = true
@@ -1492,7 +1546,33 @@ fun AddProductDialog(
                     onAddNewOption = { isAddNewUnitPromptOpen = true },
                     onDeleteOption = onDeleteUnit
                 )
+                RestoTextField(
+                    value = priceStr,
+                    onValueChange = {
+                        priceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                    },
+                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                    label = "قیمت فروش هر $unit ($currencyUnit)",
+                    helperText = "اختیاری",
+                    errorText = if (showErrors) errors.priceError else null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
             }
+
+            TradeUnitsSection(
+                baseUnit = unit,
+                basePrice = PersianFormatter.parsePrice(priceStr),
+                tradeUnits = tradeUnits,
+                currencyUnit = currencyUnit,
+                initiallyExpanded = false,
+                onAddTradeUnit = { newTu ->
+                    tradeUnits = tradeUnits.filterNot { it.unitName.equals(newTu.unitName, ignoreCase = true) } + newTu
+                },
+                onRemoveTradeUnit = { toRemove ->
+                    tradeUnits = tradeUnits.filterNot { it.unitName.equals(toRemove.unitName, ignoreCase = true) }
+                }
+            )
 
             RestoDropdownField(
                 selectedOption = category,
@@ -1562,6 +1642,240 @@ fun AddProductDialog(
     }
 }
 
+@Composable
+fun TradeUnitsSection(
+    baseUnit: String,
+    basePrice: Double,
+    tradeUnits: List<ProductUnit>,
+    currencyUnit: String,
+    initiallyExpanded: Boolean = false,
+    onAddTradeUnit: (ProductUnit) -> Unit,
+    onRemoveTradeUnit: (ProductUnit) -> Unit
+) {
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "واحدهای فروش/خرید دیگر (اختیاری)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (tradeUnits.isEmpty()) {
+                            "مثلاً مثقال، کیلوگرم، بسته یا تن علاوه بر $baseUnit"
+                        } else {
+                            "${PersianFormatter.toPersianDigits(tradeUnits.size)} واحد اضافه تعریف شده"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (expanded) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tradeUnits.forEach { tu ->
+                        val effectivePrice = tu.salePrice?.takeIf { it > 0.0 } ?: (basePrice * tu.conversionToBase)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${tu.unitName} = ${PersianFormatter.formatQuantity(tu.conversionToBase)} $baseUnit",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                val priceText = if (effectivePrice > 0.0) {
+                                    if (tu.salePrice != null && tu.salePrice > 0.0) {
+                                        "قیمت اختصاصی: ${PersianFormatter.formatTomans(effectivePrice)} $currencyUnit"
+                                    } else {
+                                        "قیمت خودکار: ${PersianFormatter.formatTomans(effectivePrice)} $currencyUnit"
+                                    }
+                                } else {
+                                    "قیمت خودکار بر اساس ضریب"
+                                }
+                                Text(
+                                    text = "$priceText  •  گام ${PersianFormatter.formatQuantity(tu.step)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRemoveTradeUnit(tu) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "حذف واحد",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    RestoButton(
+                        text = "+ افزودن واحد جدید",
+                        variant = RestoButtonVariant.Outlined,
+                        compact = true,
+                        fullWidth = true,
+                        onClick = { showAddDialog = true }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        AddTradeUnitDialog(
+            baseUnit = baseUnit,
+            basePrice = basePrice,
+            currencyUnit = currencyUnit,
+            onDismiss = { showAddDialog = false },
+            onConfirm = { tu ->
+                onAddTradeUnit(tu)
+                showAddDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun AddTradeUnitDialog(
+    baseUnit: String,
+    basePrice: Double,
+    currencyUnit: String,
+    onDismiss: () -> Unit,
+    onConfirm: (ProductUnit) -> Unit
+) {
+    val suggestions = remember(baseUnit) {
+        UnitCatalog.suggestedTradeUnitsFor(baseUnit).ifEmpty {
+            UnitCatalog.defaultUnitNames.filter { !it.equals(baseUnit, ignoreCase = true) }
+        }
+    }
+    var unitName by remember { mutableStateOf(suggestions.firstOrNull() ?: "بسته") }
+    var conversionText by remember(unitName, baseUnit) {
+        val auto = UnitCatalog.conversionBetween(unitName, baseUnit)
+        mutableStateOf(
+            if (auto != null) java.math.BigDecimal.valueOf(auto).stripTrailingZeros().toPlainString()
+            else "1"
+        )
+    }
+    var salePriceStr by remember { mutableStateOf("") }
+    var stepText by remember(unitName) {
+        val defStep = UnitCatalog.defaultStepFor(unitName)
+        mutableStateOf(java.math.BigDecimal.valueOf(defStep).stripTrailingZeros().toPlainString())
+    }
+
+    val conversionVal = Quantity.parseDecimal(conversionText) ?: 0.0
+    val stepVal = (Quantity.parseDecimal(stepText) ?: 1.0).coerceAtLeast(0.0001)
+    val customPrice = PersianFormatter.parsePrice(salePriceStr)
+    val autoPrice = if (basePrice > 0.0 && conversionVal > 0.0) basePrice * conversionVal else 0.0
+
+    RestoDialog(
+        title = "افزودن واحد معامله",
+        confirmText = "افزودن",
+        confirmEnabled = unitName.isNotBlank() && !unitName.equals(baseUnit, ignoreCase = true) && conversionVal > 0.0,
+        onConfirm = {
+            onConfirm(
+                ProductUnit(
+                    unitName = unitName.trim(),
+                    conversionToBase = conversionVal,
+                    salePrice = customPrice.takeIf { it > 0.0 },
+                    step = stepVal
+                )
+            )
+        },
+        onDismissRequest = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
+            if (suggestions.isNotEmpty()) {
+                Text(
+                    text = "پیشنهادهای سریع:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(suggestions) { s ->
+                        RestoChip(
+                            text = s,
+                            selected = unitName.equals(s, ignoreCase = true),
+                            onClick = { unitName = s }
+                        )
+                    }
+                }
+            }
+
+            RestoTextField(
+                value = unitName,
+                onValueChange = { unitName = it },
+                label = "نام واحد (مثلاً مثقال، کیلوگرم، بسته)"
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
+                RestoTextField(
+                    value = conversionText,
+                    onValueChange = { conversionText = Quantity.normalizeDecimalInput(it) },
+                    label = "معادل چند $baseUnit؟",
+                    helperText = "۱ $unitName = ${PersianFormatter.formatQuantity(conversionVal)} $baseUnit",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1.3f)
+                )
+                RestoTextField(
+                    value = stepText,
+                    onValueChange = { stepText = Quantity.normalizeDecimalInput(it) },
+                    label = "گام +/-",
+                    helperText = "در سبد",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(0.7f)
+                )
+            }
+
+            RestoTextField(
+                value = salePriceStr,
+                onValueChange = { salePriceStr = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
+                visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                label = "قیمت فروش هر $unitName ($currencyUnit - اختیاری)",
+                helperText = if (autoPrice > 0.0) {
+                    "اگر خالی بماند: ${PersianFormatter.formatTomans(autoPrice)} $currencyUnit"
+                } else {
+                    "اختیاری — خالی = محاسبه از ضریب"
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+        }
+    }
+}
+
 @Preview(showBackground = true)
 @Composable
 fun InventoryItemCardPreview() {
@@ -1579,7 +1893,7 @@ fun InventoryItemCardPreview() {
                     costPrice = 20000.0,
                     category = "نوشیدنی",
                     unit = "عدد",
-                    stockQuantityByWarehouse = mapOf("w1" to 15)
+                    stockQuantityByWarehouse = mapOf("w1" to 15.0)
                 ),
                 currencyUnit = "تومان",
                 onEditProductClick = {},
@@ -1607,7 +1921,7 @@ fun EditProductDialogPreview() {
                 category = "نوشیدنی",
                 unit = "عدد",
                 imageUrl = "",
-                stockQuantityByWarehouse = mapOf("w1" to 15)
+                stockQuantityByWarehouse = mapOf("w1" to 15.0)
             ),
             onSubmit = {},
             onDismiss = {}
@@ -1639,7 +1953,7 @@ fun AddProductDialogPreview() {
                 )
             ),
             activeWarehouseId = "wh-1",
-            onSubmit = { _, _, _, _, _, _, _, _, _, _ -> },
+            onSubmit = { _, _, _, _, _, _, _, _, _, _, _ -> },
             onDismiss = {}
         )
     }
@@ -1668,7 +1982,7 @@ fun InventoryScreenPreview() {
             costPrice = 180000.0,
             category = "پیتزا",
             unit = "عدد",
-            stockQuantityByWarehouse = mapOf("w1" to 25)
+            stockQuantityByWarehouse = mapOf("w1" to 25.0)
         ),
         Product(
             id = "p2",
@@ -1681,7 +1995,7 @@ fun InventoryScreenPreview() {
             costPrice = 140000.0,
             category = "برگر",
             unit = "عدد",
-            stockQuantityByWarehouse = mapOf("w1" to 5)
+            stockQuantityByWarehouse = mapOf("w1" to 5.0)
         ),
         Product(
             id = "p3",
@@ -1694,7 +2008,7 @@ fun InventoryScreenPreview() {
             costPrice = 20000.0,
             category = "نوشیدنی",
             unit = "عدد",
-            stockQuantityByWarehouse = mapOf("w1" to 0)
+            stockQuantityByWarehouse = mapOf("w1" to 0.0)
         )
     )
 
@@ -1727,7 +2041,7 @@ fun CompactInventoryStatsBarPreview() {
             Box(modifier = Modifier.padding(12.dp)) {
                 CompactInventoryStatsBar(
                     totalSkus = 48,
-                    totalStockUnits = 620,
+                    totalStockUnits = 620.0,
                     lowStockCount = 3,
                     outOfStockCount = 1
                 )

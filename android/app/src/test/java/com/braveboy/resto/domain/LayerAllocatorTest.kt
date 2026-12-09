@@ -21,10 +21,10 @@ class LayerAllocatorTest {
 
         assertEquals(2, allocations.size)
         assertEquals("A", allocations[0].layerId)
-        assertEquals(20, allocations[0].qty)
+        assertEquals(20.0, allocations[0].qty, 0.0001)
         assertEquals(90_000L, allocations[0].unitCost)
         assertEquals("B", allocations[1].layerId)
-        assertEquals(5, allocations[1].qty)
+        assertEquals(5.0, allocations[1].qty, 0.0001)
         assertEquals(102_000L, allocations[1].unitCost)
     }
 
@@ -34,7 +34,7 @@ class LayerAllocatorTest {
 
         assertEquals(1, allocations.size)
         assertEquals("A", allocations.single().layerId)
-        assertEquals(10, allocations.single().qty)
+        assertEquals(10.0, allocations.single().qty, 0.0001)
     }
 
     @Test
@@ -47,11 +47,11 @@ class LayerAllocatorTest {
     @Test
     fun `after consuming twenty and five, stock is five units worth five hundred ten thousand`() {
         val remaining = listOf(
-            layerA.copy(remaining = 0),
-            layerB.copy(remaining = 5)
+            layerA.copy(remaining = 0.0),
+            layerB.copy(remaining = 5.0)
         )
 
-        assertEquals(5, LayerAllocator.totalRemaining(remaining))
+        assertEquals(5.0, LayerAllocator.totalRemaining(remaining), 0.0001)
         assertEquals(510_000L, LayerAllocator.totalValue(remaining))
     }
 

@@ -80,7 +80,7 @@ class SyncManager(
                                     productName = item.productName,
                                     sku = item.sku,
                                     price = item.unitPrice,
-                                    quantity = item.quantity,
+                                    quantity = item.quantity.toInt().coerceAtLeast(1),
                                     discountPercent = item.discountPercent,
                                     taxRate = 0.0
                                 )
@@ -234,7 +234,7 @@ class SyncManager(
                         "items" to purchase.items.map { item ->
                             mapOf(
                                 "product_id" to item.productId,
-                                "quantity" to item.quantity,
+                                "quantity" to item.quantity.toInt().coerceAtLeast(1),
                                 "unit_cost" to item.unitCost
                             )
                         }

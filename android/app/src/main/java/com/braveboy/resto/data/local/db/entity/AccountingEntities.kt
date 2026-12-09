@@ -3,11 +3,13 @@ package com.braveboy.resto.data.local.db.entity
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.braveboy.resto.domain.quantity.Quantity
 
 /**
  * موجودیت‌های حسابداری نسخهٔ ۲ (بخش ۶ سند پیاده‌سازی).
  *
- * همهٔ مبالغ `Long` تومان و همهٔ درصدها `Int` basis point هستند.
+ * همهٔ مبالغ `Long` تومان، درصدها `Int` basis point و مقادیر انبار `Long` میکروواحد
+ * (ضریب ۱۰٬۰۰۰ برای ۴ رقم اعشار) بر مبنای واحد پایهٔ کالا ذخیره می‌شوند.
  * `warehouseId` به spec اضافه شده چون اپ چند انباره است و بدون آن سهم هر انبار از لایه گم می‌شود.
  */
 
@@ -23,17 +25,22 @@ data class StockLayerEntity(
     /** تاریخ وقوع ورود (epoch millis) — مبنای ترتیب FIFO */
     val receivedAt: Long,
     val createdAt: Long,
-    val qtyIn: Int,
-    val qtyRemaining: Int,
-    /** بهای هر واحد پس از تخفیف و سهم کرایه، بدون مالیات */
+    /** مقدار ورودی در مقیاس میکروواحد پایه (Quantity.SCALE = 10_000). */
+    val qtyIn: Long,
+    /** مقدار باقی‌مانده در مقیاس میکروواحد پایه (Quantity.SCALE = 10_000). */
+    val qtyRemaining: Long,
+    /** بهای هر واحد پایه پس از تخفیف و سهم کرایه، بدون مالیات */
     val unitCost: Long,
-    /** قیمت فروش این بار */
+    /** قیمت فروش هر واحد پایه */
     val listSalePrice: Long,
     /** INITIAL | PURCHASE | ADJUST_UP | RETURN */
     val sourceType: String,
     val sourceId: String? = null,
     val note: String? = null
-)
+) {
+    val qtyInDisplay: Double get() = Quantity.fromMicros(qtyIn)
+    val qtyRemainingDisplay: Double get() = Quantity.fromMicros(qtyRemaining)
+}
 
 @Entity(tableName = "stock_moves", indices = [Index("layerId"), Index("productId"), Index("refId")])
 data class StockMoveEntity(
@@ -42,7 +49,8 @@ data class StockMoveEntity(
     val productId: String,
     /** IN | OUT */
     val type: String,
-    val qty: Int,
+    /** مقدار حرکت بر حسب واحد پایه (میکروواحد × 10_000). */
+    val qty: Long,
     val unitCost: Long,
     val unitSalePrice: Long? = null,
     /** SALE | PURCHASE | ADJUST | RETURN | VOID */
@@ -111,7 +119,11 @@ data class SalesLineEntity(
     val groupKey: String,
     val productId: String,
     val layerId: String,
-    val qty: Int,
+    /** مقدار کسرشده از لایه بر حسب واحد پایه (میکروواحد × 10_000). */
+    val qty: Long,
+    val unit: String = "",
+    /** مقدار فروخته‌شده در واحد انتخابی فاکتور (میکروواحد × 10_000). */
+    val saleQty: Long = qty,
     val listUnitPrice: Long,
     val unitPrice: Long,
     /** NONE | PERCENT | AMOUNT */
@@ -136,7 +148,11 @@ data class PurchaseItemEntity(
     val purchaseId: String,
     val lineNo: Int,
     val productId: String,
-    val qty: Int,
+    /** مقدار واردشده به انبار بر حسب واحد پایه (میکروواحد × 10_000). */
+    val qty: Long,
+    val unit: String = "",
+    /** مقدار ثبت‌شده در واحد خرید (میکروواحد × 10_000). */
+    val purchaseQty: Long = qty,
     /** بهای واحد پیش از کرایه */
     val unitCost: Long,
     val discountMode: String,
