@@ -31,6 +31,8 @@ interface PurchaseRepository {
         items: List<PurchaseItem>
     )
     suspend fun receivePurchase(purchase: Purchase): PurchaseReceiveResult
+    suspend fun rejectPurchase(purchaseId: String): PurchaseMutationResult
+    suspend fun deletePurchase(purchaseId: String): PurchaseMutationResult
     suspend fun payPurchase(purchaseId: String, amount: Double, method: String)
     suspend fun refreshPurchases(orgId: String)
 }
@@ -39,6 +41,12 @@ sealed interface PurchaseReceiveResult {
     data class Success(val itemsCount: Int, val warehouseId: String) : PurchaseReceiveResult
     data object AlreadyReceived : PurchaseReceiveResult
     data class Failed(val message: String) : PurchaseReceiveResult
+}
+
+sealed interface PurchaseMutationResult {
+    data object Success : PurchaseMutationResult
+    data object AlreadyReceived : PurchaseMutationResult
+    data class Failed(val message: String) : PurchaseMutationResult
 }
 
 class PurchaseRepositoryImpl(
@@ -54,7 +62,16 @@ class PurchaseRepositoryImpl(
             val response = withTimeoutOrNull(2500L.milliseconds) { apiService.getPurchases(orgId = orgId) }
             if (response != null && response.isSuccessful && response.body() != null) {
                 val dtos = response.body()!!
+                val localById = purchaseDao.getAllPurchasesDirect().associateBy { it.id }
                 val purchases = dtos.map { dto ->
+                    val existing = localById[dto.id]
+                    val resolvedStatus = if (existing != null && !existing.isSynced &&
+                        existing.status.equals("REJECTED", ignoreCase = true)
+                    ) {
+                        existing.status
+                    } else {
+                        dto.status
+                    }
                     Purchase(
                         id = dto.id,
                         purchaseNumber = dto.purchaseNumber,
@@ -62,10 +79,10 @@ class PurchaseRepositoryImpl(
                         storeId = dto.storeId,
                         warehouseId = dto.warehouseId,
                         supplierId = dto.supplierId,
-                        supplierName = "",
-                        items = emptyList(),
+                        supplierName = existing?.supplierName.orEmpty(),
+                        items = existing?.items ?: emptyList(),
                         totalAmount = dto.totalAmount,
-                        status = dto.status,
+                        status = resolvedStatus,
                         paymentStatus = dto.paymentStatus
                     )
                 }
@@ -153,6 +170,14 @@ class PurchaseRepositoryImpl(
 
                 if (stored.status.equals("RECEIVED", ignoreCase = true)) {
                     return@withTransaction PurchaseReceiveResult.AlreadyReceived
+                }
+
+                if (stored.status.equals("REJECTED", ignoreCase = true) ||
+                    stored.status.equals("CANCELLED", ignoreCase = true)
+                ) {
+                    return@withTransaction PurchaseReceiveResult.Failed(
+                        "این فاکتور تأمین رد شده است و امکان ورود به انبار ندارد"
+                    )
                 }
 
                 val items = stored.items.ifEmpty { purchase.items }
@@ -272,6 +297,52 @@ class PurchaseRepositoryImpl(
             }
         }
         return outcome
+    }
+
+    override suspend fun rejectPurchase(purchaseId: String): PurchaseMutationResult {
+        return try {
+            database.withTransaction {
+                val stored = purchaseDao.getPurchaseByIdDirect(purchaseId)
+                    ?: return@withTransaction PurchaseMutationResult.Failed("فاکتور تأمین در پایگاه داده پیدا نشد")
+
+                if (stored.status.equals("RECEIVED", ignoreCase = true)) {
+                    return@withTransaction PurchaseMutationResult.AlreadyReceived
+                }
+
+                if (stored.status.equals("REJECTED", ignoreCase = true) ||
+                    stored.status.equals("CANCELLED", ignoreCase = true)
+                ) {
+                    return@withTransaction PurchaseMutationResult.Failed("این تأمین قبلاً رد شده است")
+                }
+
+                purchaseDao.insertPurchase(stored.copy(status = "REJECTED", isSynced = false))
+                PurchaseMutationResult.Success
+            }
+        } catch (error: Exception) {
+            PurchaseMutationResult.Failed(
+                "رد تأمین انجام نشد: ${error.localizedMessage ?: "خطای نامشخص"}"
+            )
+        }
+    }
+
+    override suspend fun deletePurchase(purchaseId: String): PurchaseMutationResult {
+        return try {
+            database.withTransaction {
+                val stored = purchaseDao.getPurchaseByIdDirect(purchaseId)
+                    ?: return@withTransaction PurchaseMutationResult.Failed("فاکتور تأمین در پایگاه داده پیدا نشد")
+
+                if (stored.status.equals("RECEIVED", ignoreCase = true)) {
+                    return@withTransaction PurchaseMutationResult.AlreadyReceived
+                }
+
+                purchaseDao.deletePurchaseById(purchaseId)
+                PurchaseMutationResult.Success
+            }
+        } catch (error: Exception) {
+            PurchaseMutationResult.Failed(
+                "حذف تأمین انجام نشد: ${error.localizedMessage ?: "خطای نامشخص"}"
+            )
+        }
     }
 
     override suspend fun payPurchase(purchaseId: String, amount: Double, method: String) {

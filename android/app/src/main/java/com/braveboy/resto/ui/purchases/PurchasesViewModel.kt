@@ -10,6 +10,7 @@ import com.braveboy.resto.data.model.Supplier
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.model.Warehouse
 import com.braveboy.resto.data.repository.ProductRepository
+import com.braveboy.resto.data.repository.PurchaseMutationResult
 import com.braveboy.resto.data.repository.PurchaseReceiveResult
 import com.braveboy.resto.data.repository.PurchaseRepository
 import com.braveboy.resto.data.repository.SupplierRepository
@@ -257,6 +258,66 @@ class PurchasesViewModel(
                 }
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در تحویل کالا: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun rejectPurchase(purchase: Purchase) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                when (val result = purchaseRepository.rejectPurchase(purchase.id)) {
+                    PurchaseMutationResult.Success -> {
+                        _snackbarMessage.value =
+                            "فاکتور تأمین ${purchase.purchaseNumber} رد شد (موجودی تغییر نکرد)"
+                        if (_selectedPurchaseDetail.value?.id == purchase.id) {
+                            _selectedPurchaseDetail.value = null
+                        }
+                    }
+
+                    PurchaseMutationResult.AlreadyReceived -> {
+                        _snackbarMessage.value =
+                            "این تأمین قبلاً وارد انبار شده و قابل رد شدن نیست"
+                    }
+
+                    is PurchaseMutationResult.Failed -> {
+                        _snackbarMessage.value = result.message
+                    }
+                }
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در رد تأمین: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun deletePurchase(purchase: Purchase) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                when (val result = purchaseRepository.deletePurchase(purchase.id)) {
+                    PurchaseMutationResult.Success -> {
+                        _snackbarMessage.value =
+                            "فاکتور تأمین ${purchase.purchaseNumber} حذف شد"
+                        if (_selectedPurchaseDetail.value?.id == purchase.id) {
+                            _selectedPurchaseDetail.value = null
+                        }
+                    }
+
+                    PurchaseMutationResult.AlreadyReceived -> {
+                        _snackbarMessage.value =
+                            "این تأمین قبلاً وارد انبار شده و قابل حذف نیست"
+                    }
+
+                    is PurchaseMutationResult.Failed -> {
+                        _snackbarMessage.value = result.message
+                    }
+                }
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در حذف تأمین: ${e.localizedMessage}"
             } finally {
                 _isSaving.value = false
             }

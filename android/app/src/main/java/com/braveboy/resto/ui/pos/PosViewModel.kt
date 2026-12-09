@@ -417,14 +417,23 @@ class PosViewModel(
     }
 
     fun onBarcodeScanned(barcode: String) {
+        val cleanBarcode = buildString {
+            for (ch in barcode.trim()) {
+                when (ch) {
+                    in '۰'..'۹' -> append('0' + (ch - '۰'))
+                    in '٠'..'٩' -> append('0' + (ch - '٠'))
+                    else -> append(ch)
+                }
+            }
+        }
+        if (cleanBarcode.isBlank()) return
         viewModelScope.launch {
             val state = tenantState.value
-            val matchedProduct = productRepository.getProductByBarcode(state.activeOrgId, barcode).firstOrNull()
+            val matchedProduct = productRepository.getProductByBarcode(state.activeOrgId, cleanBarcode).firstOrNull()
             if (matchedProduct != null) {
-                addToCart(matchedProduct)
-                _snackbarMessage.value = "اسکن شد: ${matchedProduct.name}"
+                onProductClicked(matchedProduct)
             } else {
-                _snackbarMessage.value = "کالایی با بارکد $barcode یافت نشد"
+                _snackbarMessage.value = "کالایی با بارکد $cleanBarcode یافت نشد"
             }
         }
     }

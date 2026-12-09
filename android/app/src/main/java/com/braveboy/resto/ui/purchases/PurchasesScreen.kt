@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddBusiness
 import androidx.compose.material.icons.rounded.CalendarToday
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +35,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -95,6 +98,8 @@ fun PurchasesScreen(
 
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
+    var purchasePendingReject by remember { mutableStateOf<Purchase?>(null) }
+    var purchasePendingDelete by remember { mutableStateOf<Purchase?>(null) }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
@@ -205,7 +210,9 @@ fun PurchasesScreen(
                             purchase = purchase,
                             currencyUnit = currencyUnit,
                             onClick = { viewModel.selectPurchaseDetail(purchase) },
-                            onReceive = { viewModel.receiveGoods(purchase) }
+                            onReceive = { viewModel.receiveGoods(purchase) },
+                            onRejectClick = { purchasePendingReject = purchase },
+                            onDeleteClick = { purchasePendingDelete = purchase }
                         )
                     }
                 }
@@ -274,12 +281,55 @@ fun PurchasesScreen(
         PurchaseDetailSheet(
             purchase = purchase,
             currencyUnit = currencyUnit,
+            isSaving = isSaving,
             onReceive = {
                 viewModel.receiveGoods(purchase)
                 viewModel.selectPurchaseDetail(null)
             },
+            onRejectClick = { purchasePendingReject = purchase },
+            onDeleteClick = { purchasePendingDelete = purchase },
             onDismiss = { viewModel.selectPurchaseDetail(null) }
         )
+    }
+
+    purchasePendingReject?.let { purchase ->
+        RestoDialog(
+            title = "رد تأمین کالا",
+            confirmText = stringResource(R.string.reject_supply),
+            confirmVariant = RestoButtonVariant.Destructive,
+            confirmLoading = isSaving,
+            onConfirm = {
+                viewModel.rejectPurchase(purchase)
+                purchasePendingReject = null
+            },
+            onDismissRequest = { purchasePendingReject = null }
+        ) {
+            Text(
+                text = "آیا از رد فاکتور تأمین ${purchase.purchaseNumber} مطمئن هستید؟ با رد تأمین، موجودی انبار تغییر نمی‌کند و این فاکتور دیگر قابل ورود به انبار نخواهد بود.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    purchasePendingDelete?.let { purchase ->
+        RestoDialog(
+            title = "حذف تأمین کالا",
+            confirmText = stringResource(R.string.delete_supply),
+            confirmVariant = RestoButtonVariant.Destructive,
+            confirmLoading = isSaving,
+            onConfirm = {
+                viewModel.deletePurchase(purchase)
+                purchasePendingDelete = null
+            },
+            onDismissRequest = { purchasePendingDelete = null }
+        ) {
+            Text(
+                text = "آیا از حذف کامل فاکتور تأمین ${purchase.purchaseNumber} مطمئن هستید؟ این عملیات قابل بازگشت نیست.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -288,18 +338,28 @@ fun PurchaseItemCard(
     purchase: Purchase,
     currencyUnit: String,
     onClick: () -> Unit,
-    onReceive: () -> Unit
+    onReceive: () -> Unit,
+    onRejectClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {}
 ) {
-    val isReceived = purchase.status == "RECEIVED"
-    val statusText = if (isReceived) {
-        stringResource(R.string.received_in_warehouse)
-    } else {
-        stringResource(id = R.string.pending_delivery)
+    val isReceived = purchase.status.equals("RECEIVED", ignoreCase = true)
+    val isRejected = purchase.status.equals("REJECTED", ignoreCase = true) ||
+        purchase.status.equals("CANCELLED", ignoreCase = true)
+    val statusText = when {
+        isReceived -> stringResource(R.string.received_in_warehouse)
+        isRejected -> stringResource(R.string.rejected_supply)
+        else -> stringResource(id = R.string.pending_delivery)
     }
-    val statusBg =
-        if (isReceived) RestoTheme.colors.successContainer else RestoTheme.colors.warningContainer
-    val statusTextColor =
-        if (isReceived) RestoTheme.colors.onSuccessContainer else RestoTheme.colors.onWarningContainer
+    val statusBg = when {
+        isReceived -> RestoTheme.colors.successContainer
+        isRejected -> MaterialTheme.colorScheme.errorContainer
+        else -> RestoTheme.colors.warningContainer
+    }
+    val statusTextColor = when {
+        isReceived -> RestoTheme.colors.onSuccessContainer
+        isRejected -> MaterialTheme.colorScheme.onErrorContainer
+        else -> RestoTheme.colors.onWarningContainer
+    }
 
     val formattedAmount = "${PersianFormatter.formatTomans(purchase.totalAmount)} $currencyUnit"
     val dateStr = PersianFormatter.formatShamsiDateTime(purchase.createdAt)
@@ -388,12 +448,43 @@ fun PurchaseItemCard(
                 }
 
                 if (!isReceived) {
-                    RestoButton(
-                        text = stringResource(R.string.receive_stock),
-                        onClick = onReceive,
-                        variant = RestoButtonVariant.Primary,
-                        compact = true
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (!isRejected) {
+                            IconButton(
+                                onClick = onRejectClick,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.reject_supply),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDeleteClick,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.delete_supply),
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (!isRejected) {
+                            RestoButton(
+                                text = stringResource(R.string.receive_stock),
+                                onClick = onReceive,
+                                variant = RestoButtonVariant.Primary,
+                                compact = true
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -694,10 +785,15 @@ fun CreatePurchaseDialog(
 fun PurchaseDetailSheet(
     purchase: Purchase,
     currencyUnit: String,
+    isSaving: Boolean = false,
     onReceive: () -> Unit,
+    onRejectClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val isReceived = purchase.status == "RECEIVED"
+    val isReceived = purchase.status.equals("RECEIVED", ignoreCase = true)
+    val isRejected = purchase.status.equals("REJECTED", ignoreCase = true) ||
+        purchase.status.equals("CANCELLED", ignoreCase = true)
     val formattedAmount = "${PersianFormatter.formatTomans(purchase.totalAmount)} $currencyUnit"
     val supplierDisplayName =
         if (purchase.supplierName.isNotBlank() && purchase.supplierName != "Supplier") {
@@ -740,10 +836,16 @@ fun PurchaseDetailSheet(
                     }
 
                     RestoBadge(
-                        text = if (isReceived) stringResource(R.string.received_in_warehouse) else stringResource(
-                            R.string.pending_delivery
-                        ),
-                        variant = if (isReceived) RestoBadgeVariant.Success else RestoBadgeVariant.Warning
+                        text = when {
+                            isReceived -> stringResource(R.string.received_in_warehouse)
+                            isRejected -> stringResource(R.string.rejected_supply)
+                            else -> stringResource(R.string.pending_delivery)
+                        },
+                        variant = when {
+                            isReceived -> RestoBadgeVariant.Success
+                            isRejected -> RestoBadgeVariant.Error
+                            else -> RestoBadgeVariant.Warning
+                        }
                     )
                 }
             }
@@ -788,13 +890,54 @@ fun PurchaseDetailSheet(
 
             Spacer(modifier = Modifier.height(RestoSpacing.sm))
 
-            if (!isReceived) {
-                RestoButton(
-                    text = stringResource(R.string.confirm_delivery),
-                    onClick = onReceive,
-                    variant = RestoButtonVariant.Primary,
-                    fullWidth = true
-                )
+            if (!isReceived && !isRejected) {
+                Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
+                    RestoButton(
+                        text = stringResource(R.string.confirm_delivery),
+                        onClick = onReceive,
+                        isLoading = isSaving,
+                        variant = RestoButtonVariant.Primary,
+                        fullWidth = true
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
+                    ) {
+                        RestoButton(
+                            text = stringResource(R.string.reject_supply),
+                            onClick = onRejectClick,
+                            enabled = !isSaving,
+                            variant = RestoButtonVariant.Outlined,
+                            modifier = Modifier.weight(1f)
+                        )
+                        RestoButton(
+                            text = stringResource(R.string.delete_supply),
+                            onClick = onDeleteClick,
+                            enabled = !isSaving,
+                            variant = RestoButtonVariant.Destructive,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            } else if (isRejected) {
+                Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)) {
+                    RestoCard(containerColor = MaterialTheme.colorScheme.errorContainer) {
+                        Text(
+                            text = "این فاکتور تأمین رد شده و به موجودی انبار اضافه نشده است.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                    RestoButton(
+                        text = stringResource(R.string.delete_supply),
+                        onClick = onDeleteClick,
+                        isLoading = isSaving,
+                        variant = RestoButtonVariant.Destructive,
+                        fullWidth = true
+                    )
+                }
             }
         }
     }

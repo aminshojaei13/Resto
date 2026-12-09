@@ -177,6 +177,9 @@
     <string name="confirm_delivery">تأیید تحویل و افزایش موجودی انبار</string>
     <string name="received_in_warehouse">دریافت شده در انبار</string>
     <string name="pending_delivery">در انتظار تحویل</string>
+    <string name="rejected_supply">رد شده</string>
+    <string name="reject_supply">رد تامین</string>
+    <string name="delete_supply">حذف تامین</string>
     <string name="purchased_items">کالاهای این فاکتور</string>
     <string name="total_purchase_amount">مبلغ کل فاکتور خرید</string>
     <string name="loading_purchases">در حال بارگذاری لیست خریدها...</string>

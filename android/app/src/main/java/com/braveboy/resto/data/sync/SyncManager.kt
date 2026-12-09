@@ -222,6 +222,11 @@ class SyncManager(
             // 6. Push Unsynced Purchases
             val unsyncedPurchases = database.purchaseDao().getUnsyncedPurchases()
             for (purchase in unsyncedPurchases) {
+                if (purchase.status.equals("REJECTED", ignoreCase = true) ||
+                    purchase.status.equals("CANCELLED", ignoreCase = true)
+                ) {
+                    continue
+                }
                 try {
                     val payload = mutableMapOf<String, Any>(
                         "store_id" to purchase.storeId,
