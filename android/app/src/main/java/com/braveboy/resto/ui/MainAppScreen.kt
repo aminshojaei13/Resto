@@ -6,9 +6,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -120,6 +123,19 @@ enum class MainDestination(
     SETTINGS("Settings", "تنظیمات", Icons.Rounded.Settings)
 }
 
+/** ترتیب بصری تب‌های نوار پایین از راست به چپ در چیدمان راست‌به‌چپ (RTL). */
+private val bottomNavVisualOrder = listOf(
+    MainDestination.ACCOUNTING,
+    MainDestination.ORDERS,
+    MainDestination.REPORTS,
+    MainDestination.INVENTORY
+)
+
+private fun destinationVisualOrderIndex(destination: MainDestination): Int {
+    val navIndex = bottomNavVisualOrder.indexOf(destination)
+    return if (navIndex >= 0) navIndex else 100 + destination.ordinal
+}
+
 private val navigationStackSaver = listSaver(
     save = { stack -> stack.map { it.name } },
     restore = { names -> names.map { valueOf(it) } }
@@ -183,12 +199,8 @@ fun MainAppScreen(
     val coroutineScope = rememberCoroutineScope()
     val tenantState by tenantRepository.getTenantState()
         .collectAsState(initial = TenantState())
-    val syncStatus by syncManager.syncState
-        .collectAsState()
     val unsyncedCount by syncManager.unsyncedCount
         .collectAsState(initial = 0)
-    val isDarkMode by tenantPreferences.isDarkMode
-        .collectAsState(initial = true)
     val defaultTaxRate by tenantPreferences.defaultTaxRate
         .collectAsState(initial = 0.0)
     val currencyUnit by tenantPreferences.currencyUnit
@@ -287,9 +299,37 @@ fun MainAppScreen(
                 AnimatedContent(
                     targetState = currentDestination,
                     transitionSpec = {
-                        val isForward = targetState.ordinal >= initialState.ordinal
-                        (fadeIn(tween(300)) + slideInHorizontally(tween(300)) { width -> if (isForward) width / 4 else -width / 4 })
-                            .togetherWith(fadeOut(tween(300)) + slideOutHorizontally(tween(300)) { width -> if (isForward) -width / 4 else width / 4 })
+                        val isRightToLeft =
+                            destinationVisualOrderIndex(targetState) >= destinationVisualOrderIndex(initialState)
+                        val duration = 340
+                        val easing = FastOutSlowInEasing
+                        if (isRightToLeft) {
+                            (fadeIn(tween(duration, easing = easing)) +
+                                    scaleIn(
+                                        initialScale = 0.96f,
+                                        animationSpec = tween(duration, easing = easing)
+                                    ) +
+                                    slideInHorizontally(tween(duration, easing = easing)) { width -> -width / 5 })
+                                .togetherWith(
+                                    fadeOut(tween(duration, easing = easing)) +
+                                            slideOutHorizontally(tween(duration, easing = easing)) { width -> width }
+                                ).apply {
+                                    targetContentZIndex = -1f
+                                }
+                        } else {
+                            (fadeIn(tween(duration, easing = easing)) +
+                                    slideInHorizontally(tween(duration, easing = easing)) { width -> width })
+                                .togetherWith(
+                                    fadeOut(tween(duration, easing = easing)) +
+                                            scaleOut(
+                                                targetScale = 0.96f,
+                                                animationSpec = tween(duration, easing = easing)
+                                            ) +
+                                            slideOutHorizontally(tween(duration, easing = easing)) { width -> -width / 5 }
+                                ).apply {
+                                    targetContentZIndex = 1f
+                                }
+                        }
                     },
                     label = "ScreenTransition"
                 ) { destination ->
