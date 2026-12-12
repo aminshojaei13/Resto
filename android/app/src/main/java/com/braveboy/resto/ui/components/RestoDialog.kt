@@ -22,12 +22,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.ui.theme.RestoTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,105 +47,204 @@ fun RestoDialog(
     stackButtons: Boolean = (confirmText.length + dismissText.length > 20),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val window = (view.parent as? DialogWindowProvider)?.window
-            ?: (view.context as? Activity)?.window
-        val originalMode = window?.attributes?.softInputMode
-        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        onDispose {
-            if (originalMode != null) {
-                window.setSoftInputMode(originalMode)
+    if (LocalInspectionMode.current) {
+        Card(
+            shape = RestoShapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = modifier.fillMaxWidth()
+        ) {
+            RestoDialogInnerContent(
+                title = title,
+                confirmText = confirmText,
+                confirmVariant = confirmVariant,
+                onConfirm = onConfirm,
+                confirmEnabled = confirmEnabled,
+                confirmLoading = confirmLoading,
+                dismissText = dismissText,
+                onDismissRequest = onDismissRequest,
+                stackButtons = stackButtons,
+                content = content
+            )
+        }
+    } else {
+        val view = LocalView.current
+        DisposableEffect(view) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+                ?: (view.context as? Activity)?.window
+            val originalMode = window?.attributes?.softInputMode
+            window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            onDispose {
+                if (originalMode != null) {
+                    window.setSoftInputMode(originalMode)
+                }
+            }
+        }
+
+        BasicAlertDialog(
+            onDismissRequest = onDismissRequest,
+            modifier = modifier
+                .padding(horizontal = RestoSpacing.md, vertical = RestoSpacing.sm)
+                .imePadding(),
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Card(
+                shape = RestoShapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                RestoDialogInnerContent(
+                    title = title,
+                    confirmText = confirmText,
+                    confirmVariant = confirmVariant,
+                    onConfirm = onConfirm,
+                    confirmEnabled = confirmEnabled,
+                    confirmLoading = confirmLoading,
+                    dismissText = dismissText,
+                    onDismissRequest = onDismissRequest,
+                    stackButtons = stackButtons,
+                    content = content
+                )
             }
         }
     }
+}
 
-    BasicAlertDialog(
-        onDismissRequest = onDismissRequest,
-        modifier = modifier
-            .padding(horizontal = RestoSpacing.md, vertical = RestoSpacing.sm)
-            .imePadding(),
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+@Composable
+private fun RestoDialogInnerContent(
+    title: String,
+    confirmText: String,
+    confirmVariant: RestoButtonVariant,
+    onConfirm: (() -> Unit)?,
+    confirmEnabled: Boolean,
+    confirmLoading: Boolean,
+    dismissText: String,
+    onDismissRequest: () -> Unit,
+    stackButtons: Boolean,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .padding(RestoSpacing.md)
+            .fillMaxWidth()
     ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Spacer(modifier = Modifier.height(RestoSpacing.sm))
+
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            content = content
+        )
+
+        Spacer(modifier = Modifier.height(RestoSpacing.md))
+
+        if (stackButtons) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
+            ) {
+                if (onConfirm != null) {
+                    RestoButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        enabled = confirmEnabled,
+                        isLoading = confirmLoading,
+                        variant = confirmVariant,
+                        fullWidth = true
+                    )
+                }
+
+                RestoButton(
+                    text = dismissText,
+                    onClick = onDismissRequest,
+                    variant = RestoButtonVariant.Outlined,
+                    fullWidth = true
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm)
+            ) {
+                RestoButton(
+                    text = dismissText,
+                    onClick = onDismissRequest,
+                    variant = RestoButtonVariant.Outlined,
+                    modifier = Modifier.weight(1f)
+                )
+
+                if (onConfirm != null) {
+                    RestoButton(
+                        text = confirmText,
+                        onClick = onConfirm,
+                        enabled = confirmEnabled,
+                        isLoading = confirmLoading,
+                        variant = confirmVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(name = "Resto Dialog Preview", showBackground = true)
+@Composable
+fun RestoDialogPreview() {
+    RestoTheme {
+        RestoDialog(
+            title = "عنوان گفتگو",
+            onDismissRequest = {},
+            onConfirm = {},
+            confirmText = "تایید",
+            dismissText = "انصراف"
+        ) {
+            Text(
+                text = "این یک متن نمونه برای محتوای درون گفتگو است.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Preview(name = "Resto Dialog Inner Content Preview", showBackground = true)
+@Composable
+private fun RestoDialogInnerContentPreview() {
+    RestoTheme {
         Card(
             shape = RestoShapes.extraLarge,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(RestoSpacing.md)
-                    .fillMaxWidth()
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Spacer(modifier = Modifier.height(RestoSpacing.sm))
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState()),
-                    content = content
-                )
-
-                Spacer(modifier = Modifier.height(RestoSpacing.md))
-
-                if (stackButtons) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
-                    ) {
-                        if (onConfirm != null) {
-                            RestoButton(
-                                text = confirmText,
-                                onClick = onConfirm,
-                                enabled = confirmEnabled,
-                                isLoading = confirmLoading,
-                                variant = confirmVariant,
-                                fullWidth = true
-                            )
-                        }
-
-                        RestoButton(
-                            text = dismissText,
-                            onClick = onDismissRequest,
-                            variant = RestoButtonVariant.Outlined,
-                            fullWidth = true
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(RestoSpacing.sm)
-                    ) {
-                        RestoButton(
-                            text = dismissText,
-                            onClick = onDismissRequest,
-                            variant = RestoButtonVariant.Outlined,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        if (onConfirm != null) {
-                            RestoButton(
-                                text = confirmText,
-                                onClick = onConfirm,
-                                enabled = confirmEnabled,
-                                isLoading = confirmLoading,
-                                variant = confirmVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
+            RestoDialogInnerContent(
+                title = "عنوان دیالوگ نمونه",
+                confirmText = "تایید",
+                confirmVariant = RestoButtonVariant.Primary,
+                onConfirm = {},
+                confirmEnabled = true,
+                confirmLoading = false,
+                dismissText = "انصراف",
+                onDismissRequest = {},
+                stackButtons = false,
+                content = {
+                    Text(
+                        text = "این یک متن نمونه برای محتوای داخل دیالوگ است.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            }
+            )
         }
     }
 }

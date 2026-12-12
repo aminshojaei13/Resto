@@ -1,18 +1,26 @@
 package com.braveboy.resto.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -24,10 +32,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.braveboy.resto.ui.theme.RestoDimensions
 import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.ui.theme.RestoTheme
 
 import androidx.compose.foundation.basicMarquee
 
@@ -53,7 +63,9 @@ fun RestoButton(
     compact: Boolean = false,
     singleLine: Boolean = true,
     useMarquee: Boolean = false,
-    contentPadding: PaddingValues? = null
+    contentPadding: PaddingValues? = null,
+    containerColor: Color? = null,
+    contentColor: Color? = null
 ) {
     val minHeight = if (compact) 36.dp else RestoDimensions.buttonHeight
     val buttonModifier = modifier
@@ -66,76 +78,92 @@ fun RestoButton(
         else -> PaddingValues(horizontal = RestoSpacing.sm, vertical = RestoSpacing.xs)
     }
 
+    val defaultContentColor = LocalContentColor.current
+
     when (variant) {
         RestoButtonVariant.Primary -> {
+            val bg = containerColor ?: MaterialTheme.colorScheme.primary
+            val fg = contentColor ?: MaterialTheme.colorScheme.onPrimary
             Button(
                 onClick = onClick,
                 enabled = enabled && !isLoading,
                 shape = RestoShapes.medium,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
+                    containerColor = bg,
+                    contentColor = fg
                 ),
                 contentPadding = resolvedPadding,
                 modifier = buttonModifier
             ) {
-                ButtonContent(text, isLoading, leadingIcon, trailingIcon, MaterialTheme.colorScheme.onPrimary, compact, singleLine, useMarquee)
+                ButtonContent(text, isLoading, leadingIcon, trailingIcon, fg, compact, singleLine, useMarquee)
             }
         }
         RestoButtonVariant.Secondary -> {
+            val bg = containerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
+            val fg = contentColor ?: MaterialTheme.colorScheme.onSurface
             Button(
                 onClick = onClick,
                 enabled = enabled && !isLoading,
                 shape = RestoShapes.medium,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface
+                    containerColor = bg,
+                    contentColor = fg
                 ),
                 contentPadding = resolvedPadding,
                 modifier = buttonModifier
             ) {
-                ButtonContent(text, isLoading, leadingIcon, trailingIcon, MaterialTheme.colorScheme.onSurface, compact, singleLine, useMarquee)
+                ButtonContent(text, isLoading, leadingIcon, trailingIcon, fg, compact, singleLine, useMarquee)
             }
         }
         RestoButtonVariant.Outlined -> {
+            val fg = contentColor ?: MaterialTheme.colorScheme.onSurface
+            val borderColor = contentColor?.copy(alpha = 0.5f) ?: MaterialTheme.colorScheme.outline
             OutlinedButton(
+                modifier = buttonModifier,
                 onClick = onClick,
                 enabled = enabled && !isLoading,
                 shape = RestoShapes.medium,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                border = BorderStroke(1.dp, borderColor),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.primary
+                    containerColor = containerColor ?: Color.Transparent,
+                    contentColor = fg
                 ),
-                contentPadding = resolvedPadding,
-                modifier = buttonModifier
+                contentPadding = resolvedPadding
             ) {
-                ButtonContent(text, isLoading, leadingIcon, trailingIcon, MaterialTheme.colorScheme.primary, compact, singleLine, useMarquee)
+                ButtonContent(text, isLoading, leadingIcon, trailingIcon, fg, compact, singleLine, useMarquee)
             }
         }
         RestoButtonVariant.Destructive -> {
+            val bg = containerColor ?: MaterialTheme.colorScheme.error
+            val fg = contentColor ?: MaterialTheme.colorScheme.onError
             Button(
                 onClick = onClick,
                 enabled = enabled && !isLoading,
                 shape = RestoShapes.medium,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
+                    containerColor = bg,
+                    contentColor = fg
                 ),
                 contentPadding = resolvedPadding,
                 modifier = buttonModifier
             ) {
-                ButtonContent(text, isLoading, leadingIcon, trailingIcon, MaterialTheme.colorScheme.onError, compact, singleLine, useMarquee)
+                ButtonContent(text, isLoading, leadingIcon, trailingIcon, fg, compact, singleLine, useMarquee)
             }
         }
         RestoButtonVariant.Text -> {
+            val fg = contentColor ?: defaultContentColor
             TextButton(
                 onClick = onClick,
                 enabled = enabled && !isLoading,
                 shape = RestoShapes.medium,
+                colors = ButtonDefaults.textButtonColors(
+                    containerColor = containerColor ?: Color.Transparent,
+                    contentColor = fg
+                ),
                 contentPadding = resolvedPadding,
                 modifier = buttonModifier
             ) {
-                ButtonContent(text, isLoading, leadingIcon, trailingIcon, MaterialTheme.colorScheme.primary, compact, singleLine, useMarquee)
+                ButtonContent(text, isLoading, leadingIcon, trailingIcon, fg, compact, singleLine, useMarquee)
             }
         }
     }
@@ -166,24 +194,27 @@ private fun ButtonContent(
                 Icon(
                     imageVector = it,
                     contentDescription = null,
+                    tint = contentColor,
                     modifier = Modifier.size(if (compact) 14.dp else RestoDimensions.iconSmall)
                 )
                 Spacer(modifier = Modifier.width(if (compact) RestoSpacing.xxs else RestoSpacing.xs))
             }
             Text(
+                modifier = if (useMarquee) Modifier.basicMarquee() else Modifier,
                 text = text,
                 style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                color = contentColor,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = if (singleLine) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
-                softWrap = !singleLine,
-                modifier = if (useMarquee) Modifier.basicMarquee() else Modifier
+                softWrap = !singleLine
             )
             trailingIcon?.let {
                 Spacer(modifier = Modifier.width(if (compact) RestoSpacing.xxs else RestoSpacing.xs))
                 Icon(
                     imageVector = it,
                     contentDescription = null,
+                    tint = contentColor,
                     modifier = Modifier.size(if (compact) 14.dp else RestoDimensions.iconSmall)
                 )
             }
@@ -213,3 +244,59 @@ fun RestoIconButton(
         )
     }
 }
+
+@Preview(name = "Resto Button Variants Preview", showBackground = true)
+@Composable
+fun RestoButtonPreview() {
+    RestoTheme {
+        Column(
+            modifier = Modifier.padding(RestoSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)
+        ) {
+            RestoButton(
+                text = "دکمه اصلی (Primary)",
+                onClick = {},
+                variant = RestoButtonVariant.Primary,
+                leadingIcon = Icons.Rounded.Add
+            )
+            RestoButton(
+                text = "دکمه ثانویه (Secondary)",
+                onClick = {},
+                variant = RestoButtonVariant.Secondary,
+                trailingIcon = Icons.Rounded.Check
+            )
+            RestoButton(
+                text = "دکمه حاشیه‌دار (Outlined)",
+                onClick = {},
+                variant = RestoButtonVariant.Outlined
+            )
+            RestoButton(
+                text = "دکمه هشدار (Destructive)",
+                onClick = {},
+                variant = RestoButtonVariant.Destructive,
+                leadingIcon = Icons.Rounded.Delete
+            )
+            RestoButton(
+                text = "دکمه متنی (Text)",
+                onClick = {},
+                variant = RestoButtonVariant.Text
+            )
+            RestoButton(
+                text = "در حال بارگذاری...",
+                onClick = {},
+                isLoading = true
+            )
+            RestoButton(
+                text = "غیرفعال",
+                onClick = {},
+                enabled = false
+            )
+            RestoIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = "افزودن",
+                onClick = {}
+            )
+        }
+    }
+}
+

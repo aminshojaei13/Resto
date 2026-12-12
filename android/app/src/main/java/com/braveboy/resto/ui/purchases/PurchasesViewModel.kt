@@ -3,6 +3,9 @@ package com.braveboy.resto.ui.purchases
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.braveboy.resto.data.model.Cheque
+import com.braveboy.resto.data.model.CreditDebt
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.ProductUnit
 import com.braveboy.resto.data.model.Purchase
@@ -16,6 +19,10 @@ import com.braveboy.resto.data.repository.PurchaseReceiveResult
 import com.braveboy.resto.data.repository.PurchaseRepository
 import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.repository.TreasuryRepository
+import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
+import com.braveboy.resto.domain.treasury.TreasuryMath
 import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +39,7 @@ class PurchasesViewModel(
     private val purchaseRepository: PurchaseRepository,
     private val supplierRepository: SupplierRepository,
     private val productRepository: ProductRepository,
+    private val treasuryRepository: TreasuryRepository? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -39,6 +47,24 @@ class PurchasesViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TenantState()
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val accounts: StateFlow<List<FinancialAccountWithBalance>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getAccountsWithBalances(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cheques: StateFlow<List<Cheque>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getCheques(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val creditDebts: StateFlow<List<CreditDebt>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getCreditDebts(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val warehouses: StateFlow<List<Warehouse>> = tenantState.flatMapLatest { state ->
@@ -143,27 +169,137 @@ class PurchasesViewModel(
         warehouseId: String,
         items: List<PurchaseItem>
     ) {
+        createPurchaseWithSettlement(
+            supplierId = supplierId,
+            supplierName = supplierName,
+            warehouseId = warehouseId,
+            items = items,
+            occurredAt = System.currentTimeMillis(),
+            expectedDeliveryDate = null,
+            plan = PaymentSplitPlan(),
+            notes = ""
+        )
+    }
+
+    fun createPurchaseWithSettlement(
+        supplierId: String,
+        supplierName: String,
+        warehouseId: String,
+        items: List<PurchaseItem>,
+        occurredAt: Long,
+        expectedDeliveryDate: Long?,
+        plan: PaymentSplitPlan,
+        notes: String
+    ) {
         viewModelScope.launch {
             _isSaving.value = true
             try {
                 val state = tenantState.value
                 val finalSupplierName = supplierName.ifBlank { "فروشنده بی‌نام" }
                 val targetWarehouseId = warehouseId.ifBlank { state.activeWarehouseId }
+                val totalToman = MoneyAdapter.toLong(items.sumOf { it.totalCost })
 
-                purchaseRepository.createPurchase(
+                if (!plan.isEmpty) {
+                    val err = TreasuryMath.validatePaymentSplit(
+                        totalAmount = totalToman,
+                        plan = plan,
+                        isPayableCheque = true,
+                        requireExactMatch = true
+                    )
+                    if (err != null) {
+                        _snackbarMessage.value = err
+                        return@launch
+                    }
+                }
+
+                val immediatePaid = if (plan.isEmpty) 0L else plan.immediateTotal
+                val payStatus = when {
+                    plan.isEmpty -> "UNPAID"
+                    immediatePaid >= totalToman -> "PAID"
+                    immediatePaid > 0L -> "PARTIAL"
+                    else -> "UNPAID"
+                }
+                val firstDue = plan.creditInstallments.minOfOrNull { it.dueDate }
+                    ?: plan.cheques.minOfOrNull { it.dueDate }
+
+                val purchase = purchaseRepository.createPurchaseWithDetails(
                     orgId = state.activeOrgId,
                     storeId = state.activeStoreId,
                     warehouseId = targetWarehouseId,
                     supplierId = supplierId,
                     supplierName = finalSupplierName,
-                    items = items
+                    items = items,
+                    occurredAt = occurredAt,
+                    expectedDeliveryDate = expectedDeliveryDate,
+                    paymentDueDate = firstDue,
+                    paidAmount = immediatePaid.toDouble(),
+                    paymentStatus = payStatus,
+                    notes = notes
                 )
+
+                if (!plan.isEmpty && treasuryRepository != null) {
+                    treasuryRepository.recordPurchaseSettlement(
+                        orgId = state.activeOrgId,
+                        storeId = state.activeStoreId,
+                        purchaseId = purchase.id,
+                        purchaseNumber = purchase.purchaseNumber,
+                        supplierId = supplierId,
+                        supplierName = finalSupplierName,
+                        totalAmount = totalToman,
+                        plan = plan,
+                        occurredAt = occurredAt
+                    )
+                }
 
                 _snackbarMessage.value =
                     "فاکتور خرید ثبت شد (در انتظار تایید ورود و تحویل کالا به انبار)"
                 _isCreatePurchaseDialogOpen.value = false
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در ثبت فاکتور خرید: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun settlePurchaseAddition(purchaseId: String, plan: PaymentSplitPlan) {
+        if (plan.isEmpty) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val state = tenantState.value
+                treasuryRepository?.settlePurchaseAddition(
+                    orgId = state.activeOrgId,
+                    storeId = state.activeStoreId,
+                    purchaseId = purchaseId,
+                    plan = plan,
+                    occurredAt = System.currentTimeMillis()
+                )
+                _snackbarMessage.value = "پرداخت / چک بابت فاکتور خرید ثبت شد"
+                _selectedPurchaseDetail.value = null
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در ثبت پرداخت: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun endorseChequeForPurchase(chequeId: String, purchase: Purchase) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                treasuryRepository?.endorseCheque(
+                    chequeId = chequeId,
+                    supplierId = purchase.supplierId,
+                    supplierName = purchase.supplierName,
+                    purchaseId = purchase.id,
+                    note = "بابت فاکتور ${purchase.purchaseNumber}"
+                )
+                _snackbarMessage.value = "چک مشتری بابت فاکتور ${purchase.purchaseNumber} خرج شد"
+                _selectedPurchaseDetail.value = null
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در خرج کردن چک: ${e.localizedMessage}"
             } finally {
                 _isSaving.value = false
             }
@@ -353,6 +489,7 @@ class PurchasesViewModel(
         private val purchaseRepository: PurchaseRepository,
         private val supplierRepository: SupplierRepository,
         private val productRepository: ProductRepository,
+        private val treasuryRepository: TreasuryRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -361,6 +498,7 @@ class PurchasesViewModel(
                 purchaseRepository,
                 supplierRepository,
                 productRepository,
+                treasuryRepository
             ) as T
         }
     }

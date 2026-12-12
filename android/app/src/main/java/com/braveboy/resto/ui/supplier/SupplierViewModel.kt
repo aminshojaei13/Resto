@@ -7,6 +7,9 @@ import com.braveboy.resto.data.model.Supplier
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.repository.TreasuryRepository
+import com.braveboy.resto.domain.treasury.PartyFinancialSummary
+import com.braveboy.resto.domain.treasury.PartyType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +24,8 @@ import kotlinx.coroutines.flow.firstOrNull
 
 class SupplierViewModel(
     private val tenantRepository: TenantRepository,
-    private val supplierRepository: SupplierRepository
+    private val supplierRepository: SupplierRepository,
+    private val treasuryRepository: TreasuryRepository? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -79,6 +83,23 @@ class SupplierViewModel(
 
     private val _selectedSupplierForDetail = MutableStateFlow<Supplier?>(null)
     val selectedSupplierForDetail: StateFlow<Supplier?> = _selectedSupplierForDetail.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedSupplierSummary: StateFlow<PartyFinancialSummary> = combine(
+        tenantState,
+        _selectedSupplierForDetail
+    ) { state, sup -> state.activeOrgId to sup?.id }
+        .flatMapLatest { (orgId, supId) ->
+            if (orgId.isNotBlank() && !supId.isNullOrBlank() && treasuryRepository != null) {
+                treasuryRepository.getPartySummary(orgId, PartyType.SUPPLIER, supId)
+            } else {
+                kotlinx.coroutines.flow.flowOf(PartyFinancialSummary())
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PartyFinancialSummary()
+        )
 
     private val _selectedSupplierForEdit = MutableStateFlow<Supplier?>(null)
     val selectedSupplierForEdit: StateFlow<Supplier?> = _selectedSupplierForEdit.asStateFlow()

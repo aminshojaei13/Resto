@@ -67,10 +67,18 @@ import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.data.service.SalePreview
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.treasury.ImmediatePaymentInput
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
+import com.braveboy.resto.domain.treasury.TransactionMethod
+import com.braveboy.resto.domain.treasury.TreasuryMath
+import com.braveboy.resto.ui.components.PaymentSplitEditor
+import com.braveboy.resto.ui.components.SettlementMode
+import com.braveboy.resto.ui.components.ShamsiDatePickerField
 import com.braveboy.resto.ui.components.scrollOnFocus
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
@@ -89,7 +97,9 @@ fun CheckoutModal(
     isCheckingOut: Boolean = false,
     onDismiss: () -> Unit,
     onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit,
-    preview: SalePreview? = null
+    preview: SalePreview? = null,
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
+    onProcessCheckoutWithPlan: ((PaymentSplitPlan, PaymentMethod, String, SalesChannel, Long?) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -109,7 +119,9 @@ fun CheckoutModal(
             isCheckingOut = isCheckingOut,
             onDismiss = onDismiss,
             onProcessCheckout = onProcessCheckout,
-            preview = preview
+            preview = preview,
+            accounts = accounts,
+            onProcessCheckoutWithPlan = onProcessCheckoutWithPlan
         )
     }
 }
@@ -125,7 +137,9 @@ fun CheckoutSheetContent(
     isCheckingOut: Boolean = false,
     onDismiss: () -> Unit,
     onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit,
-    preview: SalePreview? = null
+    preview: SalePreview? = null,
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
+    onProcessCheckoutWithPlan: ((PaymentSplitPlan, PaymentMethod, String, SalesChannel, Long?) -> Unit)? = null
 ) {
     var selectedChannel by remember { mutableStateOf(initialSelectedChannel) }
     var selectedPaymentMethod by remember { mutableStateOf(PaymentMethod.CARD) }
@@ -157,8 +171,31 @@ fun CheckoutSheetContent(
     }
 
     val totalAmount = preview?.totals?.total?.toDouble() ?: cartItems.sumOf { it.total }
+    val totalLong = preview?.totals?.total ?: MoneyAdapter.toLong(totalAmount)
     val cashTendered = PersianFormatter.parsePrice(cashTenderedText)
     val changeDue = (cashTendered - totalAmount).coerceAtLeast(0.0)
+
+    val useTreasurySplit = accounts.isNotEmpty() && onProcessCheckoutWithPlan != null
+    val defaultAccount = remember(accounts) {
+        accounts.firstOrNull { it.account.isDefault } ?: accounts.firstOrNull()
+    }
+    var settlementMode by remember { mutableStateOf(SettlementMode.IMMEDIATE) }
+    var splitPlan by remember(totalLong, defaultAccount?.account?.id) {
+        val initList = if (totalLong > 0L && defaultAccount != null) {
+            listOf(
+                ImmediatePaymentInput(
+                    accountId = defaultAccount.account.id,
+                    method = TransactionMethod.CARD_TO_CARD,
+                    amount = totalLong
+                )
+            )
+        } else emptyList()
+        mutableStateOf(PaymentSplitPlan(immediatePayments = initList))
+    }
+    var hasDeliverySchedule by remember { mutableStateOf(false) }
+    var expectedDeliveryDate by remember {
+        mutableStateOf(System.currentTimeMillis() + TreasuryMath.DAY_MILLIS)
+    }
 
     Column(
         modifier = Modifier
@@ -475,88 +512,130 @@ fun CheckoutSheetContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // انتخاب روش پرداخت دینامیک بر اساس نوع مشتری
-        Text(
-            text = if (isWalkIn) "روش پرداخت (فقط روش‌های حضوری)" else "روش پرداخت (فقط روش‌های غیرحضوری)",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            availableMethods.chunked(2).forEach { rowMethods ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowMethods.forEach { (method, icon) ->
-                        val customTitle = when (method) {
-                            PaymentMethod.CARD -> "کارتخوان"
-                            PaymentMethod.MOBILE_PAYMENT -> "کارت به کارت"
-                            PaymentMethod.CASH -> "نقدی"
-                            PaymentMethod.STORE_CREDIT -> "حواله / غیرحضوری"
-                        }
-                        PaymentMethodGridCard(
-                            method = method,
-                            customTitle = customTitle,
-                            icon = icon,
-                            selected = selectedPaymentMethod == method,
-                            onClick = { selectedPaymentMethod = method },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (rowMethods.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // محاسبه وجه نقد در صورت انتخاب پرداخت نقدی
-        AnimatedVisibility(visible = selectedPaymentMethod == PaymentMethod.CASH) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = cashTenderedText,
-                    onValueChange = {
-                        cashTenderedText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
-                    },
-                    visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
-                        true
-                    ),
-                    label = { Text(stringResource(R.string.cash_tendered_label, currencyUnit)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .scrollOnFocus(),
-                    singleLine = true
-                )
-
+        // انتخاب روش پرداخت دینامیک بر اساس نوع مشتری یا ویرایشگر پیشرفتهٔ تسویه (نقد/کارت/چک/نسیه/ترکیبی)
+        if (useTreasurySplit) {
+            if (!isWalkIn) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = stringResource(R.string.change_due_label),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        text = "تعیین تاریخ تحویل کالا",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Text(
-                        text = "${PersianFormatter.formatTomans(changeDue)} $currencyUnit",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary
+                    androidx.compose.material3.Switch(
+                        checked = hasDeliverySchedule,
+                        onCheckedChange = { hasDeliverySchedule = it }
                     )
+                }
+                if (hasDeliverySchedule) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ShamsiDatePickerField(
+                        label = "تاریخ تحویل کالا به مشتری (شمسی)",
+                        selectedMillis = expectedDeliveryDate,
+                        onDateSelected = { expectedDeliveryDate = it }
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            PaymentSplitEditor(
+                totalAmount = totalLong,
+                accounts = accounts,
+                isPayable = false,
+                currencyUnit = currencyUnit,
+                mode = settlementMode,
+                onModeChange = { settlementMode = it },
+                plan = splitPlan,
+                onPlanChange = { splitPlan = it }
+            )
+        } else {
+            Text(
+                text = if (isWalkIn) "روش پرداخت (فقط روش‌های حضوری)" else "روش پرداخت (فقط روش‌های غیرحضوری)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                availableMethods.chunked(2).forEach { rowMethods ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowMethods.forEach { (method, icon) ->
+                            val customTitle = when (method) {
+                                PaymentMethod.CARD -> "کارتخوان"
+                                PaymentMethod.MOBILE_PAYMENT -> "کارت به کارت"
+                                PaymentMethod.CASH -> "نقدی"
+                                PaymentMethod.STORE_CREDIT -> "حواله / غیرحضوری"
+                                PaymentMethod.CHEQUE -> "چک"
+                                PaymentMethod.MIXED -> "ترکیبی"
+                            }
+                            PaymentMethodGridCard(
+                                method = method,
+                                customTitle = customTitle,
+                                icon = icon,
+                                selected = selectedPaymentMethod == method,
+                                onClick = { selectedPaymentMethod = method },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (rowMethods.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // محاسبه وجه نقد در صورت انتخاب پرداخت نقدی
+            AnimatedVisibility(visible = selectedPaymentMethod == PaymentMethod.CASH) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = cashTenderedText,
+                        onValueChange = {
+                            cashTenderedText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                        },
+                        visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                            true
+                        ),
+                        label = { Text(stringResource(R.string.cash_tendered_label, currencyUnit)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scrollOnFocus(),
+                        singleLine = true
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.change_due_label),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${PersianFormatter.formatTomans(changeDue)} $currencyUnit",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
@@ -588,9 +667,36 @@ fun CheckoutSheetContent(
                 Text(stringResource(R.string.cancel))
             }
 
+            val canSubmitSplit = !useTreasurySplit ||
+                TreasuryMath.validatePaymentSplit(totalLong, splitPlan, isPayableCheque = false) == null
+
             Button(
-                onClick = { onProcessCheckout(selectedPaymentMethod, notesText, selectedChannel) },
-                enabled = !isCheckingOut,
+                onClick = {
+                    if (useTreasurySplit && onProcessCheckoutWithPlan != null) {
+                        val methodFromPlan = when {
+                            splitPlan.cheques.isNotEmpty() && splitPlan.immediatePayments.isEmpty() && splitPlan.creditInstallments.isEmpty() -> PaymentMethod.CHEQUE
+                            splitPlan.creditInstallments.isNotEmpty() && splitPlan.immediatePayments.isEmpty() && splitPlan.cheques.isEmpty() -> PaymentMethod.STORE_CREDIT
+                            splitPlan.immediatePayments.size == 1 && splitPlan.cheques.isEmpty() && splitPlan.creditInstallments.isEmpty() -> {
+                                when (splitPlan.immediatePayments.first().method) {
+                                    TransactionMethod.CASH -> PaymentMethod.CASH
+                                    TransactionMethod.POS -> PaymentMethod.CARD
+                                    else -> PaymentMethod.MOBILE_PAYMENT
+                                }
+                            }
+                            else -> PaymentMethod.MIXED
+                        }
+                        onProcessCheckoutWithPlan(
+                            splitPlan,
+                            methodFromPlan,
+                            notesText,
+                            selectedChannel,
+                            if (!isWalkIn && hasDeliverySchedule) expectedDeliveryDate else null
+                        )
+                    } else {
+                        onProcessCheckout(selectedPaymentMethod, notesText, selectedChannel)
+                    }
+                },
+                enabled = !isCheckingOut && canSubmitSplit,
                 modifier = Modifier
                     .weight(2f)
                     .height(48.dp),
@@ -663,6 +769,8 @@ private fun PaymentMethodGridCard(
         PaymentMethod.CARD -> stringResource(R.string.card)
         PaymentMethod.MOBILE_PAYMENT -> stringResource(R.string.mobile_pay)
         PaymentMethod.STORE_CREDIT -> stringResource(R.string.store_credit)
+        PaymentMethod.CHEQUE -> "چک"
+        PaymentMethod.MIXED -> "پرداخت ترکیبی"
     }
 
     val containerColor =

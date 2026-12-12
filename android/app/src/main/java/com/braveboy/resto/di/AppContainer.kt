@@ -22,6 +22,8 @@ import com.braveboy.resto.data.repository.SalesOrderRepositoryImpl
 import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.SupplierRepositoryImpl
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.repository.TreasuryRepository
+import com.braveboy.resto.data.repository.TreasuryRepositoryImpl
 import com.braveboy.resto.data.local.datastore.SessionStore
 import com.braveboy.resto.data.remote.NetworkModule
 import com.braveboy.resto.data.repository.AccountingReportRepository
@@ -140,7 +142,21 @@ class AppContainer(private val context: Context) {
 
     val expenseRepository: ExpenseRepository by lazy {
         ExpenseRepositoryImpl(
-            expenseDao = database.expenseDao()
+            expenseDao = database.expenseDao(),
+            txDao = database.accountTransactionDao()
+        )
+    }
+
+    val treasuryRepository: TreasuryRepository by lazy {
+        TreasuryRepositoryImpl(
+            database = database,
+            accountDao = database.financialAccountDao(),
+            txDao = database.accountTransactionDao(),
+            chequeDao = database.chequeDao(),
+            debtDao = database.creditDebtDao(),
+            salesOrderDao = database.salesOrderDao(),
+            purchaseDao = database.purchaseDao(),
+            ledgerDao = database.ledgerDao()
         )
     }
 

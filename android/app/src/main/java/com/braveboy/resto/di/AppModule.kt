@@ -28,6 +28,8 @@ import com.braveboy.resto.data.repository.SupplierRepository
 import com.braveboy.resto.data.repository.SupplierRepositoryImpl
 import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.data.repository.TenantRepositoryImpl
+import com.braveboy.resto.data.repository.TreasuryRepository
+import com.braveboy.resto.data.repository.TreasuryRepositoryImpl
 import com.braveboy.resto.data.service.PurchaseService
 import com.braveboy.resto.data.service.SaleService
 import com.braveboy.resto.data.service.StockInService
@@ -44,6 +46,8 @@ import com.braveboy.resto.ui.pos.PosViewModel
 import com.braveboy.resto.ui.purchases.PurchasesViewModel
 import com.braveboy.resto.ui.reports.ReportsViewModel
 import com.braveboy.resto.ui.supplier.SupplierViewModel
+import com.braveboy.resto.ui.treasury.BankAccountsViewModel
+import com.braveboy.resto.ui.treasury.ChequesAndCreditsViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModel
 import org.koin.dsl.module
@@ -62,6 +66,10 @@ val databaseModule = module {
     single { get<AppDatabase>().ledgerDao() }
     single { get<AppDatabase>().cartDao() }
     single { get<AppDatabase>().salesInvoiceDao() }
+    single { get<AppDatabase>().financialAccountDao() }
+    single { get<AppDatabase>().accountTransactionDao() }
+    single { get<AppDatabase>().chequeDao() }
+    single { get<AppDatabase>().creditDebtDao() }
 
     single { SessionStore(androidContext()) }
     single { TenantPreferences(androidContext()) }
@@ -102,7 +110,19 @@ val repositoryModule = module {
             apiService = get()
         )
     }
-    single<ExpenseRepository> { ExpenseRepositoryImpl(expenseDao = get(), apiService = get()) }
+    single<ExpenseRepository> { ExpenseRepositoryImpl(expenseDao = get(), apiService = get(), txDao = get()) }
+    single<TreasuryRepository> {
+        TreasuryRepositoryImpl(
+            database = get(),
+            accountDao = get(),
+            txDao = get(),
+            chequeDao = get(),
+            debtDao = get(),
+            salesOrderDao = get(),
+            purchaseDao = get(),
+            ledgerDao = get()
+        )
+    }
     single<MessageRepository> { MessageRepositoryImpl() }
     single<LedgerRepository> {
         LedgerRepositoryImpl(
@@ -168,7 +188,7 @@ val serviceModule = module {
 val viewModelModule = module {
     viewModel { LoginViewModel(get()) }
     viewModel { BusinessSetupViewModel(get()) }
-    viewModel { DashboardViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { DashboardViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel {
         PosViewModel(
             tenantRepository = get(),
@@ -177,17 +197,20 @@ val viewModelModule = module {
             salesOrderRepository = get(),
             customerRepository = get(),
             saleService = get(),
-            tenantPreferences = get()
+            tenantPreferences = get(),
+            treasuryRepository = get()
         )
     }
     viewModel { InventoryViewModel(get(), get(), get(), get(), get()) }
-    viewModel { CustomerViewModel(get(), get()) }
-    viewModel { SupplierViewModel(get(), get()) }
-    viewModel { PurchasesViewModel(get(), get(), get(), get()) }
-    viewModel { ExpensesViewModel(get(), get(), get()) }
+    viewModel { CustomerViewModel(get(), get(), get()) }
+    viewModel { SupplierViewModel(get(), get(), get()) }
+    viewModel { PurchasesViewModel(get(), get(), get(), get(), get()) }
+    viewModel { ExpensesViewModel(get(), get(), get(), get()) }
     viewModel { MessagesViewModel(get(), get(), get(), get(), get(), get()) }
-    viewModel { SalesOrdersViewModel(get(), get()) }
+    viewModel { SalesOrdersViewModel(get(), get(), get()) }
     viewModel { ReportsViewModel(get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
+    viewModel { BankAccountsViewModel(get(), get()) }
+    viewModel { ChequesAndCreditsViewModel(get(), get(), get(), get(), get()) }
 }
 
 val appModule = listOf(

@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.ProductUnit
@@ -93,6 +94,7 @@ import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.service.SalePreview
 import com.braveboy.resto.data.service.SaleResult
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
 import com.braveboy.resto.domain.quantity.Quantity
 import com.braveboy.resto.domain.unit.UnitCatalog
 import com.braveboy.resto.domain.validation.PhoneValidator
@@ -141,6 +143,7 @@ fun PosScreen(
     val salePreview by viewModel.salePreview.collectAsState()
     val lastSale by viewModel.lastSale.collectAsState()
     val customerSearchQuery by viewModel.customerSearchQuery.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
 
     val coroutineScope = rememberCoroutineScope()
 
@@ -168,6 +171,7 @@ fun PosScreen(
         salePreview = salePreview,
         lastSale = lastSale,
         customerSearchQuery = customerSearchQuery,
+        accounts = accounts,
         modifier = modifier,
         currencyUnit = currencyUnit,
         onBackClick = onBackClick,
@@ -196,6 +200,9 @@ fun PosScreen(
         onCloseCheckoutModal = { viewModel.closeCheckoutModal() },
         onProcessCheckout = { method, notes, channel ->
             viewModel.processCheckout(method, notes, channel)
+        },
+        onProcessCheckoutWithPlan = { plan, method, notes, channel, deliveryDate ->
+            viewModel.processCheckoutWithPlan(plan, method, notes, channel, deliveryDate)
         },
         onCreateQuickCustomer = { name, phone, address, onComplete ->
             viewModel.createQuickCustomer(name, phone, address, onComplete)
@@ -249,6 +256,7 @@ fun PosScreenContent(
     salePreview: SalePreview?,
     lastSale: SaleResult.Success?,
     customerSearchQuery: String,
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
     modifier: Modifier = Modifier,
     currencyUnit: String = stringResource(R.string.currency_unit),
     onBackClick: () -> Unit = {},
@@ -271,6 +279,7 @@ fun PosScreenContent(
     onOpenCheckoutModal: () -> Unit = {},
     onCloseCheckoutModal: () -> Unit = {},
     onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit = { _, _, _ -> },
+    onProcessCheckoutWithPlan: ((PaymentSplitPlan, PaymentMethod, String, SalesChannel, Long?) -> Unit)? = null,
     onCreateQuickCustomer: (name: String, phone: String, address: String, onComplete: (Customer) -> Unit) -> Unit = { _, _, _, _ -> },
     onClearSnackbarMessage: () -> Unit = {},
     onCustomerSearchQueryChange: (String) -> Unit = {},
@@ -671,7 +680,9 @@ fun PosScreenContent(
                 onProcessCheckout = onProcessCheckout,
                 onDismiss = onCloseCheckoutModal,
                 currencyUnit = currencyUnit,
-                preview = salePreview
+                preview = salePreview,
+                accounts = accounts,
+                onProcessCheckoutWithPlan = onProcessCheckoutWithPlan
             )
         }
 
@@ -689,7 +700,8 @@ fun PosScreenContent(
                 currencyUnit = currencyUnit,
                 invoiceNumber = order.orderNumber.toLongOrNull() ?: lastSale?.number,
                 saleCogs = lastSale?.preview?.cogsTotal,
-                saleProfit = lastSale?.preview?.profit
+                saleProfit = lastSale?.preview?.profit,
+                accounts = accounts
             )
         }
 

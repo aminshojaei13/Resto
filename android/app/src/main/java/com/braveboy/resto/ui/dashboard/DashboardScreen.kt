@@ -1,6 +1,8 @@
 package com.braveboy.resto.ui.dashboard
 
 import android.annotation.SuppressLint
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -33,20 +42,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.local.datastore.TenantPreferences
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.LedgerCategory
 import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
 import com.braveboy.resto.data.model.MetricsSummary
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.TenantState
+import com.braveboy.resto.data.model.TreasuryOverview
 import com.braveboy.resto.ui.MainDestination
+import com.braveboy.resto.ui.components.AccountPickerDropdown
+import com.braveboy.resto.ui.components.ReceiptAttachmentRow
+import com.braveboy.resto.ui.components.RestoBadge
+import com.braveboy.resto.ui.components.RestoBadgeVariant
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoCard
@@ -88,6 +106,8 @@ fun DashboardScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val inflowCategories by viewModel.inflowCategories.collectAsState()
     val outflowCategories by viewModel.outflowCategories.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val treasuryOverview by viewModel.treasuryOverview.collectAsState()
 
     val isDarkModeState = tenantPreferences?.isDarkMode?.collectAsState(initial = null)
     val isDarkMode = isDarkModeState?.value ?: isSystemInDarkTheme()
@@ -98,6 +118,8 @@ fun DashboardScreen(
         metrics = metrics,
         ledgerEntries = ledgerEntries,
         recentSalesOrders = recentSalesOrders,
+        accounts = accounts,
+        treasuryOverview = treasuryOverview,
         isRecordEntryDialogOpen = isRecordEntryDialogOpen,
         snackBarMessage = snackBarMessage,
         isSaving = isSaving,
@@ -121,8 +143,8 @@ fun DashboardScreen(
         onClearSnackbarMessage = { viewModel.clearSnackbarMessage() },
         onOpenRecordEntryDialog = { viewModel.openRecordEntryDialog() },
         onCloseRecordEntryDialog = { viewModel.closeRecordEntryDialog() },
-        onRecordLedgerEntry = { type, category, amount, description ->
-            viewModel.recordLedgerEntry(type, category, amount, description)
+        onRecordLedgerEntry = { type, category, amount, description, accountId, ref, imgPath ->
+            viewModel.recordLedgerEntry(type, category, amount, description, accountId, ref, imgPath)
         }
     )
 }
@@ -135,6 +157,8 @@ fun DashboardScreenContent(
     metrics: MetricsSummary,
     ledgerEntries: List<LedgerEntry>,
     recentSalesOrders: List<SalesOrder> = emptyList(),
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
+    treasuryOverview: TreasuryOverview = TreasuryOverview(),
     isRecordEntryDialogOpen: Boolean,
     snackBarMessage: String?,
     isSaving: Boolean = false,
@@ -153,7 +177,7 @@ fun DashboardScreenContent(
     onClearSnackbarMessage: () -> Unit = {},
     onOpenRecordEntryDialog: () -> Unit = {},
     onCloseRecordEntryDialog: () -> Unit = {},
-    onRecordLedgerEntry: (type: LedgerType, category: LedgerCategory, amount: Double, description: String) -> Unit = { _, _, _, _ -> }
+    onRecordLedgerEntry: (type: LedgerType, category: LedgerCategory, amount: Double, description: String, accountId: String?, ref: String, imgPath: String?) -> Unit = { _, _, _, _, _, _, _ -> }
 ) {
     val snackBarHostState = remember { SnackbarHostState() }
 
@@ -297,6 +321,20 @@ fun DashboardScreenContent(
             }
 
             item {
+                DashboardTreasuryCard(
+                    overview = treasuryOverview,
+                    accountsCount = accounts.size,
+                    currencyUnit = currencyUnit,
+                    onAccountsClick = {
+                        onNavigateToDestination(MainDestination.BANK_ACCOUNTS, false, false)
+                    },
+                    onChequesClick = {
+                        onNavigateToDestination(MainDestination.CHEQUES_CREDITS, false, false)
+                    }
+                )
+            }
+
+            item {
                 DashboardRecentOrders(
                     orders = recentSalesOrders.take(5),
                     currencySymbol = currencyUnit,
@@ -333,6 +371,7 @@ fun DashboardScreenContent(
 
     if (isRecordEntryDialogOpen) {
         ModernRecordEntryDialog(
+            accounts = accounts,
             inflowCategories = inflowCategories,
             outflowCategories = outflowCategories,
             onSaveCategory = onSaveCategory,
@@ -346,12 +385,316 @@ fun DashboardScreenContent(
 }
 
 @Composable
+private fun DashboardTreasuryCard(
+    overview: TreasuryOverview,
+    accountsCount: Int,
+    currencyUnit: String,
+    onAccountsClick: () -> Unit,
+    onChequesClick: () -> Unit
+) {
+    RestoCard {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountBalance,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "نقدینگی و خزانه‌داری",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "خلاصه موجودی، مطالبات و چک‌ها",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                if (overview.totalAlertsCount > 0) {
+                    val isCritical = (overview.overdueChequesCount + overview.overdueDebtsCount) > 0
+                    RestoBadge(
+                        text = "${PersianFormatter.toPersianDigits(overview.totalAlertsCount)} سررسید",
+                        variant = if (isCritical) RestoBadgeVariant.Error else RestoBadgeVariant.Warning,
+                        icon = Icons.Rounded.Warning
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable(onClick = onAccountsClick)
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "موجودی کل",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "${PersianFormatter.toPersianDigits(accountsCount)} حساب",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "${PersianFormatter.formatTomans(overview.totalLiquidity.toDouble())} $currencyUnit",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                            text = "بانک و صندوق‌ها",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable(onClick = onChequesClick)
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "مانده نسیه",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    contentDescription = null,
+                                    tint = RestoTheme.colors.success,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "طلب:",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = "${PersianFormatter.formatTomans(overview.openReceivableCreditAmount.toDouble())} $currencyUnit",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RestoTheme.colors.success,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "بدهی:",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = "${PersianFormatter.formatTomans(overview.openPayableCreditAmount.toDouble())} $currencyUnit",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (overview.pendingReceivableChequesCount > 0 || overview.pendingPayableChequesCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "چک‌های در جریان",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            if (overview.pendingReceivableChequesCount > 0) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(RestoTheme.colors.success)
+                                    )
+                                    Text(
+                                        text = "دریافتی (${PersianFormatter.toPersianDigits(overview.pendingReceivableChequesCount)}): ${PersianFormatter.formatTomans(overview.pendingReceivableChequesAmount.toDouble())} $currencyUnit",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = RestoTheme.colors.success
+                                    )
+                                }
+                            }
+
+                            if (overview.pendingPayableChequesCount > 0) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.error)
+                                    )
+                                    Text(
+                                        text = "پرداختی (${PersianFormatter.toPersianDigits(overview.pendingPayableChequesCount)}): ${PersianFormatter.formatTomans(overview.pendingPayableChequesAmount.toDouble())} $currencyUnit",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RestoButton(
+                    text = "حساب‌ها و صندوق‌ها",
+                    onClick = onAccountsClick,
+                    variant = RestoButtonVariant.Outlined,
+                    leadingIcon = Icons.Rounded.AccountBalance,
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+                RestoButton(
+                    text = "چک‌ها و نسیه‌ها",
+                    onClick = onChequesClick,
+                    variant = RestoButtonVariant.Outlined,
+                    leadingIcon = Icons.AutoMirrored.Rounded.EventNote,
+                    compact = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModernRecordEntryDialog(
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
     inflowCategories: List<String> = emptyList(),
     outflowCategories: List<String> = emptyList(),
     onSaveCategory: (isCredit: Boolean, categoryName: String) -> Unit = { _, _ -> },
     onDeleteCategory: (isCredit: Boolean, categoryName: String) -> Unit = { _, _ -> },
-    onSubmit: (type: LedgerType, category: LedgerCategory, amount: Double, description: String) -> Unit,
+    onSubmit: (type: LedgerType, category: LedgerCategory, amount: Double, description: String, accountId: String?, ref: String, imgPath: String?) -> Unit,
     onDismiss: () -> Unit,
     currencyUnit: String,
     confirmLoading: Boolean = false
@@ -360,6 +703,15 @@ private fun ModernRecordEntryDialog(
     var selectedCategoryText by remember { mutableStateOf("") }
     var newCategoryInputText by remember { mutableStateOf("") }
     var isAddingNewCategory by remember { mutableStateOf(false) }
+
+    val defaultAcc = remember(accounts) {
+        accounts.firstOrNull { it.account.isDefault } ?: accounts.firstOrNull()
+    }
+    var selectedAccountId by remember(defaultAcc?.account?.id) {
+        mutableStateOf(defaultAcc?.account?.id)
+    }
+    var receiptRef by remember { mutableStateOf("") }
+    var receiptImagePath by remember { mutableStateOf<String?>(null) }
 
     var amountText by remember { mutableStateOf("") }
     var descriptionText by remember { mutableStateOf("") }
@@ -398,7 +750,7 @@ private fun ModernRecordEntryDialog(
             val ledgerCategory = if (isCredit) LedgerCategory.CASH_IN else LedgerCategory.EXPENSE
 
             if (amt > 0) {
-                onSubmit(selectedType, ledgerCategory, amt, finalDesc)
+                onSubmit(selectedType, ledgerCategory, amt, finalDesc, selectedAccountId, receiptRef, receiptImagePath)
             }
         },
         confirmEnabled = PersianFormatter.parsePrice(amountText) > 0,
@@ -485,6 +837,23 @@ private fun ModernRecordEntryDialog(
                 label = "${stringResource(R.string.expense_amount_label)} ($currencyUnit)",
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                 placeholder = "0"
+            )
+
+            if (accounts.isNotEmpty()) {
+                AccountPickerDropdown(
+                    accounts = accounts,
+                    selectedAccountId = selectedAccountId,
+                    onSelect = { selectedAccountId = it.account.id },
+                    label = if (isCredit) "واریز به حساب / صندوق" else "برداشت از حساب / صندوق"
+                )
+            }
+
+            ReceiptAttachmentRow(
+                receiptRefNumber = receiptRef,
+                onRefChange = { receiptRef = it },
+                receiptImagePath = receiptImagePath,
+                onImageSaved = { receiptImagePath = it },
+                onClearImage = { receiptImagePath = null }
             )
 
             // توضیحات اختیاری

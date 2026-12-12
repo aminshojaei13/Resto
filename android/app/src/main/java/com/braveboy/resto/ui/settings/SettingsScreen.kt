@@ -1,6 +1,8 @@
 package com.braveboy.resto.ui.settings
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -29,13 +31,16 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,7 +89,12 @@ fun SettingsScreen(
     onLogout: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onOpenTenantSwitcher: () -> Unit = {},
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    dueRemindersEnabled: Boolean = true,
+    dueReminderLeadDays: Int = 1,
+    onToggleDueReminders: (Boolean) -> Unit = {},
+    onChangeReminderLeadDays: (Int) -> Unit = {},
+    onTestReminderNow: () -> Unit = {}
 ) {
     SettingsScreenContent(
         modifier = modifier,
@@ -103,7 +113,12 @@ fun SettingsScreen(
         onLogout = onLogout,
         onAvatarClick = onAvatarClick,
         onOpenTenantSwitcher = onOpenTenantSwitcher,
-        onBackClick = onBackClick
+        onBackClick = onBackClick,
+        dueRemindersEnabled = dueRemindersEnabled,
+        dueReminderLeadDays = dueReminderLeadDays,
+        onToggleDueReminders = onToggleDueReminders,
+        onChangeReminderLeadDays = onChangeReminderLeadDays,
+        onTestReminderNow = onTestReminderNow
     )
 }
 
@@ -125,7 +140,12 @@ fun SettingsScreenContent(
     onLogout: () -> Unit = {},
     onAvatarClick: () -> Unit = {},
     onOpenTenantSwitcher: () -> Unit = {},
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    dueRemindersEnabled: Boolean = true,
+    dueReminderLeadDays: Int = 1,
+    onToggleDueReminders: (Boolean) -> Unit = {},
+    onChangeReminderLeadDays: (Int) -> Unit = {},
+    onTestReminderNow: () -> Unit = {}
 ) {
     var isTaxDialogOpened by remember { mutableStateOf(false) }
     var isCurrencyDialogOpened by remember { mutableStateOf(false) }
@@ -286,6 +306,98 @@ fun SettingsScreenContent(
                                 isCurrencyDialogOpened = true
                             }
                         )
+                    }
+                }
+            }
+
+            item {
+                val notificationPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        onToggleDueReminders(true)
+                    }
+                }
+                RestoSection(title = "یادآور سررسید چک و نسیه")
+                Spacer(modifier = Modifier.height(RestoSpacing.xs))
+                RestoCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(RestoSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Column {
+                                    Text(
+                                        text = "اعلان روزانه سررسیدها",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "هشدار خودکار برای چک‌ها و اقساط نسیه",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = dueRemindersEnabled,
+                                onCheckedChange = { enable ->
+                                    if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onToggleDueReminders(enable)
+                                    }
+                                }
+                            )
+                        }
+
+                        if (dueRemindersEnabled) {
+                            Text(
+                                text = "زمان هشدار پیش از سررسید:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(0 to "روز سررسید", 1 to "۱ روز قبل", 3 to "۳ روز قبل").forEach { (days, lbl) ->
+                                    FilterChip(
+                                        selected = dueReminderLeadDays == days,
+                                        onClick = { onChangeReminderLeadDays(days) },
+                                        label = { Text(lbl, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+                            com.braveboy.resto.ui.components.RestoButton(
+                                text = "بررسی و ارسال یادآور آزمایشی",
+                                onClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                    onTestReminderNow()
+                                },
+                                variant = RestoButtonVariant.Outlined,
+                                compact = true,
+                                fullWidth = true
+                            )
+                        }
                     }
                 }
             }

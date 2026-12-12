@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -39,6 +40,9 @@ class TenantPreferences(private val context: Context) {
         val CURRENCY_UNIT = stringPreferencesKey("currency_unit")
         val CURRENCY_RATE = stringPreferencesKey("currency_rate")
         val STORE_NAME = stringPreferencesKey("store_name")
+        val DUE_REMINDERS_ENABLED = booleanPreferencesKey("due_reminders_enabled")
+        val DUE_REMINDER_LEAD_DAYS = intPreferencesKey("due_reminder_lead_days")
+        val DUE_REMINDER_HOUR = intPreferencesKey("due_reminder_hour")
     }
 
     val currencyUnit: Flow<String> = context.tenantDataStore.data.map { prefs ->
@@ -266,6 +270,36 @@ class TenantPreferences(private val context: Context) {
     suspend fun setHasSeenOnboardingDialog(seen: Boolean) {
         context.tenantDataStore.edit { prefs ->
             prefs[PreferenceKeys.HAS_SEEN_ONBOARDING_DIALOG] = seen
+        }
+    }
+
+    val dueRemindersEnabled: Flow<Boolean> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.DUE_REMINDERS_ENABLED] ?: true
+    }
+
+    suspend fun setDueRemindersEnabled(enabled: Boolean) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.DUE_REMINDERS_ENABLED] = enabled
+        }
+    }
+
+    val dueReminderLeadDays: Flow<Int> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.DUE_REMINDER_LEAD_DAYS] ?: 1
+    }
+
+    suspend fun setDueReminderLeadDays(days: Int) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.DUE_REMINDER_LEAD_DAYS] = days.coerceIn(0, 7)
+        }
+    }
+
+    val dueReminderHour: Flow<Int> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.DUE_REMINDER_HOUR] ?: 9
+    }
+
+    suspend fun setDueReminderHour(hour: Int) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.DUE_REMINDER_HOUR] = hour.coerceIn(0, 23)
         }
     }
 }

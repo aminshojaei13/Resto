@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.FulfillmentStatus
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
@@ -19,6 +20,7 @@ import com.braveboy.resto.data.repository.CustomerRepository
 import com.braveboy.resto.data.repository.ProductRepository
 import com.braveboy.resto.data.repository.SalesOrderRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.repository.TreasuryRepository
 import com.braveboy.resto.data.service.SaleLineRequest
 import com.braveboy.resto.data.service.SalePreview
 import com.braveboy.resto.data.service.SaleRequest
@@ -26,6 +28,8 @@ import com.braveboy.resto.data.service.SaleResult
 import com.braveboy.resto.data.service.SaleService
 import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
+import com.braveboy.resto.domain.treasury.TreasuryMath
 import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -47,13 +51,24 @@ class PosViewModel(
     private val salesOrderRepository: SalesOrderRepository,
     private val customerRepository: CustomerRepository,
     private val saleService: SaleService,
-    private val tenantPreferences: com.braveboy.resto.data.local.datastore.TenantPreferences? = null
+    private val tenantPreferences: com.braveboy.resto.data.local.datastore.TenantPreferences? = null,
+    private val treasuryRepository: TreasuryRepository? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TenantState()
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val accounts: StateFlow<List<FinancialAccountWithBalance>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getAccountsWithBalances(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
     )
 
     private val _isLoading = MutableStateFlow(true)
@@ -590,6 +605,22 @@ class PosViewModel(
     }
 
     fun processCheckout(paymentMethod: PaymentMethod, notes: String, channel: SalesChannel = _selectedChannel.value) {
+        processCheckoutWithPlan(
+            plan = PaymentSplitPlan(),
+            paymentMethod = paymentMethod,
+            notes = notes,
+            channel = channel,
+            expectedDeliveryDate = null
+        )
+    }
+
+    fun processCheckoutWithPlan(
+        plan: PaymentSplitPlan,
+        paymentMethod: PaymentMethod,
+        notes: String,
+        channel: SalesChannel = _selectedChannel.value,
+        expectedDeliveryDate: Long? = null
+    ) {
         viewModelScope.launch {
             _isCheckingOut.value = true
             try {
@@ -597,16 +628,61 @@ class PosViewModel(
                 val items = cartItems.value
                 if (items.isEmpty()) return@launch
 
+                val totalToman = salePreview.value?.totals?.total ?: MoneyAdapter.toLong(items.sumOf { it.total })
+                if (!plan.isEmpty) {
+                    val err = TreasuryMath.validatePaymentSplit(
+                        totalAmount = totalToman,
+                        plan = plan,
+                        isPayableCheque = false,
+                        requireExactMatch = true
+                    )
+                    if (err != null) {
+                        _snackbarMessage.value = err
+                        return@launch
+                    }
+                }
+
                 val effectiveCustomer = selectedCustomer.value ?: run {
                     val customName = customGuestName.value.trim()
                     val guestName = customName.ifBlank { channel.defaultCustomerNameFa }
                     Customer(orgId = state.activeOrgId, name = guestName)
                 }
 
+                val needsNamedCustomer = plan.cheques.isNotEmpty() || plan.creditInstallments.isNotEmpty()
+                if (needsNamedCustomer && effectiveCustomer.name == channel.defaultCustomerNameFa) {
+                    _snackbarMessage.value = "برای فروش نسیه یا چکی، نام مشتری را وارد یا انتخاب کنید"
+                    return@launch
+                }
 
+                val resolvedMethod = when {
+                    plan.cheques.isNotEmpty() && plan.immediatePayments.isEmpty() && plan.creditInstallments.isEmpty() -> PaymentMethod.CHEQUE
+                    plan.creditInstallments.isNotEmpty() && plan.immediatePayments.isEmpty() && plan.cheques.isEmpty() -> PaymentMethod.STORE_CREDIT
+                    (if (plan.immediatePayments.isNotEmpty()) 1 else 0) +
+                        (if (plan.cheques.isNotEmpty()) 1 else 0) +
+                        (if (plan.creditInstallments.isNotEmpty()) 1 else 0) > 1 -> PaymentMethod.MIXED
+                    else -> paymentMethod
+                }
+
+                val immediatePaid = if (plan.isEmpty) 0L else plan.immediateTotal
+                val payStatus = when {
+                    plan.isEmpty -> PaymentStatus.PENDING
+                    immediatePaid >= totalToman -> PaymentStatus.PAID
+                    immediatePaid > 0L -> PaymentStatus.PARTIAL
+                    else -> PaymentStatus.PENDING
+                }
+                val firstDue = plan.creditInstallments.minOfOrNull { it.dueDate }
+                    ?: plan.cheques.minOfOrNull { it.dueDate }
+                val fulfillment = if (channel == SalesChannel.WALK_IN && expectedDeliveryDate == null) {
+                    FulfillmentStatus.COMPLETED
+                } else {
+                    FulfillmentStatus.PENDING
+                }
 
                 // ۱) لایه‌ها مصرف و فاکتور با بهای قفل‌شده ثبت می‌شود (اتمیک).
-                when (val result = saleService.sale(buildSaleRequest(items, effectiveCustomer.name, notes))) {
+                val req = buildSaleRequest(items, effectiveCustomer.name, notes).copy(
+                    paidAmountOverride = if (plan.isEmpty) totalToman else immediatePaid
+                )
+                when (val result = saleService.sale(req)) {
                     is SaleResult.Rejected -> {
                         _snackbarMessage.value = result.message
                         return@launch
@@ -620,20 +696,38 @@ class PosViewModel(
                         _salePreview.value = result.preview
 
                         // ۲) سفارش برای فهرست فروش و همگام‌سازی؛ موجودی دیگر اینجا کسر نمی‌شود.
-                        val order = salesOrderRepository.processCheckout(
+                        val order = salesOrderRepository.processCheckoutWithSchedule(
                             orgId = state.activeOrgId,
                             storeId = state.activeStoreId,
                             warehouseId = state.activeWarehouseId,
                             customer = effectiveCustomer,
                             cartItems = items,
-                            paymentMethod = paymentMethod,
-                            paymentStatus = PaymentStatus.PENDING,
-                            fulfillmentStatus = FulfillmentStatus.PENDING,
+                            paymentMethod = resolvedMethod,
+                            paymentStatus = payStatus,
+                            fulfillmentStatus = fulfillment,
                             notes = notes,
                             source = channel.code,
                             applyStockChanges = false,
-                            customOrderNumber = _customInvoiceNumber.value.ifBlank { null }
+                            customOrderNumber = _customInvoiceNumber.value.ifBlank { null },
+                            paidAmount = immediatePaid.toDouble(),
+                            expectedDeliveryDate = expectedDeliveryDate,
+                            deliveredAt = if (fulfillment == FulfillmentStatus.COMPLETED) System.currentTimeMillis() else null,
+                            paymentDueDate = firstDue
                         )
+
+                        if (!plan.isEmpty && treasuryRepository != null) {
+                            treasuryRepository.recordSaleSettlement(
+                                orgId = state.activeOrgId,
+                                storeId = state.activeStoreId,
+                                orderId = order.id,
+                                orderNumber = order.orderNumber,
+                                customerId = effectiveCustomer.id,
+                                customerName = effectiveCustomer.name,
+                                totalAmount = totalToman,
+                                plan = plan,
+                                occurredAt = System.currentTimeMillis()
+                            )
+                        }
 
                         _lastCompletedOrder.value = order
                         _isCheckoutModalOpen.value = false
@@ -727,7 +821,8 @@ class PosViewModel(
         private val salesOrderRepository: SalesOrderRepository,
         private val customerRepository: CustomerRepository,
         private val saleService: SaleService,
-        private val tenantPreferences: com.braveboy.resto.data.local.datastore.TenantPreferences? = null
+        private val tenantPreferences: com.braveboy.resto.data.local.datastore.TenantPreferences? = null,
+        private val treasuryRepository: TreasuryRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -738,7 +833,8 @@ class PosViewModel(
                 salesOrderRepository,
                 customerRepository,
                 saleService,
-                tenantPreferences
+                tenantPreferences,
+                treasuryRepository
             ) as T
         }
     }

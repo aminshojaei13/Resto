@@ -28,9 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Domain
+import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Inventory
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.People
@@ -99,6 +101,12 @@ import com.braveboy.resto.ui.supplier.SupplierScreen
 import com.braveboy.resto.ui.supplier.SupplierViewModel
 import com.braveboy.resto.ui.tenant.TenantSwitcherModal
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.ui.treasury.BankAccountsScreen
+import com.braveboy.resto.ui.treasury.BankAccountsViewModel
+import com.braveboy.resto.ui.treasury.ChequesAndCreditsScreen
+import com.braveboy.resto.ui.treasury.ChequesAndCreditsViewModel
+import com.braveboy.resto.util.DueReminderNotifier
+import com.braveboy.resto.util.DueReminderScheduler
 import com.braveboy.resto.util.LocalBackupManager
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
 import kotlinx.coroutines.launch
@@ -120,6 +128,8 @@ enum class MainDestination(
     CUSTOMERS("Customers", "مشتریان", Icons.Rounded.People),
     SUPPLIERS("Suppliers", "تأمین‌کنندگان", Icons.Rounded.Domain),
     EXPENSES("Expenses", "هزینه‌های جاری", Icons.Rounded.Payments),
+    BANK_ACCOUNTS("Bank Accounts", "حساب‌ها و نقدینگی", Icons.Rounded.AccountBalance),
+    CHEQUES_CREDITS("Cheques & Credits", "چک و نسیه", Icons.Rounded.EventNote),
     SETTINGS("Settings", "تنظیمات", Icons.Rounded.Settings)
 }
 
@@ -223,6 +233,11 @@ fun MainAppScreen(
     val salesOrdersViewModel: SalesOrdersViewModel = koinViewModel()
     val dashboardViewModel: DashboardViewModel = koinViewModel()
     val reportsViewModel: ReportsViewModel = koinViewModel()
+    val bankAccountsViewModel: BankAccountsViewModel = koinViewModel()
+    val chequesAndCreditsViewModel: ChequesAndCreditsViewModel = koinViewModel()
+
+    val dueRemindersEnabled by tenantPreferences.dueRemindersEnabled.collectAsState(initial = true)
+    val dueReminderLeadDays by tenantPreferences.dueReminderLeadDays.collectAsState(initial = 1)
 
     val dashboardQuickGroups = listOf(
         DashboardQuickActionGroup(
@@ -261,6 +276,14 @@ fun MainAppScreen(
         DashboardQuickActionGroup(
             title = "مالی",
             actions = listOf(
+                DashboardQuickAction(
+                    MainDestination.BANK_ACCOUNTS.titleFa,
+                    MainDestination.BANK_ACCOUNTS.icon
+                ) { navigateTo(MainDestination.BANK_ACCOUNTS) },
+                DashboardQuickAction(
+                    MainDestination.CHEQUES_CREDITS.titleFa,
+                    MainDestination.CHEQUES_CREDITS.icon
+                ) { navigateTo(MainDestination.CHEQUES_CREDITS) },
                 DashboardQuickAction(
                     stringResource(R.string.quick_record_financial_doc),
                     Icons.Rounded.Payments
@@ -409,6 +432,7 @@ fun MainAppScreen(
                             CustomerScreen(
                                 viewModel = customerViewModel,
                                 currencyUnit = currencyUnit,
+                                onOpenChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -416,6 +440,8 @@ fun MainAppScreen(
                         MainDestination.SUPPLIERS -> {
                             SupplierScreen(
                                 viewModel = supplierViewModel,
+                                currencyUnit = currencyUnit,
+                                onOpenChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -423,6 +449,23 @@ fun MainAppScreen(
                         MainDestination.EXPENSES -> {
                             ExpensesScreen(
                                 viewModel = expensesViewModel,
+                                currencyUnit = currencyUnit,
+                                onBackClick = { navigateBack() }
+                            )
+                        }
+
+                        MainDestination.BANK_ACCOUNTS -> {
+                            BankAccountsScreen(
+                                viewModel = bankAccountsViewModel,
+                                currencyUnit = currencyUnit,
+                                onNavigateToCheques = { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                                onBackClick = { navigateBack() }
+                            )
+                        }
+
+                        MainDestination.CHEQUES_CREDITS -> {
+                            ChequesAndCreditsScreen(
+                                viewModel = chequesAndCreditsViewModel,
                                 currencyUnit = currencyUnit,
                                 onBackClick = { navigateBack() }
                             )
@@ -540,6 +583,33 @@ fun MainAppScreen(
                                 },
                                 onOpenTenantSwitcher = { isTenantSwitcherOpen = true },
                                 onBackClick = { navigateBack() },
+                                dueRemindersEnabled = dueRemindersEnabled,
+                                dueReminderLeadDays = dueReminderLeadDays,
+                                onToggleDueReminders = { enabled ->
+                                    coroutineScope.launch {
+                                        tenantPreferences.setDueRemindersEnabled(enabled)
+                                        if (enabled) {
+                                            DueReminderScheduler.scheduleDaily(context, 9)
+                                        } else {
+                                            DueReminderScheduler.cancel(context)
+                                        }
+                                    }
+                                },
+                                onChangeReminderLeadDays = { days ->
+                                    coroutineScope.launch {
+                                        tenantPreferences.setDueReminderLeadDays(days)
+                                    }
+                                },
+                                onTestReminderNow = {
+                                    coroutineScope.launch {
+                                        val count = DueReminderNotifier.checkAndNotify(context, forceNotifyEvenIfEmpty = true)
+                                        Toast.makeText(
+                                            context,
+                                            if (count > 0) "یادآور برای $count مورد ارسال شد" else "یادآور آزمایشی ارسال شد",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
                                 onLogout = {
                                     if (unsyncedCount > 0) {
                                         showUnsyncedLogoutWarningDialog = true

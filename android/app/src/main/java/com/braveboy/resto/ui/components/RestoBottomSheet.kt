@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
+import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.LocalInspectionMode
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RestoBottomSheet(
@@ -35,40 +38,75 @@ fun RestoBottomSheet(
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        shape = RestoShapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        contentWindowInsets = contentWindowInsets,
-        modifier = modifier.imePadding()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = RestoSpacing.lg, vertical = RestoSpacing.sm)
-                .verticalScroll(rememberScrollState())
-                .imePadding()
+    if (LocalInspectionMode.current) {
+        Surface(
+            shape = RestoShapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = modifier
         ) {
-            if (title != null) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (subtitle != null) {
-                    Spacer(modifier = Modifier.height(RestoSpacing.xxs))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = RestoSpacing.lg, vertical = RestoSpacing.sm)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                BottomSheetDefaults.DragHandle()
+                if (title != null) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    if (subtitle != null) {
+                        Spacer(modifier = Modifier.height(RestoSpacing.xxs))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(RestoSpacing.md))
                 }
-                Spacer(modifier = Modifier.height(RestoSpacing.md))
+                content()
             }
-            content()
+        }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            sheetState = sheetState,
+            shape = RestoShapes.extraLarge,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            dragHandle = { BottomSheetDefaults.DragHandle() },
+            contentWindowInsets = contentWindowInsets,
+            modifier = modifier.imePadding()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = RestoSpacing.lg, vertical = RestoSpacing.sm)
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+            ) {
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (subtitle != null) {
+                        Spacer(modifier = Modifier.height(RestoSpacing.xxs))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(RestoSpacing.md))
+                }
+                content()
+            }
         }
     }
 }

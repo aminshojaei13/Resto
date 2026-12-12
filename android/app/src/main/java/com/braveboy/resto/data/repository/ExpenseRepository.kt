@@ -1,11 +1,17 @@
 package com.braveboy.resto.data.repository
 
+import com.braveboy.resto.data.local.db.dao.AccountTransactionDao
 import com.braveboy.resto.data.local.db.dao.ExpenseDao
+import com.braveboy.resto.data.local.db.entity.AccountTransactionEntity
 import com.braveboy.resto.data.local.db.entity.toEntity
 import com.braveboy.resto.data.model.Expense
 import com.braveboy.resto.data.remote.RestoApiService
 import com.braveboy.resto.data.remote.NetworkModule
 import com.braveboy.resto.data.remote.dto.ExpenseDto
+import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.treasury.TransactionDirection
+import com.braveboy.resto.domain.treasury.TransactionMethod
+import com.braveboy.resto.domain.treasury.TransactionSourceType
 import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -23,7 +29,8 @@ interface ExpenseRepository {
 
 class ExpenseRepositoryImpl(
     private val expenseDao: ExpenseDao,
-    private val apiService: RestoApiService = NetworkModule.apiService
+    private val apiService: RestoApiService = NetworkModule.apiService,
+    private val txDao: AccountTransactionDao? = null
 ) : ExpenseRepository {
 
     override suspend fun refreshExpenses(orgId: String) {
@@ -70,6 +77,7 @@ class ExpenseRepositoryImpl(
     override suspend fun addExpense(expense: Expense) {
         // Save locally first for instant response
         expenseDao.insertExpense(expense.toEntity(isSynced = false))
+        syncAccountTransactionForExpense(expense)
 
         try {
             val response = withTimeoutOrNull(2000L) {
@@ -96,10 +104,48 @@ class ExpenseRepositoryImpl(
 
     override suspend fun updateExpense(expense: Expense) {
         expenseDao.insertExpense(expense.toEntity())
+        syncAccountTransactionForExpense(expense)
     }
 
     override suspend fun deleteExpense(id: String) {
         expenseDao.deleteExpense(id)
+        txDao?.getTransactionsBySourceDirect(TransactionSourceType.EXPENSE.code, id)?.forEach {
+            txDao.deleteTransactionById(it.id)
+        }
+    }
+
+    private suspend fun syncAccountTransactionForExpense(expense: Expense) {
+        val dao = txDao ?: return
+        val existing = dao.getTransactionsBySourceDirect(TransactionSourceType.EXPENSE.code, expense.id)
+        existing.forEach { dao.deleteTransactionById(it.id) }
+        val accountId = expense.accountId?.takeIf { it.isNotBlank() } ?: return
+        val amountLong = MoneyAdapter.toLong(expense.amount)
+        if (amountLong <= 0L) return
+        val method = when {
+            expense.paymentMethod.contains("نقد", ignoreCase = true) -> TransactionMethod.CASH
+            expense.paymentMethod.contains("شبا", ignoreCase = true) || expense.paymentMethod.contains("حواله", ignoreCase = true) -> TransactionMethod.TRANSFER_SHABA
+            expense.paymentMethod.contains("پوز", ignoreCase = true) || expense.paymentMethod.contains("کارتخوان", ignoreCase = true) -> TransactionMethod.POS
+            else -> TransactionMethod.CARD_TO_CARD
+        }
+        dao.insertTransaction(
+            AccountTransactionEntity(
+                id = "exp_tx_${expense.id}",
+                orgId = expense.orgId,
+                storeId = expense.storeId,
+                accountId = accountId,
+                direction = TransactionDirection.OUT.code,
+                amount = amountLong,
+                method = method.code,
+                sourceType = TransactionSourceType.EXPENSE.code,
+                sourceId = expense.id,
+                partyName = expense.category,
+                receiptRefNumber = expense.receiptRefNumber,
+                receiptImagePath = expense.receiptImagePath,
+                occurredAt = if (expense.occurredOn > 0L) expense.occurredOn else expense.createdAt,
+                note = expense.notes.ifBlank { "هزینه: ${expense.category}" },
+                createdAt = expense.createdAt
+            )
+        )
     }
 }
 

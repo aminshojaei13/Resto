@@ -56,6 +56,40 @@ interface SalesOrderRepository {
         customOrderNumber: String? = null
     ): SalesOrder
 
+    suspend fun processCheckoutWithSchedule(
+        orgId: String,
+        storeId: String,
+        warehouseId: String,
+        customer: Customer?,
+        cartItems: List<CartItem>,
+        paymentMethod: PaymentMethod,
+        notes: String = "",
+        idempotencyKey: String = UUID.randomUUID().toString(),
+        source: String = "POS",
+        paymentStatus: PaymentStatus = PaymentStatus.PENDING,
+        fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.COMPLETED,
+        applyStockChanges: Boolean = true,
+        customOrderNumber: String? = null,
+        paidAmount: Double = 0.0,
+        expectedDeliveryDate: Long? = null,
+        deliveredAt: Long? = null,
+        paymentDueDate: Long? = null
+    ): SalesOrder = processCheckout(
+        orgId = orgId,
+        storeId = storeId,
+        warehouseId = warehouseId,
+        customer = customer,
+        cartItems = cartItems,
+        paymentMethod = paymentMethod,
+        notes = notes,
+        idempotencyKey = idempotencyKey,
+        source = source,
+        paymentStatus = paymentStatus,
+        fulfillmentStatus = fulfillmentStatus,
+        applyStockChanges = applyStockChanges,
+        customOrderNumber = customOrderNumber
+    )
+
     suspend fun updateOrderStatus(
         orderId: String,
         paymentStatus: PaymentStatus? = null,
@@ -137,6 +171,40 @@ class SalesOrderRepositoryImpl(
         fulfillmentStatus: FulfillmentStatus,
         applyStockChanges: Boolean,
         customOrderNumber: String?
+    ): SalesOrder = processCheckoutWithSchedule(
+        orgId = orgId,
+        storeId = storeId,
+        warehouseId = warehouseId,
+        customer = customer,
+        cartItems = cartItems,
+        paymentMethod = paymentMethod,
+        notes = notes,
+        idempotencyKey = idempotencyKey,
+        source = source,
+        paymentStatus = paymentStatus,
+        fulfillmentStatus = fulfillmentStatus,
+        applyStockChanges = applyStockChanges,
+        customOrderNumber = customOrderNumber
+    )
+
+    override suspend fun processCheckoutWithSchedule(
+        orgId: String,
+        storeId: String,
+        warehouseId: String,
+        customer: Customer?,
+        cartItems: List<CartItem>,
+        paymentMethod: PaymentMethod,
+        notes: String,
+        idempotencyKey: String,
+        source: String,
+        paymentStatus: PaymentStatus,
+        fulfillmentStatus: FulfillmentStatus,
+        applyStockChanges: Boolean,
+        customOrderNumber: String?,
+        paidAmount: Double,
+        expectedDeliveryDate: Long?,
+        deliveredAt: Long?,
+        paymentDueDate: Long?
     ): SalesOrder {
         val validCartItems = cartItems.filter { it.productId.isNotBlank() }
         require(validCartItems.isNotEmpty()) { "Cart contains no valid products for checkout" }
@@ -229,9 +297,13 @@ class SalesOrderRepositoryImpl(
             discountAmount = discountAmount,
             taxAmount = taxAmount,
             totalAmount = totalAmount,
+            paidAmount = paidAmount,
             paymentMethod = paymentMethod,
             paymentStatus = remoteOrder?.paymentStatus?.let { runCatching { PaymentStatus.valueOf(it.uppercase()) }.getOrNull() } ?: paymentStatus,
             fulfillmentStatus = remoteOrder?.fulfillmentStatus?.let { parseApiFulfillmentStatus(it) } ?: fulfillmentStatus,
+            expectedDeliveryDate = expectedDeliveryDate,
+            deliveredAt = deliveredAt ?: if (fulfillmentStatus == FulfillmentStatus.COMPLETED) System.currentTimeMillis() else null,
+            paymentDueDate = paymentDueDate,
             notes = notes,
             createdAt = System.currentTimeMillis()
         )
@@ -288,9 +360,16 @@ class SalesOrderRepositoryImpl(
         fulfillmentStatus: FulfillmentStatus?
     ) {
         val entity = salesOrderDao.getOrderByIdDirect(orderId) ?: return
+        val newFulfillment = fulfillmentStatus ?: entity.fulfillmentStatus
+        val newDeliveredAt = if (newFulfillment == FulfillmentStatus.COMPLETED && entity.deliveredAt == null) {
+            System.currentTimeMillis()
+        } else {
+            entity.deliveredAt
+        }
         val updated = entity.copy(
             paymentStatus = paymentStatus ?: entity.paymentStatus,
-            fulfillmentStatus = fulfillmentStatus ?: entity.fulfillmentStatus
+            fulfillmentStatus = newFulfillment,
+            deliveredAt = newDeliveredAt
         )
         salesOrderDao.insertSalesOrder(updated)
     }

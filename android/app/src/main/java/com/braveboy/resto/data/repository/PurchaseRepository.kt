@@ -32,6 +32,38 @@ interface PurchaseRepository {
         supplierName: String,
         items: List<PurchaseItem>
     )
+    suspend fun createPurchaseWithDetails(
+        orgId: String,
+        storeId: String,
+        warehouseId: String,
+        supplierId: String,
+        supplierName: String,
+        items: List<PurchaseItem>,
+        occurredAt: Long = System.currentTimeMillis(),
+        expectedDeliveryDate: Long? = null,
+        paymentDueDate: Long? = null,
+        paidAmount: Double = 0.0,
+        paymentStatus: String = "UNPAID",
+        notes: String = ""
+    ): Purchase {
+        createPurchase(orgId, storeId, warehouseId, supplierId, supplierName, items)
+        return Purchase(
+            purchaseNumber = "PO-${occurredAt.toString().takeLast(6)}",
+            orgId = orgId,
+            storeId = storeId,
+            warehouseId = warehouseId,
+            supplierId = supplierId,
+            supplierName = supplierName,
+            items = items,
+            totalAmount = items.sumOf { it.totalCost },
+            paidAmount = paidAmount,
+            paymentStatus = paymentStatus,
+            expectedDeliveryDate = expectedDeliveryDate,
+            paymentDueDate = paymentDueDate,
+            notes = notes,
+            createdAt = occurredAt
+        )
+    }
     suspend fun receivePurchase(purchase: Purchase): PurchaseReceiveResult
     suspend fun rejectPurchase(purchaseId: String): PurchaseMutationResult
     suspend fun deletePurchase(purchaseId: String): PurchaseMutationResult
@@ -117,6 +149,30 @@ class PurchaseRepositoryImpl(
         supplierName: String,
         items: List<PurchaseItem>
     ) {
+        createPurchaseWithDetails(
+            orgId = orgId,
+            storeId = storeId,
+            warehouseId = warehouseId,
+            supplierId = supplierId,
+            supplierName = supplierName,
+            items = items
+        )
+    }
+
+    override suspend fun createPurchaseWithDetails(
+        orgId: String,
+        storeId: String,
+        warehouseId: String,
+        supplierId: String,
+        supplierName: String,
+        items: List<PurchaseItem>,
+        occurredAt: Long,
+        expectedDeliveryDate: Long?,
+        paymentDueDate: Long?,
+        paidAmount: Double,
+        paymentStatus: String,
+        notes: String
+    ): Purchase {
         val totalAmount = items.sumOf { it.totalCost }
         val purchaseNumber = "PO-${System.currentTimeMillis().toString().takeLast(6)}"
         val finalSupplierName = supplierName.ifBlank { "فروشنده بی‌نام" }
@@ -130,8 +186,13 @@ class PurchaseRepositoryImpl(
             supplierName = finalSupplierName,
             items = items,
             totalAmount = totalAmount,
+            paidAmount = paidAmount,
             status = "ORDERED",
-            paymentStatus = "UNPAID"
+            paymentStatus = paymentStatus,
+            expectedDeliveryDate = expectedDeliveryDate,
+            paymentDueDate = paymentDueDate,
+            notes = notes,
+            createdAt = occurredAt
         )
 
         // Save locally first for instant UI response
@@ -161,6 +222,7 @@ class PurchaseRepositoryImpl(
         } catch (_: Exception) {
             // SyncManager will handle background push
         }
+        return purchase
     }
 
     /**
@@ -297,7 +359,7 @@ class PurchaseRepositoryImpl(
                 productDao.insertProducts(updatedProducts)
 
                 purchaseDao.insertPurchase(
-                    stored.copy(status = "RECEIVED", items = items, isSynced = false)
+                    stored.copy(status = "RECEIVED", items = items, deliveredAt = now, isSynced = false)
                 )
 
                 val ledgerEntry = com.braveboy.resto.data.model.LedgerEntry(

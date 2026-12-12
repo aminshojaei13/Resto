@@ -3,6 +3,9 @@ package com.braveboy.resto.ui.orders
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.braveboy.resto.data.model.Cheque
+import com.braveboy.resto.data.model.CreditDebt
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.FulfillmentStatus
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
@@ -10,6 +13,8 @@ import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.SalesOrderRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.repository.TreasuryRepository
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -25,7 +30,8 @@ import kotlinx.coroutines.flow.firstOrNull
 
 class SalesOrdersViewModel(
     tenantRepository: TenantRepository,
-    private val salesOrderRepository: SalesOrderRepository
+    private val salesOrderRepository: SalesOrderRepository,
+    private val treasuryRepository: TreasuryRepository? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -33,6 +39,24 @@ class SalesOrdersViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TenantState()
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val accounts: StateFlow<List<FinancialAccountWithBalance>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getAccountsWithBalances(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val cheques: StateFlow<List<Cheque>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getCheques(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val creditDebts: StateFlow<List<CreditDebt>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getCreditDebts(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -203,6 +227,44 @@ class SalesOrdersViewModel(
                 }
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در تایید پرداخت: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun confirmOrderSettlement(
+        orderId: String,
+        plan: PaymentSplitPlan,
+        notes: String
+    ) {
+        if (plan.isEmpty) return
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val state = tenantState.value
+                treasuryRepository?.settleSaleOrderAddition(
+                    orgId = state.activeOrgId,
+                    storeId = state.activeStoreId,
+                    orderId = orderId,
+                    plan = plan,
+                    occurredAt = System.currentTimeMillis()
+                )
+                if (notes.isNotBlank()) {
+                    val current = _selectedOrderForDetail.value
+                    if (current != null && current.id == orderId) {
+                        val refNote = plan.immediatePayments.firstOrNull()?.receiptRefNumber?.takeIf { it.isNotBlank() }
+                        salesOrderRepository.confirmOrderPayment(
+                            orderId = orderId,
+                            paymentMethod = current.paymentMethod,
+                            referenceNumber = refNote ?: "ثبت‌خزانه",
+                            notes = notes
+                        )
+                    }
+                }
+                _snackbarMessage.value = "تسویه سفارش ثبت و در حساب‌ها اعمال شد"
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در ثبت تسویه: ${e.localizedMessage}"
             } finally {
                 _isSaving.value = false
             }

@@ -8,6 +8,9 @@ import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.CustomerRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.repository.TreasuryRepository
+import com.braveboy.resto.domain.treasury.PartyFinancialSummary
+import com.braveboy.resto.domain.treasury.PartyType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +25,8 @@ import kotlinx.coroutines.flow.firstOrNull
 
 class CustomerViewModel(
     tenantRepository: TenantRepository,
-    private val customerRepository: CustomerRepository
+    private val customerRepository: CustomerRepository,
+    private val treasuryRepository: TreasuryRepository? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -80,6 +84,23 @@ class CustomerViewModel(
 
     private val _selectedCustomerForDetail = MutableStateFlow<Customer?>(null)
     val selectedCustomerForDetail: StateFlow<Customer?> = _selectedCustomerForDetail.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedCustomerSummary: StateFlow<PartyFinancialSummary> = combine(
+        tenantState,
+        _selectedCustomerForDetail
+    ) { state, cust -> state.activeOrgId to cust?.id }
+        .flatMapLatest { (orgId, custId) ->
+            if (orgId.isNotBlank() && !custId.isNullOrBlank() && treasuryRepository != null) {
+                treasuryRepository.getPartySummary(orgId, PartyType.CUSTOMER, custId)
+            } else {
+                kotlinx.coroutines.flow.flowOf(PartyFinancialSummary())
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = PartyFinancialSummary()
+        )
 
     private val _selectedCustomerForEdit = MutableStateFlow<Customer?>(null)
     val selectedCustomerForEdit: StateFlow<Customer?> = _selectedCustomerForEdit.asStateFlow()

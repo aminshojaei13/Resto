@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.braveboy.resto.data.model.Expense
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.LedgerCategory
 import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
@@ -11,6 +12,7 @@ import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.repository.ExpenseRepository
 import com.braveboy.resto.data.repository.LedgerRepository
 import com.braveboy.resto.data.repository.TenantRepository
+import com.braveboy.resto.data.repository.TreasuryRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,7 +30,8 @@ import kotlinx.coroutines.flow.firstOrNull
 class ExpensesViewModel(
     tenantRepository: TenantRepository,
     private val expenseRepository: ExpenseRepository,
-    private val ledgerRepository: LedgerRepository? = null
+    private val ledgerRepository: LedgerRepository? = null,
+    private val treasuryRepository: TreasuryRepository? = null
 ) : ViewModel() {
 
     val tenantState: StateFlow<TenantState> = tenantRepository.getTenantState().stateIn(
@@ -36,6 +39,12 @@ class ExpensesViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TenantState()
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val accounts: StateFlow<List<FinancialAccountWithBalance>> = tenantState.flatMapLatest { state ->
+        treasuryRepository?.getAccountsWithBalances(state.activeOrgId)
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -136,7 +145,10 @@ class ExpensesViewModel(
         amount: Double,
         occurredOn: Long,
         paymentMethod: String,
-        notes: String
+        notes: String,
+        accountId: String? = null,
+        receiptRefNumber: String = "",
+        receiptImagePath: String? = null
     ) {
         viewModelScope.launch {
             _isSaving.value = true
@@ -148,6 +160,9 @@ class ExpensesViewModel(
                     category = category,
                     amount = amount,
                     paymentMethod = paymentMethod,
+                    accountId = accountId,
+                    receiptRefNumber = receiptRefNumber,
+                    receiptImagePath = receiptImagePath,
                     date = PersianFormatter.formatShamsiDate(occurredOn),
                     occurredOn = occurredOn,
                     notes = notes,
@@ -164,7 +179,10 @@ class ExpensesViewModel(
                         type = LedgerType.DEBIT,
                         category = LedgerCategory.EXPENSE,
                         amount = amount,
-                        description = if (notes.isNotBlank()) "$category - $notes" else category
+                        description = if (notes.isNotBlank()) "$category - $notes" else category,
+                        accountId = accountId,
+                        receiptRefNumber = receiptRefNumber,
+                        receiptImagePath = receiptImagePath
                     )
                     ledgerRepository.recordEntry(ledgerEntry)
                 }

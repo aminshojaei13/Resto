@@ -4,8 +4,12 @@ import android.content.Context
 import android.net.Uri
 import com.braveboy.resto.data.local.datastore.TenantPreferences
 import com.braveboy.resto.data.local.db.AppDatabase
+import com.braveboy.resto.data.local.db.entity.AccountTransactionEntity
+import com.braveboy.resto.data.local.db.entity.ChequeEntity
+import com.braveboy.resto.data.local.db.entity.CreditDebtEntity
 import com.braveboy.resto.data.local.db.entity.CustomerEntity
 import com.braveboy.resto.data.local.db.entity.ExpenseEntity
+import com.braveboy.resto.data.local.db.entity.FinancialAccountEntity
 import com.braveboy.resto.data.local.db.entity.LedgerEntryEntity
 import com.braveboy.resto.data.local.db.entity.OrganizationEntity
 import com.braveboy.resto.data.local.db.entity.ProductEntity
@@ -43,7 +47,10 @@ data class BackupRestoreSummary(
     val suppliersCount: Int = 0,
     val purchasesCount: Int = 0,
     val expensesCount: Int = 0,
-    val ledgerEntriesCount: Int = 0
+    val ledgerEntriesCount: Int = 0,
+    val financialAccountsCount: Int = 0,
+    val chequesCount: Int = 0,
+    val creditDebtsCount: Int = 0
 )
 
 object LocalBackupManager {
@@ -161,9 +168,13 @@ object LocalBackupManager {
                             put("discountAmount", o.discountAmount)
                             put("taxAmount", o.taxAmount)
                             put("totalAmount", o.totalAmount)
+                            put("paidAmount", o.paidAmount)
                             put("paymentMethod", o.paymentMethod.name)
                             put("paymentStatus", o.paymentStatus.name)
                             put("fulfillmentStatus", o.fulfillmentStatus.name)
+                            put("expectedDeliveryDate", o.expectedDeliveryDate ?: 0L)
+                            put("deliveredAt", o.deliveredAt ?: 0L)
+                            put("paymentDueDate", o.paymentDueDate ?: 0L)
                             put("notes", o.notes)
                             put("createdAt", o.createdAt)
                             put("isSynced", o.isSynced)
@@ -236,8 +247,13 @@ object LocalBackupManager {
                             put("supplierId", p.supplierId)
                             put("supplierName", p.supplierName)
                             put("totalAmount", p.totalAmount)
+                            put("paidAmount", p.paidAmount)
                             put("status", p.status)
                             put("paymentStatus", p.paymentStatus)
+                            put("expectedDeliveryDate", p.expectedDeliveryDate ?: 0L)
+                            put("deliveredAt", p.deliveredAt ?: 0L)
+                            put("paymentDueDate", p.paymentDueDate ?: 0L)
+                            put("notes", p.notes)
                             put("createdAt", p.createdAt)
                             put("isSynced", p.isSynced)
 
@@ -269,7 +285,11 @@ object LocalBackupManager {
                             put("category", e.category)
                             put("amount", e.amount)
                             put("paymentMethod", e.paymentMethod)
+                            put("accountId", e.accountId.orEmpty())
+                            put("receiptRefNumber", e.receiptRefNumber)
+                            put("receiptImagePath", e.receiptImagePath.orEmpty())
                             put("date", e.date)
+                            put("occurredOn", e.occurredOn)
                             put("notes", e.notes)
                             put("userId", e.userId.orEmpty())
                             put("createdAt", e.createdAt)
@@ -292,7 +312,124 @@ object LocalBackupManager {
                             put("amount", l.amount)
                             put("category", l.category.name)
                             put("referenceId", l.referenceId.orEmpty())
+                            put("accountId", l.accountId.orEmpty())
+                            put("receiptRefNumber", l.receiptRefNumber)
+                            put("receiptImagePath", l.receiptImagePath.orEmpty())
                             put("createdAt", l.createdAt)
+                        })
+                    }
+                })
+
+                // Financial Accounts
+                val financialAccounts = database.financialAccountDao().getAllAccountsDirect()
+                put("financialAccounts", JSONArray().apply {
+                    financialAccounts.forEach { a ->
+                        put(JSONObject().apply {
+                            put("id", a.id)
+                            put("orgId", a.orgId)
+                            put("storeId", a.storeId)
+                            put("type", a.type)
+                            put("title", a.title)
+                            put("bankName", a.bankName)
+                            put("ownerName", a.ownerName)
+                            put("cardNumber", a.cardNumber)
+                            put("iban", a.iban)
+                            put("accountNumber", a.accountNumber)
+                            put("initialBalance", a.initialBalance)
+                            put("initialBalanceDate", a.initialBalanceDate)
+                            put("isDefault", a.isDefault)
+                            put("isActive", a.isActive)
+                            put("note", a.note)
+                            put("createdAt", a.createdAt)
+                        })
+                    }
+                })
+
+                // Account Transactions
+                val accountTransactions = database.accountTransactionDao().getAllTransactionsDirect()
+                put("accountTransactions", JSONArray().apply {
+                    accountTransactions.forEach { t ->
+                        put(JSONObject().apply {
+                            put("id", t.id)
+                            put("orgId", t.orgId)
+                            put("storeId", t.storeId)
+                            put("accountId", t.accountId)
+                            put("relatedAccountId", t.relatedAccountId.orEmpty())
+                            put("direction", t.direction)
+                            put("amount", t.amount)
+                            put("method", t.method)
+                            put("sourceType", t.sourceType)
+                            put("sourceId", t.sourceId.orEmpty())
+                            put("partyType", t.partyType.orEmpty())
+                            put("partyId", t.partyId.orEmpty())
+                            put("partyName", t.partyName)
+                            put("receiptRefNumber", t.receiptRefNumber)
+                            put("receiptImagePath", t.receiptImagePath.orEmpty())
+                            put("occurredAt", t.occurredAt)
+                            put("note", t.note)
+                            put("createdAt", t.createdAt)
+                        })
+                    }
+                })
+
+                // Cheques
+                val cheques = database.chequeDao().getAllChequesDirect()
+                put("cheques", JSONArray().apply {
+                    cheques.forEach { c ->
+                        put(JSONObject().apply {
+                            put("id", c.id)
+                            put("orgId", c.orgId)
+                            put("storeId", c.storeId)
+                            put("direction", c.direction)
+                            put("chequeNumber", c.chequeNumber)
+                            put("sayadId", c.sayadId)
+                            put("issuerBankName", c.issuerBankName)
+                            put("bankAccountId", c.bankAccountId.orEmpty())
+                            put("partyType", c.partyType)
+                            put("partyId", c.partyId)
+                            put("partyName", c.partyName)
+                            put("refType", c.refType)
+                            put("refId", c.refId.orEmpty())
+                            put("refNumber", c.refNumber)
+                            put("amount", c.amount)
+                            put("issueDate", c.issueDate)
+                            put("dueDate", c.dueDate)
+                            put("status", c.status)
+                            put("endorsedToPartyId", c.endorsedToPartyId.orEmpty())
+                            put("endorsedToPartyName", c.endorsedToPartyName.orEmpty())
+                            put("endorsedRefId", c.endorsedRefId.orEmpty())
+                            put("imagePath", c.imagePath.orEmpty())
+                            put("clearedAt", c.clearedAt ?: 0L)
+                            put("clearedTransactionId", c.clearedTransactionId.orEmpty())
+                            put("note", c.note)
+                            put("createdAt", c.createdAt)
+                        })
+                    }
+                })
+
+                // Credit Debts
+                val creditDebts = database.creditDebtDao().getAllDebtsDirect()
+                put("creditDebts", JSONArray().apply {
+                    creditDebts.forEach { d ->
+                        put(JSONObject().apply {
+                            put("id", d.id)
+                            put("orgId", d.orgId)
+                            put("storeId", d.storeId)
+                            put("direction", d.direction)
+                            put("partyType", d.partyType)
+                            put("partyId", d.partyId)
+                            put("partyName", d.partyName)
+                            put("refType", d.refType)
+                            put("refId", d.refId)
+                            put("refNumber", d.refNumber)
+                            put("installmentLabel", d.installmentLabel)
+                            put("totalAmount", d.totalAmount)
+                            put("paidAmount", d.paidAmount)
+                            put("dueDate", d.dueDate)
+                            put("status", d.status)
+                            put("note", d.note)
+                            put("createdAt", d.createdAt)
+                            put("settledAt", d.settledAt ?: 0L)
                         })
                     }
                 })
@@ -412,6 +549,9 @@ object LocalBackupManager {
             var purchasesRestored = 0
             var expensesRestored = 0
             var ledgerEntriesRestored = 0
+            var financialAccountsRestored = 0
+            var chequesRestored = 0
+            var creditDebtsRestored = 0
 
             // Organizations
             if (rootObj.has("organizations")) {
@@ -565,9 +705,13 @@ object LocalBackupManager {
                             discountAmount = o.optDouble("discountAmount", 0.0),
                             taxAmount = o.optDouble("taxAmount", 0.0),
                             totalAmount = o.optDouble("totalAmount", 0.0),
+                            paidAmount = o.optDouble("paidAmount", 0.0),
                             paymentMethod = try { PaymentMethod.valueOf(o.optString("paymentMethod", "CASH")) } catch (_: Exception) { PaymentMethod.CASH },
                             paymentStatus = try { PaymentStatus.valueOf(o.optString("paymentStatus", "PENDING")) } catch (_: Exception) { PaymentStatus.PENDING },
                             fulfillmentStatus = try { FulfillmentStatus.valueOf(o.optString("fulfillmentStatus", "PENDING")) } catch (_: Exception) { FulfillmentStatus.PENDING },
+                            expectedDeliveryDate = o.optLong("expectedDeliveryDate", 0L).takeIf { it > 0L },
+                            deliveredAt = o.optLong("deliveredAt", 0L).takeIf { it > 0L },
+                            paymentDueDate = o.optLong("paymentDueDate", 0L).takeIf { it > 0L },
                             notes = o.optString("notes"),
                             createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                             isSynced = o.optBoolean("isSynced", false)
@@ -668,8 +812,13 @@ object LocalBackupManager {
                             supplierName = p.optString("supplierName"),
                             items = purchaseItemsList,
                             totalAmount = p.optDouble("totalAmount", 0.0),
+                            paidAmount = p.optDouble("paidAmount", 0.0),
                             status = p.optString("status", "COMPLETED"),
                             paymentStatus = p.optString("paymentStatus", "PAID"),
+                            expectedDeliveryDate = p.optLong("expectedDeliveryDate", 0L).takeIf { it > 0L },
+                            deliveredAt = p.optLong("deliveredAt", 0L).takeIf { it > 0L },
+                            paymentDueDate = p.optLong("paymentDueDate", 0L).takeIf { it > 0L },
+                            notes = p.optString("notes"),
                             createdAt = p.optLong("createdAt", System.currentTimeMillis()),
                             isSynced = p.optBoolean("isSynced", false)
                         )
@@ -695,7 +844,11 @@ object LocalBackupManager {
                             category = e.optString("category"),
                             amount = e.optDouble("amount", 0.0),
                             paymentMethod = e.optString("paymentMethod", "CASH"),
+                            accountId = e.optString("accountId").ifBlank { null },
+                            receiptRefNumber = e.optString("receiptRefNumber"),
+                            receiptImagePath = e.optString("receiptImagePath").ifBlank { null },
                             date = e.optString("date"),
+                            occurredOn = e.optLong("occurredOn", 0L),
                             notes = e.optString("notes"),
                             userId = e.optString("userId").ifBlank { null },
                             createdAt = e.optLong("createdAt", System.currentTimeMillis()),
@@ -726,6 +879,9 @@ object LocalBackupManager {
                             amount = l.optDouble("amount", 0.0),
                             description = l.optString("description"),
                             referenceId = l.optString("referenceId").ifBlank { null },
+                            accountId = l.optString("accountId").ifBlank { null },
+                            receiptRefNumber = l.optString("receiptRefNumber"),
+                            receiptImagePath = l.optString("receiptImagePath").ifBlank { null },
                             createdAt = l.optLong("createdAt", System.currentTimeMillis())
                         )
                     )
@@ -733,6 +889,151 @@ object LocalBackupManager {
                 if (ledgerEntities.isNotEmpty()) {
                     database.ledgerDao().insertLedgerEntries(ledgerEntities)
                     ledgerEntriesRestored = ledgerEntities.size
+                }
+            }
+
+            // Financial Accounts
+            if (rootObj.has("financialAccounts")) {
+                val arr = rootObj.getJSONArray("financialAccounts")
+                val list = mutableListOf<FinancialAccountEntity>()
+                for (i in 0 until arr.length()) {
+                    val a = arr.getJSONObject(i)
+                    list.add(
+                        FinancialAccountEntity(
+                            id = a.optString("id"),
+                            orgId = a.optString("orgId").ifBlank { targetOrgId },
+                            storeId = a.optString("storeId").ifBlank { targetStoreId },
+                            type = a.optString("type", "BANK"),
+                            title = a.optString("title"),
+                            bankName = a.optString("bankName"),
+                            ownerName = a.optString("ownerName"),
+                            cardNumber = a.optString("cardNumber"),
+                            iban = a.optString("iban"),
+                            accountNumber = a.optString("accountNumber"),
+                            initialBalance = a.optLong("initialBalance", 0L),
+                            initialBalanceDate = a.optLong("initialBalanceDate", 0L),
+                            isDefault = a.optBoolean("isDefault", false),
+                            isActive = a.optBoolean("isActive", true),
+                            note = a.optString("note"),
+                            createdAt = a.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) {
+                    database.financialAccountDao().insertAccounts(list)
+                    financialAccountsRestored = list.size
+                }
+            }
+
+            // Account Transactions
+            if (rootObj.has("accountTransactions")) {
+                val arr = rootObj.getJSONArray("accountTransactions")
+                val list = mutableListOf<AccountTransactionEntity>()
+                for (i in 0 until arr.length()) {
+                    val t = arr.getJSONObject(i)
+                    list.add(
+                        AccountTransactionEntity(
+                            id = t.optString("id"),
+                            orgId = t.optString("orgId").ifBlank { targetOrgId },
+                            storeId = t.optString("storeId").ifBlank { targetStoreId },
+                            accountId = t.optString("accountId"),
+                            relatedAccountId = t.optString("relatedAccountId").ifBlank { null },
+                            direction = t.optString("direction", "IN"),
+                            amount = t.optLong("amount", 0L),
+                            method = t.optString("method", "CARD_TO_CARD"),
+                            sourceType = t.optString("sourceType", "MANUAL"),
+                            sourceId = t.optString("sourceId").ifBlank { null },
+                            partyType = t.optString("partyType").ifBlank { null },
+                            partyId = t.optString("partyId").ifBlank { null },
+                            partyName = t.optString("partyName"),
+                            receiptRefNumber = t.optString("receiptRefNumber"),
+                            receiptImagePath = t.optString("receiptImagePath").ifBlank { null },
+                            occurredAt = t.optLong("occurredAt", System.currentTimeMillis()),
+                            note = t.optString("note"),
+                            createdAt = t.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) {
+                    database.accountTransactionDao().insertTransactions(list)
+                }
+            }
+
+            // Cheques
+            if (rootObj.has("cheques")) {
+                val arr = rootObj.getJSONArray("cheques")
+                val list = mutableListOf<ChequeEntity>()
+                for (i in 0 until arr.length()) {
+                    val c = arr.getJSONObject(i)
+                    list.add(
+                        ChequeEntity(
+                            id = c.optString("id"),
+                            orgId = c.optString("orgId").ifBlank { targetOrgId },
+                            storeId = c.optString("storeId").ifBlank { targetStoreId },
+                            direction = c.optString("direction", "RECEIVABLE"),
+                            chequeNumber = c.optString("chequeNumber"),
+                            sayadId = c.optString("sayadId"),
+                            issuerBankName = c.optString("issuerBankName"),
+                            bankAccountId = c.optString("bankAccountId").ifBlank { null },
+                            partyType = c.optString("partyType", "OTHER"),
+                            partyId = c.optString("partyId"),
+                            partyName = c.optString("partyName"),
+                            refType = c.optString("refType", "MANUAL"),
+                            refId = c.optString("refId").ifBlank { null },
+                            refNumber = c.optString("refNumber"),
+                            amount = c.optLong("amount", 0L),
+                            issueDate = c.optLong("issueDate", System.currentTimeMillis()),
+                            dueDate = c.optLong("dueDate", System.currentTimeMillis()),
+                            status = c.optString("status", "PENDING"),
+                            endorsedToPartyId = c.optString("endorsedToPartyId").ifBlank { null },
+                            endorsedToPartyName = c.optString("endorsedToPartyName").ifBlank { null },
+                            endorsedRefId = c.optString("endorsedRefId").ifBlank { null },
+                            imagePath = c.optString("imagePath").ifBlank { null },
+                            clearedAt = c.optLong("clearedAt", 0L).takeIf { it > 0L },
+                            clearedTransactionId = c.optString("clearedTransactionId").ifBlank { null },
+                            note = c.optString("note"),
+                            createdAt = c.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) {
+                    database.chequeDao().insertCheques(list)
+                    chequesRestored = list.size
+                }
+            }
+
+            // Credit Debts
+            if (rootObj.has("creditDebts")) {
+                val arr = rootObj.getJSONArray("creditDebts")
+                val list = mutableListOf<CreditDebtEntity>()
+                for (i in 0 until arr.length()) {
+                    val d = arr.getJSONObject(i)
+                    list.add(
+                        CreditDebtEntity(
+                            id = d.optString("id"),
+                            orgId = d.optString("orgId").ifBlank { targetOrgId },
+                            storeId = d.optString("storeId").ifBlank { targetStoreId },
+                            direction = d.optString("direction", "RECEIVABLE"),
+                            partyType = d.optString("partyType", "CUSTOMER"),
+                            partyId = d.optString("partyId"),
+                            partyName = d.optString("partyName"),
+                            refType = d.optString("refType", "MANUAL"),
+                            refId = d.optString("refId"),
+                            refNumber = d.optString("refNumber"),
+                            installmentLabel = d.optString("installmentLabel"),
+                            totalAmount = d.optLong("totalAmount", 0L),
+                            paidAmount = d.optLong("paidAmount", 0L),
+                            dueDate = d.optLong("dueDate", System.currentTimeMillis()),
+                            status = d.optString("status", "OPEN"),
+                            note = d.optString("note"),
+                            createdAt = d.optLong("createdAt", System.currentTimeMillis()),
+                            settledAt = d.optLong("settledAt", 0L).takeIf { it > 0L }
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) {
+                    database.creditDebtDao().insertDebts(list)
+                    creditDebtsRestored = list.size
                 }
             }
 
@@ -752,7 +1053,10 @@ object LocalBackupManager {
                     suppliersCount = suppliersRestored,
                     purchasesCount = purchasesRestored,
                     expensesCount = expensesRestored,
-                    ledgerEntriesCount = ledgerEntriesRestored
+                    ledgerEntriesCount = ledgerEntriesRestored,
+                    financialAccountsCount = financialAccountsRestored,
+                    chequesCount = chequesRestored,
+                    creditDebtsCount = creditDebtsRestored
                 )
             )
         } catch (e: Exception) {

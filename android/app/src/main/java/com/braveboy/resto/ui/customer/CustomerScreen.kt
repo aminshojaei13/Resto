@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
+import com.braveboy.resto.domain.treasury.PartyFinancialSummary
 import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.data.model.Customer
 import com.braveboy.resto.ui.components.RestoBottomSheet
@@ -75,6 +76,7 @@ fun CustomerScreen(
     viewModel: CustomerViewModel,
     modifier: Modifier = Modifier,
     currencyUnit: String = "تومان",
+    onOpenChequesAndCredits: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val customers by viewModel.customers.collectAsState()
@@ -82,6 +84,7 @@ fun CustomerScreen(
     val isAddCustomerDialogOpen by viewModel.isAddCustomerDialogOpen.collectAsState()
     val selectedCustomerForEdit by viewModel.selectedCustomerForEdit.collectAsState()
     val selectedCustomerForDetail by viewModel.selectedCustomerForDetail.collectAsState()
+    val selectedCustomerSummary by viewModel.selectedCustomerSummary.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
@@ -202,7 +205,12 @@ fun CustomerScreen(
     selectedCustomerForDetail?.let { customer ->
         CustomerDetailSheet(
             customer = customer,
+            summary = selectedCustomerSummary,
             currencyUnit = currencyUnit,
+            onOpenChequesAndCredits = {
+                viewModel.selectCustomerForDetail(null)
+                onOpenChequesAndCredits()
+            },
             onEditClick = {
                 viewModel.selectCustomerForDetail(null)
                 viewModel.openEditCustomer(customer)
@@ -469,7 +477,9 @@ fun CustomerFormDialog(
 @Composable
 fun CustomerDetailSheet(
     customer: Customer,
+    summary: PartyFinancialSummary = PartyFinancialSummary(),
     currencyUnit: String,
+    onOpenChequesAndCredits: () -> Unit = {},
     onEditClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -519,6 +529,53 @@ fun CustomerDetailSheet(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+            }
+
+            if (summary.totalInvoiced > 0L || summary.totalExposure > 0L) {
+                RestoCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "خلاصه حساب دفتری و چک‌ها",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("مانده نسیه باز:", fontSize = 12.sp)
+                            Text(
+                                "${PersianFormatter.formatTomans(summary.openCredit.toDouble())} $currencyUnit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (summary.openCredit > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("چک‌های در جریان:", fontSize = 12.sp)
+                            Text(
+                                "${PersianFormatter.formatTomans(summary.chequesPending.toDouble())} $currencyUnit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (summary.chequesBounced > 0L) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("چک برگشتی:", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                                Text(
+                                    "${PersianFormatter.formatTomans(summary.chequesBounced.toDouble())} $currencyUnit",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        RestoButton(
+                            text = "مدیریت چک‌ها و تسویه نسیه",
+                            onClick = onOpenChequesAndCredits,
+                            variant = RestoButtonVariant.Outlined,
+                            compact = true,
+                            fullWidth = true
                         )
                     }
                 }

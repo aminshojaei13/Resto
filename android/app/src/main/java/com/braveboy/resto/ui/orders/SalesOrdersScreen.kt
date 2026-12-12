@@ -46,11 +46,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.mock.MockDataArchive
+import com.braveboy.resto.data.model.Cheque
+import com.braveboy.resto.data.model.CreditDebt
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.FulfillmentStatus
 import com.braveboy.resto.data.model.OrderItem
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
+import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
+import com.braveboy.resto.ui.components.PaymentSplitEditor
+import com.braveboy.resto.ui.components.SettlementMode
 import androidx.compose.material3.FilterChip
 import com.braveboy.resto.ui.components.PersianDatePickerDialog
 import com.braveboy.resto.ui.components.RestoBadge
@@ -88,6 +95,9 @@ fun SalesOrdersScreen(
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val cheques by viewModel.cheques.collectAsState()
+    val creditDebts by viewModel.creditDebts.collectAsState()
 
     var isDatePickerOpen by remember { mutableStateOf(false) }
 
@@ -122,6 +132,10 @@ fun SalesOrdersScreen(
         onSelectOrderForDetail = viewModel::selectOrderForDetail,
         onUpdateOrderStatus = viewModel::updateOrderStatus,
         onConfirmPaymentClick = viewModel::confirmOrderPayment,
+        accounts = accounts,
+        cheques = cheques,
+        creditDebts = creditDebts,
+        onConfirmSettlement = viewModel::confirmOrderSettlement,
         onClearSnackbarMessage = viewModel::clearSnackbarMessage,
         onNewOrderClick = onNewOrderClick,
         onBackClick = onBackClick,
@@ -151,6 +165,10 @@ fun SalesOrdersScreenContent(
     onSelectOrderForDetail: (SalesOrder?) -> Unit,
     onUpdateOrderStatus: (orderId: String, paymentStatus: PaymentStatus?, fulfillmentStatus: FulfillmentStatus?) -> Unit,
     onConfirmPaymentClick: (orderId: String, paymentMethod: PaymentMethod, refNumber: String, notes: String) -> Unit = { _, _, _, _ -> },
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
+    cheques: List<Cheque> = emptyList(),
+    creditDebts: List<CreditDebt> = emptyList(),
+    onConfirmSettlement: ((orderId: String, plan: PaymentSplitPlan, notes: String) -> Unit)? = null,
     onClearSnackbarMessage: () -> Unit,
     onNewOrderClick: () -> Unit = {},
     onBackClick: () -> Unit = {}
@@ -368,8 +386,12 @@ fun SalesOrdersScreenContent(
 
     // ORDER DETAIL BOTTOM SHEET
     selectedOrderForDetail?.let { order ->
+        val orderCheques = cheques.filter { it.refType == "SALE_ORDER" && it.refId == order.id }
+        val orderDebts = creditDebts.filter { it.refType == "SALE_ORDER" && it.refId == order.id }
         OrderDetailSheet(
             order = order,
+            orderCheques = orderCheques,
+            orderDebts = orderDebts,
             currencyUnit = currencyUnit,
             isSaving = isSaving,
             onUpdateStatus = onUpdateOrderStatus,
@@ -382,12 +404,17 @@ fun SalesOrdersScreenContent(
     orderToConfirmPayment?.let { order ->
         ConfirmPaymentDialog(
             order = order,
+            accounts = accounts,
             currencyUnit = currencyUnit,
             confirmLoading = isSaving,
             onSubmit = { method, refNum, notes ->
                 onConfirmPaymentClick(order.id, method, refNum, notes)
                 orderToConfirmPayment = null
             },
+            onSubmitSettlement = if (onConfirmSettlement != null) { plan, notes ->
+                onConfirmSettlement(order.id, plan, notes)
+                orderToConfirmPayment = null
+            } else null,
             onDismiss = { orderToConfirmPayment = null }
         )
     }
@@ -397,6 +424,8 @@ fun SalesOrdersScreenContent(
 @Composable
 fun OrderDetailSheet(
     order: SalesOrder,
+    orderCheques: List<Cheque> = emptyList(),
+    orderDebts: List<CreditDebt> = emptyList(),
     currencyUnit: String,
     isSaving: Boolean = false,
     onUpdateStatus: (orderId: String, paymentStatus: PaymentStatus?, fulfillmentStatus: FulfillmentStatus?) -> Unit = { _, _, _ -> },
@@ -573,6 +602,46 @@ fun OrderDetailSheet(
                         )
                     }
 
+                    if (order.paidAmount > 0.0) {
+                        val remaining = (order.totalAmount - order.paidAmount).coerceAtLeast(0.0)
+                        Text(
+                            text = "پرداخت‌شده: ${PersianFormatter.formatTomans(order.paidAmount)} $currencyUnit" +
+                                if (remaining > 0.0) " · باقیمانده: ${PersianFormatter.formatTomans(remaining)} $currencyUnit" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (order.expectedDeliveryDate != null || order.deliveredAt != null || order.paymentDueDate != null) {
+                        val dateInfo = listOfNotNull(
+                            order.expectedDeliveryDate?.let { "موعد تحویل: ${PersianFormatter.formatShamsiDate(it)}" },
+                            order.deliveredAt?.let { "تحویل‌شده: ${PersianFormatter.formatShamsiDate(it)}" },
+                            order.paymentDueDate?.let { "سررسید پرداخت: ${PersianFormatter.formatShamsiDate(it)}" }
+                        ).joinToString(" · ")
+                        Text(
+                            text = dateInfo,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    orderCheques.forEach { c ->
+                        Text(
+                            text = "چک ${PersianFormatter.toPersianDigits(c.chequeNumber)}: ${PersianFormatter.formatTomans(c.amount.toDouble())} $currencyUnit (${c.status.titleFa} · سررسید ${PersianFormatter.formatShamsiDate(c.dueDate)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    orderDebts.forEach { d ->
+                        Text(
+                            text = "${d.installmentLabel}: مانده ${PersianFormatter.formatTomans(d.remainingAmount.toDouble())} $currencyUnit (سررسید ${PersianFormatter.formatShamsiDate(d.dueDate)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     if (order.notes.isNotBlank()) {
                         Text(
                             text = order.notes,
@@ -675,11 +744,58 @@ fun OrderDetailSheet(
 @Composable
 fun ConfirmPaymentDialog(
     order: SalesOrder,
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
     currencyUnit: String,
     onSubmit: (paymentMethod: PaymentMethod, refNumber: String, notes: String) -> Unit,
+    onSubmitSettlement: ((plan: PaymentSplitPlan, notes: String) -> Unit)? = null,
     onDismiss: () -> Unit,
     confirmLoading: Boolean = false
 ) {
+    val remainingLong = MoneyAdapter.toLong((order.totalAmount - order.paidAmount).coerceAtLeast(0.0))
+        .let { if (it <= 0L) MoneyAdapter.toLong(order.totalAmount) else it }
+
+    if (accounts.isNotEmpty() && onSubmitSettlement != null) {
+        var mode by remember { mutableStateOf(SettlementMode.IMMEDIATE) }
+        var plan by remember { mutableStateOf(PaymentSplitPlan()) }
+        var notesText by remember { mutableStateOf("") }
+        val canConfirm = !plan.isEmpty && plan.grandAllocated in 1L..remainingLong
+
+        RestoDialog(
+            title = "ثبت دریافت / تسویه ${order.orderNumber}",
+            confirmText = "ثبت دریافت",
+            confirmLoading = confirmLoading,
+            confirmEnabled = canConfirm,
+            onConfirm = { onSubmitSettlement(plan, notesText.trim()) },
+            onDismissRequest = onDismiss
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
+                Text(
+                    text = "مبلغ مانده قابل دریافت: ${PersianFormatter.formatTomans(remainingLong.toDouble())} $currencyUnit",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                PaymentSplitEditor(
+                    totalAmount = remainingLong,
+                    accounts = accounts,
+                    isPayable = false,
+                    currencyUnit = currencyUnit,
+                    mode = mode,
+                    onModeChange = { mode = it },
+                    plan = plan,
+                    onPlanChange = { plan = it },
+                    allowPartialAllocation = true
+                )
+                RestoTextField(
+                    value = notesText,
+                    onValueChange = { notesText = it },
+                    label = "توضیحات تکمیلی (اختیاری)"
+                )
+            }
+        }
+        return
+    }
+
     val methods = remember {
         listOf(
             PaymentMethod.CARD to "کارتخوان / کارت به کارت",

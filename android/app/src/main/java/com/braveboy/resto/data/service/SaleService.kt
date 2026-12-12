@@ -77,7 +77,8 @@ data class SaleRequest(
     val shippingCostToman: Long = 0,
     val roundingStep: Long = 1_000,
     val note: String? = null,
-    val occurredAt: Long = System.currentTimeMillis()
+    val occurredAt: Long = System.currentTimeMillis(),
+    val paidAmountOverride: Long? = null
 )
 
 /** یک ردیف فاکتور = یک لایه. چند لایه از یک کالا چند ردیف با groupKey یکسان می‌سازند. */
@@ -181,7 +182,7 @@ class SaleService(
                         shippingCost = request.shippingCostToman,
                         roundingAdjustment = preview.totals.roundingAdjustment,
                         total = preview.totals.total,
-                        paidAmount = preview.totals.total,
+                        paidAmount = request.paidAmountOverride ?: preview.totals.total,
                         status = "ISSUED",
                         note = request.note,
                         createdAt = now

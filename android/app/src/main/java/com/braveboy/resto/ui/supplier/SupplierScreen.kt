@@ -57,9 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.Supplier
+import com.braveboy.resto.domain.treasury.PartyFinancialSummary
 import com.braveboy.resto.ui.components.RestoBottomSheet
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
+import com.braveboy.resto.ui.components.RestoCard
 import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
@@ -73,6 +75,7 @@ import com.braveboy.resto.util.PersianFormatter
 fun SupplierScreen(
     viewModel: SupplierViewModel,
     currencyUnit: String = "تومان",
+    onOpenChequesAndCredits: () -> Unit = {},
     onBackClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -80,6 +83,7 @@ fun SupplierScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isAddSupplierDialogOpen by viewModel.isAddSupplierDialogOpen.collectAsState()
     val selectedSupplierForDetail by viewModel.selectedSupplierForDetail.collectAsState()
+    val selectedSupplierSummary by viewModel.selectedSupplierSummary.collectAsState()
     val selectedSupplierForEdit by viewModel.selectedSupplierForEdit.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -200,6 +204,12 @@ fun SupplierScreen(
     selectedSupplierForDetail?.let { supplier ->
         SupplierDetailSheet(
             supplier = supplier,
+            summary = selectedSupplierSummary,
+            currencyUnit = currencyUnit,
+            onOpenChequesAndCredits = {
+                viewModel.selectSupplierForDetail(null)
+                onOpenChequesAndCredits()
+            },
             onEditClick = {
                 viewModel.selectSupplierForDetail(null)
                 viewModel.openEditSupplier(supplier)
@@ -458,6 +468,9 @@ fun SupplierFormDialog(
 @Composable
 fun SupplierDetailSheet(
     supplier: Supplier,
+    summary: PartyFinancialSummary = PartyFinancialSummary(),
+    currencyUnit: String = "تومان",
+    onOpenChequesAndCredits: () -> Unit = {},
     onEditClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -472,6 +485,49 @@ fun SupplierDetailSheet(
                 .padding(bottom = RestoSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(RestoSpacing.md)
         ) {
+            if (summary.totalInvoiced > 0L || summary.totalExposure > 0L) {
+                RestoCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "خلاصه حساب مالی و چک‌های تأمین‌کننده",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("کل خریدها:", fontSize = 12.sp)
+                            Text(
+                                "${PersianFormatter.formatTomans(summary.totalInvoiced.toDouble())} $currencyUnit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("بدهی نسیه باز:", fontSize = 12.sp)
+                            Text(
+                                "${PersianFormatter.formatTomans(summary.openCredit.toDouble())} $currencyUnit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (summary.openCredit > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("چک‌های پرداختی در جریان:", fontSize = 12.sp)
+                            Text(
+                                "${PersianFormatter.formatTomans(summary.chequesPending.toDouble())} $currencyUnit",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        RestoButton(
+                            text = "مدیریت چک‌ها و تسویه بدهی",
+                            onClick = onOpenChequesAndCredits,
+                            variant = RestoButtonVariant.Outlined,
+                            compact = true,
+                            fullWidth = true
+                        )
+                    }
+                }
+            }
             if (supplier.phone.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(imageVector = Icons.Rounded.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

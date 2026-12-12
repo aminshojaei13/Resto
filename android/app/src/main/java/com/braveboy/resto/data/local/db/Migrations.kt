@@ -17,10 +17,170 @@ object RestoMigrations {
     val MIGRATION_4_5 = object : Migration(4, 5) {
         override fun migrate(db: SupportSQLiteDatabase) {
             createTables(db)
+            createTreasuryTables(db)
             migrateExpenses(db)
+            migrateExistingOrderAndPurchaseColumns(db)
             backfillInitialLayers(db)
             AccountingSeed.seed(db)
         }
+    }
+
+    private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
+        db.query("PRAGMA table_info(`$table`)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && cursor.getString(nameIdx) == column) return true
+            }
+        }
+        return false
+    }
+
+    private fun addColumnIfMissing(db: SupportSQLiteDatabase, table: String, column: String, definition: String) {
+        if (!hasColumn(db, table, column)) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` $definition")
+        }
+    }
+
+    private fun migrateExistingOrderAndPurchaseColumns(db: SupportSQLiteDatabase) {
+        addColumnIfMissing(db, "purchases", "paidAmount", "REAL NOT NULL DEFAULT 0.0")
+        addColumnIfMissing(db, "purchases", "expectedDeliveryDate", "INTEGER")
+        addColumnIfMissing(db, "purchases", "deliveredAt", "INTEGER")
+        addColumnIfMissing(db, "purchases", "paymentDueDate", "INTEGER")
+        addColumnIfMissing(db, "purchases", "notes", "TEXT NOT NULL DEFAULT ''")
+
+        addColumnIfMissing(db, "sales_orders", "paidAmount", "REAL NOT NULL DEFAULT 0.0")
+        addColumnIfMissing(db, "sales_orders", "expectedDeliveryDate", "INTEGER")
+        addColumnIfMissing(db, "sales_orders", "deliveredAt", "INTEGER")
+        addColumnIfMissing(db, "sales_orders", "paymentDueDate", "INTEGER")
+
+        addColumnIfMissing(db, "expenses", "accountId", "TEXT")
+        addColumnIfMissing(db, "expenses", "receiptRefNumber", "TEXT NOT NULL DEFAULT ''")
+        addColumnIfMissing(db, "expenses", "receiptImagePath", "TEXT")
+
+        addColumnIfMissing(db, "ledger_entries", "accountId", "TEXT")
+        addColumnIfMissing(db, "ledger_entries", "receiptRefNumber", "TEXT NOT NULL DEFAULT ''")
+        addColumnIfMissing(db, "ledger_entries", "receiptImagePath", "TEXT")
+    }
+
+    private fun createTreasuryTables(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `financial_accounts` (
+                `id` TEXT NOT NULL,
+                `orgId` TEXT NOT NULL,
+                `storeId` TEXT NOT NULL,
+                `type` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `bankName` TEXT NOT NULL,
+                `ownerName` TEXT NOT NULL,
+                `cardNumber` TEXT NOT NULL,
+                `iban` TEXT NOT NULL,
+                `accountNumber` TEXT NOT NULL,
+                `initialBalance` INTEGER NOT NULL,
+                `initialBalanceDate` INTEGER NOT NULL,
+                `isDefault` INTEGER NOT NULL,
+                `isActive` INTEGER NOT NULL,
+                `note` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_accounts_orgId` ON `financial_accounts` (`orgId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_accounts_storeId` ON `financial_accounts` (`storeId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_accounts_type` ON `financial_accounts` (`type`)")
+
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `account_transactions` (
+                `id` TEXT NOT NULL,
+                `orgId` TEXT NOT NULL,
+                `storeId` TEXT NOT NULL,
+                `accountId` TEXT NOT NULL,
+                `relatedAccountId` TEXT,
+                `direction` TEXT NOT NULL,
+                `amount` INTEGER NOT NULL,
+                `method` TEXT NOT NULL,
+                `sourceType` TEXT NOT NULL,
+                `sourceId` TEXT,
+                `partyType` TEXT,
+                `partyId` TEXT,
+                `partyName` TEXT NOT NULL,
+                `receiptRefNumber` TEXT NOT NULL,
+                `receiptImagePath` TEXT,
+                `occurredAt` INTEGER NOT NULL,
+                `note` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_account_transactions_orgId` ON `account_transactions` (`orgId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_account_transactions_accountId` ON `account_transactions` (`accountId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_account_transactions_occurredAt` ON `account_transactions` (`occurredAt`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_account_transactions_sourceType_sourceId` ON `account_transactions` (`sourceType`, `sourceId`)")
+
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `cheques` (
+                `id` TEXT NOT NULL,
+                `orgId` TEXT NOT NULL,
+                `storeId` TEXT NOT NULL,
+                `direction` TEXT NOT NULL,
+                `chequeNumber` TEXT NOT NULL,
+                `sayadId` TEXT NOT NULL,
+                `issuerBankName` TEXT NOT NULL,
+                `bankAccountId` TEXT,
+                `partyType` TEXT NOT NULL,
+                `partyId` TEXT NOT NULL,
+                `partyName` TEXT NOT NULL,
+                `refType` TEXT NOT NULL,
+                `refId` TEXT,
+                `refNumber` TEXT NOT NULL,
+                `amount` INTEGER NOT NULL,
+                `issueDate` INTEGER NOT NULL,
+                `dueDate` INTEGER NOT NULL,
+                `status` TEXT NOT NULL,
+                `endorsedToPartyId` TEXT,
+                `endorsedToPartyName` TEXT,
+                `endorsedRefId` TEXT,
+                `imagePath` TEXT,
+                `clearedAt` INTEGER,
+                `clearedTransactionId` TEXT,
+                `note` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheques_orgId` ON `cheques` (`orgId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheques_bankAccountId` ON `cheques` (`bankAccountId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheques_dueDate` ON `cheques` (`dueDate`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheques_status` ON `cheques` (`status`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheques_refType_refId` ON `cheques` (`refType`, `refId`)")
+
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `credit_debts` (
+                `id` TEXT NOT NULL,
+                `orgId` TEXT NOT NULL,
+                `storeId` TEXT NOT NULL,
+                `direction` TEXT NOT NULL,
+                `partyType` TEXT NOT NULL,
+                `partyId` TEXT NOT NULL,
+                `partyName` TEXT NOT NULL,
+                `refType` TEXT NOT NULL,
+                `refId` TEXT NOT NULL,
+                `refNumber` TEXT NOT NULL,
+                `installmentLabel` TEXT NOT NULL,
+                `totalAmount` INTEGER NOT NULL,
+                `paidAmount` INTEGER NOT NULL,
+                `dueDate` INTEGER NOT NULL,
+                `status` TEXT NOT NULL,
+                `note` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                `settledAt` INTEGER,
+                PRIMARY KEY(`id`)
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_credit_debts_orgId` ON `credit_debts` (`orgId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_credit_debts_partyType_partyId` ON `credit_debts` (`partyType`, `partyId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_credit_debts_dueDate` ON `credit_debts` (`dueDate`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_credit_debts_status` ON `credit_debts` (`status`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_credit_debts_refType_refId` ON `credit_debts` (`refType`, `refId`)")
     }
 
     private fun createTables(db: SupportSQLiteDatabase) {
@@ -204,9 +364,9 @@ object RestoMigrations {
     }
 
     private fun migrateExpenses(db: SupportSQLiteDatabase) {
-        db.execSQL("ALTER TABLE `expenses` ADD COLUMN `occurredOn` INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("ALTER TABLE `expenses` ADD COLUMN `categoryId` TEXT")
-        db.execSQL("ALTER TABLE `expenses` ADD COLUMN `taxAmount` INTEGER NOT NULL DEFAULT 0")
+        addColumnIfMissing(db, "expenses", "occurredOn", "INTEGER NOT NULL DEFAULT 0")
+        addColumnIfMissing(db, "expenses", "categoryId", "TEXT")
+        addColumnIfMissing(db, "expenses", "taxAmount", "INTEGER NOT NULL DEFAULT 0")
         // تاریخ وقوع از زمان ثبت پر می‌شود تا گزارش‌های بازه‌ای از روز اول درست باشند.
         db.execSQL("UPDATE `expenses` SET `occurredOn` = `createdAt` WHERE `occurredOn` = 0")
     }

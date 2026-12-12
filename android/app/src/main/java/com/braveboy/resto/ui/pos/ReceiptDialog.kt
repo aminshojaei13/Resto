@@ -39,9 +39,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,8 +59,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
 import com.braveboy.resto.R
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
+import com.braveboy.resto.domain.treasury.AccountType
+import com.braveboy.resto.domain.treasury.TreasuryMath
+import com.braveboy.resto.ui.components.AccountPickerDropdown
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
 import com.braveboy.resto.util.PersianFormatter.formatShamsiDate
@@ -73,7 +81,8 @@ fun ReceiptDialog(
     currencyUnit: String = stringResource(R.string.currency_unit),
     invoiceNumber: Long? = null,
     saleCogs: Long? = null,
-    saleProfit: Long? = null
+    saleProfit: Long? = null,
+    accounts: List<FinancialAccountWithBalance> = emptyList()
 ) {
     val dateStr = formatShamsiDate(order.createdAt, isPersian = true)
     val context = LocalContext.current
@@ -85,7 +94,23 @@ fun ReceiptDialog(
         storeName.trim().ifBlank { "فروشگاه" }
     }
 
-    val shareText = remember(order, currencyUnit, rawInvoiceNumber, effectiveStoreName) {
+    val bankAccounts = remember(accounts) {
+        accounts.filter { it.account.type == AccountType.BANK && (it.account.cardNumber.isNotBlank() || it.account.iban.isNotBlank() || it.account.accountNumber.isNotBlank()) }
+    }
+    var attachBankInfo by remember(order.id, bankAccounts) {
+        mutableStateOf(order.paymentStatus != PaymentStatus.PAID && bankAccounts.isNotEmpty())
+    }
+    var selectedBankId by remember(bankAccounts) {
+        mutableStateOf(
+            bankAccounts.firstOrNull { it.account.isDefault }?.account?.id
+                ?: bankAccounts.firstOrNull()?.account?.id
+        )
+    }
+    val selectedBank = remember(bankAccounts, selectedBankId) {
+        bankAccounts.find { it.account.id == selectedBankId }?.account
+    }
+
+    val shareText = remember(order, currencyUnit, rawInvoiceNumber, effectiveStoreName, attachBankInfo, selectedBank) {
         val sb = StringBuilder()
         sb.appendLine("🧾 فاکتور رسمی $effectiveStoreName")
         sb.appendLine("شماره فاکتور: $displayInvoiceNumber")
@@ -109,8 +134,28 @@ fun ReceiptDialog(
         if (order.taxAmount > 0) {
             sb.appendLine("مالیات: ${formatTomans(order.taxAmount)} $currencyUnit")
         }
-        val amountLabel = if (order.paymentStatus == PaymentStatus.PAID) "مبلغ پرداخت شده" else "مبلغ قابل پرداخت"
+        val amountLabel = if (order.paymentStatus == PaymentStatus.PAID) "مبلغ پرداخت شده" else "جمع کل فاکتور"
         sb.appendLine("$amountLabel: ${formatTomans(order.totalAmount)} $currencyUnit")
+        if (order.paidAmount > 0.0 && order.paidAmount < order.totalAmount) {
+            sb.appendLine("پرداخت‌شده: ${formatTomans(order.paidAmount)} $currencyUnit")
+            sb.appendLine("باقیمانده: ${formatTomans((order.totalAmount - order.paidAmount).coerceAtLeast(0.0))} $currencyUnit")
+        }
+        if (order.paymentDueDate != null && order.paymentStatus != PaymentStatus.PAID) {
+            sb.appendLine("سررسید پرداخت: ${formatShamsiDate(order.paymentDueDate)}")
+        }
+        if (attachBankInfo && selectedBank != null) {
+            sb.appendLine()
+            sb.appendLine(
+                TreasuryMath.formatAccountShareText(
+                    accountTitle = selectedBank.title,
+                    bankName = selectedBank.bankName,
+                    ownerName = selectedBank.ownerName,
+                    cardNumber = selectedBank.cardNumber,
+                    iban = selectedBank.iban,
+                    accountNumber = selectedBank.accountNumber
+                )
+            )
+        }
         sb.appendLine("\nبا تشکر از خرید و همراهی شما!")
         sb.toString()
     }
@@ -687,7 +732,44 @@ fun ReceiptDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (bankAccounts.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "پیوست اطلاعات حساب برای واریز",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Switch(
+                                checked = attachBankInfo,
+                                onCheckedChange = { attachBankInfo = it }
+                            )
+                        }
+                        if (attachBankInfo) {
+                            AccountPickerDropdown(
+                                accounts = bankAccounts,
+                                selectedAccountId = selectedBankId,
+                                onSelect = { selectedBankId = it.account.id },
+                                label = "حساب بانکی جهت ارسال",
+                                onlyBanks = true
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 // Action Buttons (SMS, Share, Print, New Sale)
                 Row(

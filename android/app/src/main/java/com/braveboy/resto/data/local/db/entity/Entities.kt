@@ -250,8 +250,13 @@ data class PurchaseEntity(
     val supplierName: String,
     val items: List<PurchaseItem>,
     val totalAmount: Double,
+    @ColumnInfo(defaultValue = "0.0") val paidAmount: Double = 0.0,
     val status: String,
     val paymentStatus: String,
+    val expectedDeliveryDate: Long? = null,
+    val deliveredAt: Long? = null,
+    val paymentDueDate: Long? = null,
+    @ColumnInfo(defaultValue = "") val notes: String = "",
     val createdAt: Long,
     val isSynced: Boolean = true,
     val isDeleted: Boolean = false
@@ -266,8 +271,13 @@ data class PurchaseEntity(
         supplierName = supplierName,
         items = items,
         totalAmount = totalAmount,
+        paidAmount = paidAmount,
         status = status,
         paymentStatus = paymentStatus,
+        expectedDeliveryDate = expectedDeliveryDate,
+        deliveredAt = deliveredAt,
+        paymentDueDate = paymentDueDate,
+        notes = notes,
         createdAt = createdAt
     )
 }
@@ -282,8 +292,13 @@ fun Purchase.toEntity(isSynced: Boolean = true) = PurchaseEntity(
     supplierName = supplierName,
     items = items,
     totalAmount = totalAmount,
+    paidAmount = paidAmount,
     status = status,
     paymentStatus = paymentStatus,
+    expectedDeliveryDate = expectedDeliveryDate,
+    deliveredAt = deliveredAt,
+    paymentDueDate = paymentDueDate,
+    notes = notes,
     createdAt = createdAt,
     isSynced = isSynced
 )
@@ -296,6 +311,9 @@ data class ExpenseEntity(
     val category: String,
     val amount: Double,
     val paymentMethod: String,
+    val accountId: String? = null,
+    @ColumnInfo(defaultValue = "") val receiptRefNumber: String = "",
+    val receiptImagePath: String? = null,
     val date: String,
     val notes: String,
     val userId: String?,
@@ -313,6 +331,9 @@ data class ExpenseEntity(
         category = category,
         amount = amount,
         paymentMethod = paymentMethod,
+        accountId = accountId,
+        receiptRefNumber = receiptRefNumber,
+        receiptImagePath = receiptImagePath,
         date = date,
         notes = notes,
         userId = userId,
@@ -328,6 +349,9 @@ fun Expense.toEntity(isSynced: Boolean = true) = ExpenseEntity(
     category = category,
     amount = amount,
     paymentMethod = paymentMethod,
+    accountId = accountId,
+    receiptRefNumber = receiptRefNumber,
+    receiptImagePath = receiptImagePath,
     date = date,
     notes = notes,
     userId = userId,
@@ -351,9 +375,13 @@ data class SalesOrderEntity(
     val discountAmount: Double,
     val taxAmount: Double,
     val totalAmount: Double,
+    @ColumnInfo(defaultValue = "0.0") val paidAmount: Double = 0.0,
     val paymentMethod: PaymentMethod,
     val paymentStatus: PaymentStatus,
     val fulfillmentStatus: FulfillmentStatus,
+    val expectedDeliveryDate: Long? = null,
+    val deliveredAt: Long? = null,
+    val paymentDueDate: Long? = null,
     val notes: String,
     val createdAt: Long,
     val isSynced: Boolean = true
@@ -372,9 +400,13 @@ data class SalesOrderEntity(
         discountAmount = discountAmount,
         taxAmount = taxAmount,
         totalAmount = totalAmount,
+        paidAmount = paidAmount,
         paymentMethod = paymentMethod,
         paymentStatus = paymentStatus,
         fulfillmentStatus = fulfillmentStatus,
+        expectedDeliveryDate = expectedDeliveryDate,
+        deliveredAt = deliveredAt,
+        paymentDueDate = paymentDueDate,
         notes = notes,
         createdAt = createdAt
     )
@@ -394,9 +426,13 @@ fun SalesOrder.toEntity(isSynced: Boolean = true) = SalesOrderEntity(
     discountAmount = discountAmount,
     taxAmount = taxAmount,
     totalAmount = totalAmount,
+    paidAmount = paidAmount,
     paymentMethod = paymentMethod,
     paymentStatus = paymentStatus,
     fulfillmentStatus = fulfillmentStatus,
+    expectedDeliveryDate = expectedDeliveryDate,
+    deliveredAt = deliveredAt,
+    paymentDueDate = paymentDueDate,
     notes = notes,
     createdAt = createdAt,
     isSynced = isSynced
@@ -413,6 +449,9 @@ data class LedgerEntryEntity(
     val amount: Double,
     val description: String,
     val referenceId: String?,
+    val accountId: String? = null,
+    @ColumnInfo(defaultValue = "") val receiptRefNumber: String = "",
+    val receiptImagePath: String? = null,
     val createdAt: Long
 ) {
     fun toDomain() = LedgerEntry(
@@ -425,6 +464,9 @@ data class LedgerEntryEntity(
         amount = amount,
         description = description,
         referenceId = referenceId,
+        accountId = accountId,
+        receiptRefNumber = receiptRefNumber,
+        receiptImagePath = receiptImagePath,
         createdAt = createdAt
     )
 }
@@ -439,6 +481,9 @@ fun LedgerEntry.toEntity() = LedgerEntryEntity(
     amount = amount,
     description = description,
     referenceId = referenceId,
+    accountId = accountId,
+    receiptRefNumber = receiptRefNumber,
+    receiptImagePath = receiptImagePath,
     createdAt = createdAt
 )
 

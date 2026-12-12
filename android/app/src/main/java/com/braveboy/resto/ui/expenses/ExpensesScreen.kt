@@ -51,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.Expense
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
+import com.braveboy.resto.ui.components.AccountPickerDropdown
+import com.braveboy.resto.ui.components.ReceiptAttachmentRow
 import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBadgeVariant
 import com.braveboy.resto.ui.components.RestoBottomSheet
@@ -83,6 +86,7 @@ fun ExpensesScreen(
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
 
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -207,10 +211,11 @@ fun ExpensesScreen(
         ExpenseFormDialog(
             title = stringResource(R.string.record_new_expense),
             initialExpense = null,
+            accounts = accounts,
             currencyUnit = currencyUnit,
             confirmLoading = isSaving,
-            onSubmit = { category, amount, method, occurredOn, notes ->
-                viewModel.addExpense(category, amount, occurredOn, method, notes)
+            onSubmit = { category, amount, method, occurredOn, notes, accountId, ref, imgPath ->
+                viewModel.addExpense(category, amount, occurredOn, method, notes, accountId, ref, imgPath)
             },
             onDismiss = { viewModel.closeCreateExpenseDialog() }
         )
@@ -220,14 +225,18 @@ fun ExpensesScreen(
         ExpenseFormDialog(
             title = stringResource(R.string.edit_expense_title),
             initialExpense = expense,
+            accounts = accounts,
             currencyUnit = currencyUnit,
             confirmLoading = isSaving,
-            onSubmit = { category, amount, method, occurredOn, notes ->
+            onSubmit = { category, amount, method, occurredOn, notes, accountId, ref, imgPath ->
                 viewModel.updateExpense(
                     expense.copy(
                         category = category,
                         amount = amount,
                         paymentMethod = method,
+                        accountId = accountId,
+                        receiptRefNumber = ref,
+                        receiptImagePath = imgPath,
                         date = PersianFormatter.formatShamsiDate(occurredOn),
                         occurredOn = occurredOn,
                         notes = notes
@@ -325,8 +334,18 @@ fun ExpenseItemCard(
 fun ExpenseFormDialog(
     title: String,
     initialExpense: Expense?,
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
     currencyUnit: String,
-    onSubmit: (category: String, amount: Double, method: String, occurredOn: Long, notes: String) -> Unit,
+    onSubmit: (
+        category: String,
+        amount: Double,
+        method: String,
+        occurredOn: Long,
+        notes: String,
+        accountId: String?,
+        receiptRefNumber: String,
+        receiptImagePath: String?
+    ) -> Unit,
     onDismiss: () -> Unit,
     confirmLoading: Boolean = false
 ) {
@@ -349,6 +368,14 @@ fun ExpenseFormDialog(
     var amountText by remember { mutableStateOf(initialExpense?.amount?.toLong()?.toString() ?: "") }
     var paymentMethod by remember { mutableStateOf(initialExpense?.paymentMethod ?: "نقد / کارت") }
     var notes by remember { mutableStateOf(initialExpense?.notes ?: "") }
+    val defaultAcct = remember(accounts) {
+        accounts.firstOrNull { it.account.isDefault } ?: accounts.firstOrNull()
+    }
+    var accountId by remember(defaultAcct?.account?.id) {
+        mutableStateOf(initialExpense?.accountId ?: defaultAcct?.account?.id)
+    }
+    var receiptRef by remember { mutableStateOf(initialExpense?.receiptRefNumber ?: "") }
+    var receiptImg by remember { mutableStateOf(initialExpense?.receiptImagePath) }
 
     val amountVal = PersianFormatter.parsePrice(amountText)
 
@@ -369,7 +396,7 @@ fun ExpenseFormDialog(
         confirmLoading = confirmLoading,
         onConfirm = {
             if (amountVal > 0) {
-                onSubmit(category, amountVal, paymentMethod, occurredOn, notes.trim())
+                onSubmit(category, amountVal, paymentMethod, occurredOn, notes.trim(), accountId, receiptRef.trim(), receiptImg)
             }
         },
         confirmEnabled = amountVal > 0,
@@ -449,6 +476,23 @@ fun ExpenseFormDialog(
                 value = paymentMethod,
                 onValueChange = { paymentMethod = it },
                 label = stringResource(R.string.payment_method_label)
+            )
+
+            if (accounts.isNotEmpty()) {
+                AccountPickerDropdown(
+                    accounts = accounts,
+                    selectedAccountId = accountId,
+                    onSelect = { accountId = it.account.id },
+                    label = "برداشت از حساب / صندوق"
+                )
+            }
+
+            ReceiptAttachmentRow(
+                receiptRefNumber = receiptRef,
+                onRefChange = { receiptRef = it },
+                receiptImagePath = receiptImg,
+                onImageSaved = { receiptImg = it },
+                onClearImage = { receiptImg = null }
             )
 
             // Notes

@@ -5,11 +5,15 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.braveboy.resto.data.local.db.dao.AccountTransactionDao
 import com.braveboy.resto.data.local.db.dao.AppSettingsDao
 import com.braveboy.resto.data.local.db.dao.CartDao
+import com.braveboy.resto.data.local.db.dao.ChequeDao
+import com.braveboy.resto.data.local.db.dao.CreditDebtDao
 import com.braveboy.resto.data.local.db.dao.CustomerDao
 import com.braveboy.resto.data.local.db.dao.ExpenseCategoryDao
 import com.braveboy.resto.data.local.db.dao.ExpenseDao
+import com.braveboy.resto.data.local.db.dao.FinancialAccountDao
 import com.braveboy.resto.data.local.db.dao.LedgerDao
 import com.braveboy.resto.data.local.db.dao.ProductDao
 import com.braveboy.resto.data.local.db.dao.PurchaseDao
@@ -19,11 +23,15 @@ import com.braveboy.resto.data.local.db.dao.SalesOrderDao
 import com.braveboy.resto.data.local.db.dao.StockLayerDao
 import com.braveboy.resto.data.local.db.dao.SupplierDao
 import com.braveboy.resto.data.local.db.dao.TenantDao
+import com.braveboy.resto.data.local.db.entity.AccountTransactionEntity
 import com.braveboy.resto.data.local.db.entity.AppSettingsEntity
 import com.braveboy.resto.data.local.db.entity.CartItemEntity
+import com.braveboy.resto.data.local.db.entity.ChequeEntity
+import com.braveboy.resto.data.local.db.entity.CreditDebtEntity
 import com.braveboy.resto.data.local.db.entity.CustomerEntity
 import com.braveboy.resto.data.local.db.entity.ExpenseCategoryEntity
 import com.braveboy.resto.data.local.db.entity.ExpenseEntity
+import com.braveboy.resto.data.local.db.entity.FinancialAccountEntity
 import com.braveboy.resto.data.local.db.entity.LedgerEntryEntity
 import com.braveboy.resto.data.local.db.entity.OrganizationEntity
 import com.braveboy.resto.data.local.db.entity.PriceChangeEntity
@@ -59,9 +67,13 @@ import com.braveboy.resto.data.local.db.entity.WarehouseEntity
         SalesLineEntity::class,
         PurchaseItemEntity::class,
         ExpenseCategoryEntity::class,
-        AppSettingsEntity::class
+        AppSettingsEntity::class,
+        FinancialAccountEntity::class,
+        AccountTransactionEntity::class,
+        ChequeEntity::class,
+        CreditDebtEntity::class
     ],
-    version = 4
+    version = 5
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -80,6 +92,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun purchaseItemDao(): PurchaseItemDao
     abstract fun expenseCategoryDao(): ExpenseCategoryDao
     abstract fun appSettingsDao(): AppSettingsDao
+    abstract fun financialAccountDao(): FinancialAccountDao
+    abstract fun accountTransactionDao(): AccountTransactionDao
+    abstract fun chequeDao(): ChequeDao
+    abstract fun creditDebtDao(): CreditDebtDao
 
     companion object {
         @Volatile
@@ -92,6 +108,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "resto_db"
                 )
+                    .addMigrations(RestoMigrations.MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .addCallback(AccountingSeed.callback)
                     .build()

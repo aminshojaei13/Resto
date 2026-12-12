@@ -59,12 +59,22 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
+import com.braveboy.resto.data.model.Cheque
+import com.braveboy.resto.data.model.CreditDebt
+import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.Product
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.PurchaseItem
 import com.braveboy.resto.data.model.Supplier
+import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.domain.treasury.ChequeDirection
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
+import com.braveboy.resto.domain.treasury.TreasuryMath
+import com.braveboy.resto.ui.components.PaymentSplitEditor
 import com.braveboy.resto.ui.components.PersianDatePickerDialog
+import com.braveboy.resto.ui.components.SettlementMode
+import com.braveboy.resto.ui.components.ShamsiDatePickerField
 import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBadgeVariant
 import com.braveboy.resto.ui.components.RestoBottomSheet
@@ -97,11 +107,15 @@ fun PurchasesScreen(
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
+    val accounts by viewModel.accounts.collectAsState()
+    val cheques by viewModel.cheques.collectAsState()
+    val creditDebts by viewModel.creditDebts.collectAsState()
 
     val currencyUnit = stringResource(R.string.currency_unit)
     val snackbarHostState = remember { SnackbarHostState() }
     var purchasePendingReject by remember { mutableStateOf<Purchase?>(null) }
     var purchasePendingDelete by remember { mutableStateOf<Purchase?>(null) }
+    var purchasePendingSettle by remember { mutableStateOf<Purchase?>(null) }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
@@ -234,6 +248,7 @@ fun PurchasesScreen(
         CreatePurchaseDialog(
             suppliers = suppliers,
             products = products,
+            accounts = accounts,
             currencyUnit = currencyUnit,
             lastCreatedSupplier = lastCreatedSupplier,
             lastCreatedProduct = lastCreatedProduct,
@@ -246,6 +261,18 @@ fun PurchasesScreen(
                     supplierName = supplierName,
                     warehouseId = tenantState.activeWarehouseId,
                     items = items
+                )
+            },
+            onSubmitWithSettlement = { supplierId, supplierName, items, occurredAt, expectedDelivery, plan, notes ->
+                viewModel.createPurchaseWithSettlement(
+                    supplierId = supplierId,
+                    supplierName = supplierName,
+                    warehouseId = tenantState.activeWarehouseId,
+                    items = items,
+                    occurredAt = occurredAt,
+                    expectedDeliveryDate = expectedDelivery,
+                    plan = plan,
+                    notes = notes
                 )
             },
             onDismiss = { viewModel.closeCreatePurchaseDialog() }
@@ -280,17 +307,46 @@ fun PurchasesScreen(
 
     // Purchase Detail Sheet
     selectedPurchaseDetail?.let { purchase ->
+        val purchaseCheques = cheques.filter {
+            (it.refType == "PURCHASE" && it.refId == purchase.id) || it.endorsedRefId == purchase.id
+        }
+        val purchaseDebts = creditDebts.filter { it.refType == "PURCHASE" && it.refId == purchase.id }
         PurchaseDetailSheet(
             purchase = purchase,
+            purchaseCheques = purchaseCheques,
+            purchaseDebts = purchaseDebts,
             currencyUnit = currencyUnit,
             isSaving = isSaving,
             onReceive = {
                 viewModel.receiveGoods(purchase)
                 viewModel.selectPurchaseDetail(null)
             },
+            onSettleClick = { purchasePendingSettle = purchase },
             onRejectClick = { purchasePendingReject = purchase },
             onDeleteClick = { purchasePendingDelete = purchase },
             onDismiss = { viewModel.selectPurchaseDetail(null) }
+        )
+    }
+
+    purchasePendingSettle?.let { purchase ->
+        val endorsableCheques = cheques.filter {
+            it.direction == ChequeDirection.RECEIVABLE && it.status.isActiveExposure()
+        }
+        SettlePurchaseDialog(
+            purchase = purchase,
+            accounts = accounts,
+            endorsableCheques = endorsableCheques,
+            currencyUnit = currencyUnit,
+            confirmLoading = isSaving,
+            onDismiss = { purchasePendingSettle = null },
+            onSubmitPlan = { plan ->
+                viewModel.settlePurchaseAddition(purchase.id, plan)
+                purchasePendingSettle = null
+            },
+            onEndorseCheque = { chequeId ->
+                viewModel.endorseChequeForPurchase(chequeId, purchase)
+                purchasePendingSettle = null
+            }
         )
     }
 
@@ -435,18 +491,44 @@ fun PurchaseItemCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(statusBg)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = statusText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = statusTextColor
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(statusBg)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = statusText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusTextColor
+                        )
+                    }
+
+                    val payText = when {
+                        purchase.paymentStatus.equals("PAID", true) -> "تسویه کامل"
+                        purchase.paymentStatus.equals("PARTIAL", true) -> "پرداخت جزئی"
+                        else -> "نسیه / پرداخت‌نشده"
+                    }
+                    val payBg = when {
+                        purchase.paymentStatus.equals("PAID", true) -> RestoTheme.colors.successContainer
+                        purchase.paymentStatus.equals("PARTIAL", true) -> RestoTheme.colors.warningContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(payBg)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = payText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
 
                 if (!isReceived) {
@@ -498,10 +580,20 @@ fun PurchaseItemCard(
 fun CreatePurchaseDialog(
     suppliers: List<Supplier>,
     products: List<Product>,
+    accounts: List<FinancialAccountWithBalance> = emptyList(),
     currencyUnit: String,
     lastCreatedSupplier: Supplier? = null,
     lastCreatedProduct: Product? = null,
     onSubmit: (supplierId: String, supplierName: String, items: List<PurchaseItem>) -> Unit,
+    onSubmitWithSettlement: ((
+        supplierId: String,
+        supplierName: String,
+        items: List<PurchaseItem>,
+        occurredAt: Long,
+        expectedDeliveryDate: Long?,
+        plan: PaymentSplitPlan,
+        notes: String
+    ) -> Unit)? = null,
     onDismiss: () -> Unit,
     onAddSupplierClick: () -> Unit = {},
     onAddProductClick: () -> Unit = {},
@@ -554,6 +646,9 @@ fun CreatePurchaseDialog(
 
     var purchaseDateMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     var isDatePickerOpen by remember { mutableStateOf(false) }
+    var hasExpectedDelivery by remember { mutableStateOf(false) }
+    var expectedDeliveryMillis by remember { mutableStateOf(System.currentTimeMillis() + TreasuryMath.DAY_MILLIS) }
+    var purchaseNotes by remember { mutableStateOf("") }
 
     if (isDatePickerOpen) {
         PersianDatePickerDialog(
@@ -569,6 +664,26 @@ fun CreatePurchaseDialog(
     val qty = Quantity.parseDecimal(quantityText) ?: 0.0
     val cost = PersianFormatter.parsePrice(unitCostText)
     val newSalePriceVal = PersianFormatter.parsePrice(newSalePriceText)
+    val totalPurchaseLong = MoneyAdapter.toLong(qty * cost)
+
+    val useTreasurySplit = accounts.isNotEmpty() && onSubmitWithSettlement != null
+    var settlementMode by remember { mutableStateOf(SettlementMode.CREDIT) }
+    var splitPlan by remember(totalPurchaseLong) {
+        val defaultDue = purchaseDateMillis + 30L * TreasuryMath.DAY_MILLIS
+        mutableStateOf(
+            if (totalPurchaseLong > 0L) {
+                PaymentSplitPlan(
+                    creditInstallments = TreasuryMath.generateMonthlyInstallments(
+                        totalAmount = totalPurchaseLong,
+                        count = 1,
+                        firstDueDateMillis = defaultDue
+                    )
+                )
+            } else PaymentSplitPlan()
+        )
+    }
+    val splitValid = !useTreasurySplit || totalPurchaseLong <= 0L ||
+        TreasuryMath.validatePaymentSplit(totalPurchaseLong, splitPlan, isPayableCheque = true) == null
 
     RestoDialog(
         title = stringResource(R.string.new_purchase_invoice),
@@ -591,10 +706,22 @@ fun CreatePurchaseDialog(
                 )
                 val supId = selectedSupplier?.id ?: ""
                 val supName = selectedSupplier?.name ?: unnamedSupplierText
-                onSubmit(supId, supName, listOf(item))
+                if (useTreasurySplit && onSubmitWithSettlement != null) {
+                    onSubmitWithSettlement(
+                        supId,
+                        supName,
+                        listOf(item),
+                        purchaseDateMillis,
+                        if (hasExpectedDelivery) expectedDeliveryMillis else null,
+                        splitPlan,
+                        purchaseNotes.trim()
+                    )
+                } else {
+                    onSubmit(supId, supName, listOf(item))
+                }
             }
         },
-        confirmEnabled = selectedProduct != null && qty > 0.0 && cost > 0,
+        confirmEnabled = selectedProduct != null && qty > 0.0 && cost > 0 && splitValid,
         onDismissRequest = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
@@ -910,6 +1037,49 @@ fun CreatePurchaseDialog(
                     onCheckedChange = { updateSalePrice = it }
                 )
             }
+
+            if (useTreasurySplit) {
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "ثبت موعد تحویل کالا",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Switch(
+                        checked = hasExpectedDelivery,
+                        onCheckedChange = { hasExpectedDelivery = it }
+                    )
+                }
+                if (hasExpectedDelivery) {
+                    ShamsiDatePickerField(
+                        label = "تاریخ تحویل کالا به انبار (شمسی)",
+                        selectedMillis = expectedDeliveryMillis,
+                        onDateSelected = { expectedDeliveryMillis = it }
+                    )
+                }
+                if (totalPurchaseLong > 0L) {
+                    PaymentSplitEditor(
+                        totalAmount = totalPurchaseLong,
+                        accounts = accounts,
+                        isPayable = true,
+                        currencyUnit = currencyUnit,
+                        mode = settlementMode,
+                        onModeChange = { settlementMode = it },
+                        plan = splitPlan,
+                        onPlanChange = { splitPlan = it }
+                    )
+                }
+                RestoTextField(
+                    value = purchaseNotes,
+                    onValueChange = { purchaseNotes = it },
+                    label = "توضیحات فاکتور خرید (اختیاری)"
+                )
+            }
         }
     }
 }
@@ -918,9 +1088,12 @@ fun CreatePurchaseDialog(
 @Composable
 fun PurchaseDetailSheet(
     purchase: Purchase,
+    purchaseCheques: List<Cheque> = emptyList(),
+    purchaseDebts: List<CreditDebt> = emptyList(),
     currencyUnit: String,
     isSaving: Boolean = false,
     onReceive: () -> Unit,
+    onSettleClick: () -> Unit = {},
     onRejectClick: () -> Unit = {},
     onDeleteClick: () -> Unit = {},
     onDismiss: () -> Unit
@@ -1023,6 +1196,68 @@ fun PurchaseDetailSheet(
                 }
             }
 
+            // Financial & Schedule Summary
+            RestoCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val remaining = (purchase.totalAmount - purchase.paidAmount).coerceAtLeast(0.0)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("وضعیت پرداخت:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = when {
+                                purchase.paymentStatus.equals("PAID", true) -> "تسویه کامل"
+                                purchase.paymentStatus.equals("PARTIAL", true) -> "پرداخت جزئی"
+                                else -> "نسیه / پرداخت‌نشده"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (purchase.paymentStatus.equals("PAID", true)) RestoTheme.colors.success else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (purchase.paidAmount > 0.0 || remaining > 0.0) {
+                        Text(
+                            text = "پرداخت‌شده: ${PersianFormatter.formatTomans(purchase.paidAmount)} $currencyUnit" +
+                                if (remaining > 0.0) " · باقیمانده: ${PersianFormatter.formatTomans(remaining)} $currencyUnit" else "",
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (purchase.expectedDeliveryDate != null || purchase.deliveredAt != null || purchase.paymentDueDate != null) {
+                        val dates = listOfNotNull(
+                            purchase.expectedDeliveryDate?.let { "موعد تحویل: ${PersianFormatter.formatShamsiDate(it)}" },
+                            purchase.deliveredAt?.let { "تحویل انبار: ${PersianFormatter.formatShamsiDate(it)}" },
+                            purchase.paymentDueDate?.let { "سررسید پرداخت: ${PersianFormatter.formatShamsiDate(it)}" }
+                        ).joinToString(" · ")
+                        Text(text = dates, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    purchaseCheques.forEach { c ->
+                        Text(
+                            text = "چک ${PersianFormatter.toPersianDigits(c.chequeNumber)}: ${PersianFormatter.formatTomans(c.amount.toDouble())} $currencyUnit (${c.status.titleFa} · سررسید ${PersianFormatter.formatShamsiDate(c.dueDate)})",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    purchaseDebts.forEach { d ->
+                        Text(
+                            text = "${d.installmentLabel}: مانده ${PersianFormatter.formatTomans(d.remainingAmount.toDouble())} $currencyUnit (سررسید ${PersianFormatter.formatShamsiDate(d.dueDate)})",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (!purchase.paymentStatus.equals("PAID", true) && !isRejected) {
+                RestoButton(
+                    text = "ثبت پرداخت / صدور یا خرج چک",
+                    onClick = onSettleClick,
+                    enabled = !isSaving,
+                    variant = RestoButtonVariant.Outlined,
+                    fullWidth = true
+                )
+            }
+
             Spacer(modifier = Modifier.height(RestoSpacing.sm))
 
             if (!isReceived && !isRejected) {
@@ -1112,5 +1347,119 @@ fun CreatePurchaseDialogPreview() {
             onDismiss = {},
             onAddSupplierClick = {}
         )
+    }
+}
+
+@Composable
+private fun SettlePurchaseDialog(
+    purchase: Purchase,
+    accounts: List<FinancialAccountWithBalance>,
+    endorsableCheques: List<Cheque>,
+    currencyUnit: String,
+    confirmLoading: Boolean,
+    onDismiss: () -> Unit,
+    onSubmitPlan: (PaymentSplitPlan) -> Unit,
+    onEndorseCheque: (chequeId: String) -> Unit
+) {
+    val remainingLong = MoneyAdapter.toLong((purchase.totalAmount - purchase.paidAmount).coerceAtLeast(0.0))
+        .let { if (it <= 0L) MoneyAdapter.toLong(purchase.totalAmount) else it }
+    var useEndorse by remember { mutableStateOf(false) }
+    var selectedEndorseId by remember { mutableStateOf(endorsableCheques.firstOrNull()?.id) }
+    var mode by remember { mutableStateOf(SettlementMode.IMMEDIATE) }
+    var plan by remember { mutableStateOf(PaymentSplitPlan()) }
+
+    val canSubmit = if (useEndorse) {
+        !selectedEndorseId.isNullOrBlank()
+    } else {
+        !plan.isEmpty && plan.grandAllocated in 1L..remainingLong
+    }
+
+    RestoDialog(
+        title = "ثبت پرداخت فاکتور ${purchase.purchaseNumber}",
+        confirmText = if (useEndorse) "خرج کردن چک" else "ثبت پرداخت",
+        confirmLoading = confirmLoading,
+        confirmEnabled = canSubmit,
+        onConfirm = {
+            if (useEndorse && selectedEndorseId != null) {
+                onEndorseCheque(selectedEndorseId!!)
+            } else {
+                onSubmitPlan(plan)
+            }
+        },
+        onDismissRequest = onDismiss
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
+            Text(
+                text = "مانده فاکتور: ${PersianFormatter.formatTomans(remainingLong.toDouble())} $currencyUnit",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            if (endorsableCheques.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RestoButton(
+                        text = "نقد / چک جدید",
+                        onClick = { useEndorse = false },
+                        variant = if (!useEndorse) RestoButtonVariant.Primary else RestoButtonVariant.Outlined,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    RestoButton(
+                        text = "خرج چک مشتری (${PersianFormatter.toPersianDigits(endorsableCheques.size)})",
+                        onClick = { useEndorse = true },
+                        variant = if (useEndorse) RestoButtonVariant.Primary else RestoButtonVariant.Outlined,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            if (useEndorse) {
+                endorsableCheques.forEach { chq ->
+                    val isSelected = selectedEndorseId == chq.id
+                    RestoCard(
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        onClick = { selectedEndorseId = chq.id }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "چک ${PersianFormatter.toPersianDigits(chq.chequeNumber)} (${chq.partyName})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = "سررسید: ${PersianFormatter.formatShamsiDate(chq.dueDate)}",
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Text(
+                                text = "${PersianFormatter.formatTomans(chq.amount.toDouble())} $currencyUnit",
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+            } else {
+                PaymentSplitEditor(
+                    totalAmount = remainingLong,
+                    accounts = accounts,
+                    isPayable = true,
+                    currencyUnit = currencyUnit,
+                    mode = mode,
+                    onModeChange = { mode = it },
+                    plan = plan,
+                    onPlanChange = { plan = it },
+                    allowPartialAllocation = true
+                )
+            }
+        }
     }
 }

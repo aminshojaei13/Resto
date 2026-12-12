@@ -8,8 +8,10 @@ import java.util.UUID
 enum class PaymentMethod(val displayName: String, val displayNameFa: String) {
     CASH("Cash", "نقدی"),
     CARD("Card / POS Terminal", "کارتخوان"),
-    MOBILE_PAYMENT("Mobile / QR Payment", "موبایل / QR"),
-    STORE_CREDIT("Store Credit / Account", "نسیه / حساب دفتری")
+    MOBILE_PAYMENT("Mobile / QR Payment", "کارت به کارت / موبایل"),
+    STORE_CREDIT("Store Credit / Account", "نسیه / حساب دفتری"),
+    CHEQUE("Cheque", "چک"),
+    MIXED("Mixed / Installments", "پرداخت ترکیبی / اقساطی")
 }
 
 enum class SalesChannel(
@@ -351,8 +353,13 @@ data class Purchase(
     val supplierName: String = "Supplier",
     val items: List<PurchaseItem>,
     val totalAmount: Double,
+    val paidAmount: Double = 0.0,
     val status: String = "ORDERED",
     val paymentStatus: String = "UNPAID",
+    val expectedDeliveryDate: Long? = null,
+    val deliveredAt: Long? = null,
+    val paymentDueDate: Long? = null,
+    val notes: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -363,6 +370,9 @@ data class Expense(
     val category: String,
     val amount: Double,
     val paymentMethod: String = "CASH",
+    val accountId: String? = null,
+    val receiptRefNumber: String = "",
+    val receiptImagePath: String? = null,
     val date: String = "",
     val notes: String = "",
     val userId: String? = null,
@@ -424,9 +434,13 @@ data class SalesOrder(
     val discountAmount: Double,
     val taxAmount: Double,
     val totalAmount: Double,
+    val paidAmount: Double = 0.0,
     val paymentMethod: PaymentMethod,
     val paymentStatus: PaymentStatus = PaymentStatus.PENDING,
     val fulfillmentStatus: FulfillmentStatus = FulfillmentStatus.PENDING,
+    val expectedDeliveryDate: Long? = null,
+    val deliveredAt: Long? = null,
+    val paymentDueDate: Long? = null,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
@@ -441,6 +455,9 @@ data class LedgerEntry(
     val amount: Double,
     val description: String,
     val referenceId: String? = null,
+    val accountId: String? = null,
+    val receiptRefNumber: String = "",
+    val receiptImagePath: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
