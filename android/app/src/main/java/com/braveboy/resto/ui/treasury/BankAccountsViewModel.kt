@@ -7,6 +7,7 @@ import com.braveboy.resto.data.model.Cheque
 import com.braveboy.resto.data.model.FinancialAccount
 import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.TenantState
+import com.braveboy.resto.data.repository.DeleteAccountOutcome
 import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.data.repository.TreasuryRepository
 import com.braveboy.resto.domain.treasury.AccountType
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -65,13 +67,15 @@ class BankAccountsViewModel(
 
     init {
         viewModelScope.launch {
-            tenantState.collect { state ->
-                if (state.activeOrgId.isNotBlank()) {
-                    runCatching {
-                        treasuryRepository.ensureDefaultCashBox(state.activeOrgId, state.activeStoreId)
+            tenantState
+                .distinctUntilChangedBy { it.activeOrgId }
+                .collect { state ->
+                    if (state.activeOrgId.isNotBlank()) {
+                        runCatching {
+                            treasuryRepository.ensureDefaultCashBox(state.activeOrgId, state.activeStoreId)
+                        }
                     }
                 }
-            }
         }
     }
 
@@ -144,6 +148,28 @@ class BankAccountsViewModel(
                 _snackbarMessage.value = "حساب «${account.title}» بایگانی شد"
             } catch (e: Exception) {
                 _snackbarMessage.value = "خطا در بایگانی حساب: ${e.localizedMessage}"
+            }
+        }
+    }
+
+    fun deleteAccount(account: FinancialAccount) {
+        val typeLabel = if (account.type == AccountType.CASH_BOX) "صندوق" else "حساب"
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                when (val outcome = treasuryRepository.deleteAccount(account.id)) {
+                    is DeleteAccountOutcome.Deleted -> {
+                        _snackbarMessage.value = "$typeLabel «${account.title}» حذف شد"
+                    }
+                    is DeleteAccountOutcome.Archived -> {
+                        _snackbarMessage.value =
+                            "$typeLabel «${account.title}» به دلیل داشتن سوابق مالی (${outcome.transactionCount} تراکنش، ${outcome.chequeCount} چک) بایگانی و از لیست فعال حذف شد"
+                    }
+                }
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در حذف $typeLabel: ${e.localizedMessage}"
+            } finally {
+                _isSaving.value = false
             }
         }
     }

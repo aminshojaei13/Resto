@@ -33,11 +33,17 @@ interface FinancialAccountDao {
     @Query("SELECT * FROM financial_accounts WHERE id = :id")
     suspend fun getAccountByIdDirect(id: String): FinancialAccountEntity?
 
+    @Query("SELECT COUNT(*) FROM financial_accounts WHERE orgId = :orgId")
+    suspend fun getTotalAccountCountForOrg(orgId: String): Int
+
     @Query("UPDATE financial_accounts SET isDefault = 0 WHERE orgId = :orgId AND id != :keepId")
     suspend fun clearDefaultExcept(orgId: String, keepId: String)
 
     @Query("UPDATE financial_accounts SET isActive = 0, isDefault = 0 WHERE id = :id")
     suspend fun archiveAccount(id: String)
+
+    @Query("DELETE FROM financial_accounts WHERE id = :id")
+    suspend fun deleteAccountById(id: String)
 }
 
 @Dao
@@ -62,6 +68,9 @@ interface AccountTransactionDao {
 
     @Query("SELECT * FROM account_transactions")
     suspend fun getAllTransactionsDirect(): List<AccountTransactionEntity>
+
+    @Query("SELECT COUNT(*) FROM account_transactions WHERE accountId = :accountId OR relatedAccountId = :accountId")
+    suspend fun countTransactionsForAccount(accountId: String): Int
 
     @Query("DELETE FROM account_transactions WHERE id = :id")
     suspend fun deleteTransactionById(id: String)
@@ -95,6 +104,9 @@ interface ChequeDao {
 
     @Query("SELECT * FROM cheques WHERE refType = :refType AND refId = :refId")
     suspend fun getChequesByRefDirect(refType: String, refId: String): List<ChequeEntity>
+
+    @Query("SELECT COUNT(*) FROM cheques WHERE bankAccountId = :accountId")
+    suspend fun countChequesForAccount(accountId: String): Int
 
     @Query("SELECT * FROM cheques")
     suspend fun getAllChequesDirect(): List<ChequeEntity>

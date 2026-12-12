@@ -413,13 +413,13 @@ private fun DashboardTreasuryCard(
                         Icon(
                             imageVector = Icons.Rounded.AccountBalance,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Column {
                         Text(
-                            text = "نقدینگی و خزانه‌داری",
+                            text = "برد مالی",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface

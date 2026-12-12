@@ -15,19 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -44,6 +39,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,17 +50,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.data.model.Cheque
 import com.braveboy.resto.data.model.CreditDebt
 import com.braveboy.resto.data.model.Customer
+import com.braveboy.resto.data.model.FinancialAccount
 import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.Purchase
 import com.braveboy.resto.data.model.Supplier
+import com.braveboy.resto.data.model.TreasuryOverview
 import com.braveboy.resto.domain.treasury.AccountType
 import com.braveboy.resto.domain.treasury.ChequeDirection
 import com.braveboy.resto.domain.treasury.ChequeInput
@@ -105,10 +106,10 @@ private enum class TreasuryFilter(val titleFa: String) {
 
 @Composable
 fun ChequesAndCreditsScreen(
+    modifier: Modifier = Modifier,
     viewModel: ChequesAndCreditsViewModel,
     currencyUnit: String = "تومان",
-    onBackClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onBackClick: () -> Unit = {}
 ) {
     val accounts by viewModel.accounts.collectAsState()
     val cheques by viewModel.cheques.collectAsState()
@@ -120,6 +121,71 @@ fun ChequesAndCreditsScreen(
     val isSaving by viewModel.isSaving.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
 
+    ChequesAndCreditsScreenContent(
+        modifier = modifier,
+        accounts = accounts,
+        cheques = cheques,
+        creditDebts = creditDebts,
+        overview = overview,
+        customers = customers,
+        suppliers = suppliers,
+        purchases = purchases,
+        isSaving = isSaving,
+        snackbarMessage = snackbarMessage,
+        currencyUnit = currencyUnit,
+        onBackClick = onBackClick,
+        onClearSnackbarMessage = { viewModel.clearSnackbarMessage() },
+        onCreateStandaloneCheque = { dir, pType, pId, pName, input ->
+            viewModel.createStandaloneCheque(dir, pType, pId, pName, input)
+        },
+        onClearCheque = { chequeId, bankAccountId, clearedAt ->
+            viewModel.clearCheque(chequeId, bankAccountId, clearedAt)
+        },
+        onDepositCheque = { chequeId, bankAccountId ->
+            viewModel.depositCheque(chequeId, bankAccountId)
+        },
+        onEndorseCheque = { chequeId, supplierId, supplierName, purchaseId, note ->
+            viewModel.endorseCheque(chequeId, supplierId, supplierName, purchaseId, note)
+        },
+        onBounceCheque = { chequeId, reason ->
+            viewModel.bounceCheque(chequeId, reason)
+        },
+        onCancelCheque = { chequeId, reason ->
+            viewModel.cancelCheque(chequeId, reason)
+        },
+        onSettleDebt = { debtId, bankAccountId, method, amount, ref, img, occurredAt, note ->
+            viewModel.settleDebt(debtId, bankAccountId, method, amount, ref, img, occurredAt, note)
+        },
+        onSettleDebtWithCheque = { debtId, chequeInput ->
+            viewModel.settleDebtWithCheque(debtId, chequeInput)
+        }
+    )
+}
+
+@Composable
+fun ChequesAndCreditsScreenContent(
+    modifier: Modifier = Modifier,
+    accounts: List<FinancialAccountWithBalance>,
+    cheques: List<Cheque>,
+    creditDebts: List<CreditDebt>,
+    overview: TreasuryOverview,
+    customers: List<Customer>,
+    suppliers: List<Supplier>,
+    purchases: List<Purchase>,
+    isSaving: Boolean,
+    snackbarMessage: String?,
+    currencyUnit: String = "تومان",
+    onBackClick: () -> Unit = {},
+    onClearSnackbarMessage: () -> Unit = {},
+    onCreateStandaloneCheque: (ChequeDirection, PartyType, String, String, ChequeInput) -> Unit = { _, _, _, _, _ -> },
+    onClearCheque: (String, String, Long) -> Unit = { _, _, _ -> },
+    onDepositCheque: (String, String) -> Unit = { _, _ -> },
+    onEndorseCheque: (String, String, String, String?, String) -> Unit = { _, _, _, _, _ -> },
+    onBounceCheque: (String, String) -> Unit = { _, _ -> },
+    onCancelCheque: (String, String) -> Unit = { _, _ -> },
+    onSettleDebt: (String, String, TransactionMethod, Long, String, String?, Long, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSettleDebtWithCheque: (String, ChequeInput) -> Unit = { _, _ -> }
+) {
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = recv cheques, 1 = pay cheques, 2 = credits
     var activeFilter by remember { mutableStateOf(TreasuryFilter.ACTIVE) }
@@ -136,14 +202,16 @@ fun ChequesAndCreditsScreen(
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearSnackbarMessage()
+            onClearSnackbarMessage()
         }
     }
 
     val now = System.currentTimeMillis()
-    val bankAccounts = remember(accounts) { accounts.filter { it.account.type == AccountType.BANK } }
+    val bankAccounts =
+        remember(accounts) { accounts.filter { it.account.type == AccountType.BANK } }
     val defaultBankId = remember(bankAccounts) {
-        bankAccounts.firstOrNull { it.account.isDefault }?.account?.id ?: bankAccounts.firstOrNull()?.account?.id
+        bankAccounts.firstOrNull { it.account.isDefault }?.account?.id
+            ?: bankAccounts.firstOrNull()?.account?.id
     }
 
     val filteredCheques = remember(cheques, selectedTab, activeFilter, filterAccountId, now) {
@@ -155,7 +223,8 @@ fun ChequesAndCreditsScreen(
                 TreasuryFilter.ALL -> true
                 TreasuryFilter.ACTIVE -> c.status.isActiveExposure()
                 TreasuryFilter.DUE_SOON -> c.status.isActiveExposure() &&
-                    TreasuryMath.classifyDueUrgency(c.dueDate, now, 3) != DueUrgency.UPCOMING
+                        TreasuryMath.classifyDueUrgency(c.dueDate, now, 3) != DueUrgency.UPCOMING
+
                 TreasuryFilter.COMPLETED -> c.status == ChequeStatus.CLEARED || c.status == ChequeStatus.ENDORSED
                 TreasuryFilter.BOUNCED -> c.status == ChequeStatus.BOUNCED
             }
@@ -168,7 +237,8 @@ fun ChequesAndCreditsScreen(
                 TreasuryFilter.ALL -> true
                 TreasuryFilter.ACTIVE -> d.status.isOpen()
                 TreasuryFilter.DUE_SOON -> d.status.isOpen() &&
-                    TreasuryMath.classifyDueUrgency(d.dueDate, now, 3) != DueUrgency.UPCOMING
+                        TreasuryMath.classifyDueUrgency(d.dueDate, now, 3) != DueUrgency.UPCOMING
+
                 TreasuryFilter.COMPLETED -> d.status == DebtStatus.SETTLED
                 TreasuryFilter.BOUNCED -> false
             }
@@ -193,7 +263,7 @@ fun ChequesAndCreditsScreen(
             confirmLoading = isSaving,
             onDismiss = { isNewChequeOpen = false },
             onSubmit = { dir, pType, pId, pName, input ->
-                viewModel.createStandaloneCheque(dir, pType, pId, pName, input)
+                onCreateStandaloneCheque(dir, pType, pId, pName, input)
                 isNewChequeOpen = false
             }
         )
@@ -208,7 +278,7 @@ fun ChequesAndCreditsScreen(
             confirmLoading = isSaving,
             onDismiss = { chequeToClear = null },
             onConfirm = { accId, clearedAt ->
-                viewModel.clearCheque(chq.id, accId, clearedAt)
+                onClearCheque(chq.id, accId, clearedAt)
                 chequeToClear = null
             }
         )
@@ -222,7 +292,7 @@ fun ChequesAndCreditsScreen(
             confirmLoading = isSaving,
             onDismiss = { chequeToDeposit = null },
             onConfirm = { accId ->
-                viewModel.depositCheque(chq.id, accId)
+                onDepositCheque(chq.id, accId)
                 chequeToDeposit = null
             }
         )
@@ -237,7 +307,7 @@ fun ChequesAndCreditsScreen(
             confirmLoading = isSaving,
             onDismiss = { chequeToEndorse = null },
             onConfirm = { supId, supName, purchaseId, note ->
-                viewModel.endorseCheque(chq.id, supId, supName, purchaseId, note)
+                onEndorseCheque(chq.id, supId, supName, purchaseId, note)
                 chequeToEndorse = null
             }
         )
@@ -251,7 +321,7 @@ fun ChequesAndCreditsScreen(
             confirmVariant = RestoButtonVariant.Destructive,
             confirmLoading = isSaving,
             onConfirm = {
-                viewModel.bounceCheque(chq.id, reason)
+                onBounceCheque(chq.id, reason)
                 chequeToBounce = null
             },
             onDismissRequest = { chequeToBounce = null }
@@ -273,11 +343,11 @@ fun ChequesAndCreditsScreen(
             confirmLoading = isSaving,
             onDismiss = { debtToSettle = null },
             onConfirmCash = { accId, method, amt, ref, img, occurredAt, note ->
-                viewModel.settleDebt(debt.id, accId, method, amt, ref, img, occurredAt, note)
+                onSettleDebt(debt.id, accId, method, amt, ref, img, occurredAt, note)
                 debtToSettle = null
             },
             onConfirmCheque = { input ->
-                viewModel.settleDebtWithCheque(debt.id, input)
+                onSettleDebtWithCheque(debt.id, input)
                 debtToSettle = null
             }
         )
@@ -292,7 +362,7 @@ fun ChequesAndCreditsScreen(
         snackbarHost = { RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
-                title = "چک‌ها، نسیه و سررسیدها",
+                title = "سررسید مالی",
                 onNavigationClick = onBackClick
             )
         },
@@ -401,7 +471,8 @@ fun ChequesAndCreditsScreen(
                         FilterChip(
                             selected = filterAccountId == acct.account.id,
                             onClick = {
-                                filterAccountId = if (filterAccountId == acct.account.id) null else acct.account.id
+                                filterAccountId =
+                                    if (filterAccountId == acct.account.id) null else acct.account.id
                             },
                             label = { Text(acct.account.title, fontSize = 11.sp) }
                         )
@@ -430,7 +501,8 @@ fun ChequesAndCreditsScreen(
                         }
                     } else {
                         items(filteredCheques, key = { it.id }) { cheque ->
-                            val bankTitle = accounts.find { it.account.id == cheque.bankAccountId }?.account?.title
+                            val bankTitle =
+                                accounts.find { it.account.id == cheque.bankAccountId }?.account?.title
                             ChequeCardItem(
                                 cheque = cheque,
                                 bankAccountTitle = bankTitle,
@@ -440,7 +512,7 @@ fun ChequesAndCreditsScreen(
                                 onClear = { chequeToClear = cheque },
                                 onBounce = { chequeToBounce = cheque },
                                 onEndorse = { chequeToEndorse = cheque },
-                                onCancel = { viewModel.cancelCheque(cheque.id, "ابطال توسط کاربر") },
+                                onCancel = { onCancelCheque(cheque.id, "ابطال توسط کاربر") },
                                 onPreviewImage = { previewImagePath = it }
                             )
                         }
@@ -471,10 +543,10 @@ fun ChequesAndCreditsScreen(
 
 @Composable
 private fun SummaryStatChip(
+    modifier: Modifier = Modifier,
     title: String,
     value: String,
-    isError: Boolean = false,
-    modifier: Modifier = Modifier
+    isError: Boolean = false
 ) {
     Column(
         modifier = modifier
@@ -603,13 +675,13 @@ private fun ChequeCardItem(
                         imageVector = Icons.Rounded.Image,
                         contentDescription = null,
                         modifier = Modifier.size(15.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
                         text = "مشاهده تصویر چک",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
             }
@@ -673,7 +745,11 @@ private fun CreditDebtCardItem(
 ) {
     val isReceivable = debt.direction == DebtDirection.RECEIVABLE
     val remaining = debt.remainingAmount
-    val progress = if (debt.totalAmount > 0L) (debt.paidAmount.toFloat() / debt.totalAmount.toFloat()).coerceIn(0f, 1f) else 0f
+    val progress =
+        if (debt.totalAmount > 0L) (debt.paidAmount.toFloat() / debt.totalAmount.toFloat()).coerceIn(
+            0f,
+            1f
+        ) else 0f
     val urgency = if (debt.status.isOpen()) {
         TreasuryMath.classifyDueUrgency(debt.dueDate, nowMillis, leadDays = 3)
     } else null
@@ -735,7 +811,11 @@ private fun CreditDebtCardItem(
                 )
                 Text(
                     text = if (remaining > 0L) {
-                        "مانده: ${PersianFormatter.formatTomans(remaining.toDouble())} از ${PersianFormatter.formatTomans(debt.totalAmount.toDouble())} $currencyUnit"
+                        "مانده: ${PersianFormatter.formatTomans(remaining.toDouble())} از ${
+                            PersianFormatter.formatTomans(
+                                debt.totalAmount.toDouble()
+                            )
+                        } $currencyUnit"
                     } else {
                         "تسویه کامل (${PersianFormatter.formatTomans(debt.totalAmount.toDouble())} $currencyUnit)"
                     },
@@ -790,7 +870,8 @@ private fun StandaloneChequeDialog(
 
     val amountVal = PersianFormatter.parsePrice(amountText).toLong()
     val isPayable = direction == ChequeDirection.PAYABLE
-    val canSubmit = chequeNumber.isNotBlank() && amountVal > 0L && (!isPayable || !bankAccountId.isNullOrBlank())
+    val canSubmit =
+        chequeNumber.isNotBlank() && amountVal > 0L && (!isPayable || !bankAccountId.isNullOrBlank())
 
     RestoDialog(
         title = "ثبت چک جدید",
@@ -798,7 +879,8 @@ private fun StandaloneChequeDialog(
         confirmLoading = confirmLoading,
         confirmEnabled = canSubmit,
         onConfirm = {
-            val pType = if (direction == ChequeDirection.RECEIVABLE) PartyType.CUSTOMER else PartyType.SUPPLIER
+            val pType =
+                if (direction == ChequeDirection.RECEIVABLE) PartyType.CUSTOMER else PartyType.SUPPLIER
             onSubmit(
                 direction,
                 pType,
@@ -894,7 +976,9 @@ private fun StandaloneChequeDialog(
             )
             RestoTextField(
                 value = sayadId,
-                onValueChange = { sayadId = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }.take(16) },
+                onValueChange = {
+                    sayadId = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }.take(16)
+                },
                 label = "شناسه صیاد (اختیاری)",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
@@ -921,8 +1005,14 @@ private fun StandaloneChequeDialog(
                 allowUnassigned = !isPayable,
                 onUnassignedClick = { bankAccountId = null }
             )
-            ShamsiDatePickerField(label = "تاریخ صدور", selectedMillis = issueDate, onDateSelected = { issueDate = it })
-            ShamsiDatePickerField(label = "تاریخ سررسید *", selectedMillis = dueDate, onDateSelected = { dueDate = it })
+            ShamsiDatePickerField(
+                label = "تاریخ صدور",
+                selectedMillis = issueDate,
+                onDateSelected = { issueDate = it })
+            ShamsiDatePickerField(
+                label = "تاریخ سررسید *",
+                selectedMillis = dueDate,
+                onDateSelected = { dueDate = it })
             ReceiptAttachmentRow(
                 receiptRefNumber = note,
                 onRefChange = { note = it },
@@ -960,7 +1050,7 @@ private fun ClearChequeDialog(
         Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
             Text(
                 text = "مبلغ ${PersianFormatter.formatTomans(cheque.amount.toDouble())} $currencyUnit " +
-                    if (cheque.direction == ChequeDirection.RECEIVABLE) "به موجودی حساب اضافه می‌شود." else "از موجودی حساب کسر می‌شود.",
+                        if (cheque.direction == ChequeDirection.RECEIVABLE) "به موجودی حساب اضافه می‌شود." else "از موجودی حساب کسر می‌شود.",
                 style = MaterialTheme.typography.bodyMedium
             )
             AccountPickerDropdown(
@@ -1070,7 +1160,9 @@ private fun EndorseChequeDialog(
                         .menuAnchor()
                         .fillMaxWidth()
                 )
-                ExposedDropdownMenu(expanded = supExpanded, onDismissRequest = { supExpanded = false }) {
+                ExposedDropdownMenu(
+                    expanded = supExpanded,
+                    onDismissRequest = { supExpanded = false }) {
                     suppliers.forEach { sup ->
                         DropdownMenuItem(
                             text = { Text(sup.name) },
@@ -1090,7 +1182,13 @@ private fun EndorseChequeDialog(
                     onExpandedChange = { purExpanded = it }
                 ) {
                     OutlinedTextField(
-                        value = selectedPurchase?.let { "${it.purchaseNumber} (${PersianFormatter.formatTomans(it.totalAmount)} $currencyUnit)" }
+                        value = selectedPurchase?.let {
+                            "${it.purchaseNumber} (${
+                                PersianFormatter.formatTomans(
+                                    it.totalAmount
+                                )
+                            } $currencyUnit)"
+                        }
                             ?: "بدون اتصال به فاکتور خاص",
                         onValueChange = {},
                         readOnly = true,
@@ -1101,7 +1199,9 @@ private fun EndorseChequeDialog(
                             .menuAnchor()
                             .fillMaxWidth()
                     )
-                    ExposedDropdownMenu(expanded = purExpanded, onDismissRequest = { purExpanded = false }) {
+                    ExposedDropdownMenu(
+                        expanded = purExpanded,
+                        onDismissRequest = { purExpanded = false }) {
                         DropdownMenuItem(
                             text = { Text("بدون اتصال به فاکتور خاص") },
                             onClick = {
@@ -1111,7 +1211,15 @@ private fun EndorseChequeDialog(
                         )
                         supplierPurchases.forEach { p ->
                             DropdownMenuItem(
-                                text = { Text("${p.purchaseNumber} · ${PersianFormatter.formatTomans(p.totalAmount)} $currencyUnit") },
+                                text = {
+                                    Text(
+                                        "${p.purchaseNumber} · ${
+                                            PersianFormatter.formatTomans(
+                                                p.totalAmount
+                                            )
+                                        } $currencyUnit"
+                                    )
+                                },
                                 onClick = {
                                     selectedPurchase = p
                                     purExpanded = false
@@ -1280,7 +1388,9 @@ private fun SettleDebtDialog(
                 )
                 RestoTextField(
                     value = sayadId,
-                    onValueChange = { sayadId = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }.take(16) },
+                    onValueChange = {
+                        sayadId = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }.take(16)
+                    },
                     label = "شناسه صیاد (اختیاری)",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
@@ -1315,3 +1425,273 @@ private fun SettleDebtDialog(
         }
     }
 }
+
+// ============================================================================
+// PREVIEWS
+// ============================================================================
+
+private val previewAccounts = listOf(
+    FinancialAccountWithBalance(
+        account = FinancialAccount(
+            id = "acc-1",
+            orgId = "org1",
+            storeId = "store1",
+            type = AccountType.BANK,
+            title = "حساب جاری بانک ملی",
+            bankName = "بانک ملی",
+            accountNumber = "0102030405",
+            isDefault = true
+        ),
+        currentBalance = 150_000_000L,
+        totalInflow = 200_000_000L,
+        totalOutflow = 50_000_000L
+    ),
+    FinancialAccountWithBalance(
+        account = FinancialAccount(
+            id = "acc-2",
+            orgId = "org1",
+            storeId = "store1",
+            type = AccountType.CASH_BOX,
+            title = "صندوق اصلی",
+            isDefault = false
+        ),
+        currentBalance = 25_000_000L,
+        totalInflow = 40_000_000L,
+        totalOutflow = 15_000_000L
+    )
+)
+
+private val previewOverview = TreasuryOverview(
+    totalLiquidity = 175_000_000L,
+    pendingReceivableChequesAmount = 45_000_000L,
+    pendingReceivableChequesCount = 2,
+    pendingPayableChequesAmount = 20_000_000L,
+    pendingPayableChequesCount = 1,
+    openReceivableCreditAmount = 15_000_000L,
+    openPayableCreditAmount = 8_000_000L
+)
+
+private val previewCheque = Cheque(
+    id = "chq-1",
+    orgId = "org1",
+    storeId = "store1",
+    direction = ChequeDirection.RECEIVABLE,
+    chequeNumber = "458291",
+    sayadId = "1234567890123456",
+    issuerBankName = "بانک ملت",
+    bankAccountId = "acc-1",
+    partyType = PartyType.CUSTOMER,
+    partyId = "cust-1",
+    partyName = "رضا احمدی",
+    amount = 25_000_000L,
+    issueDate = System.currentTimeMillis() - 86400000L * 5,
+    dueDate = System.currentTimeMillis() + 86400000L * 3,
+    status = ChequeStatus.PENDING,
+    note = "امانی فاکتور فروش شماره ۱۰۱۲"
+)
+
+private val previewCreditDebt = CreditDebt(
+    id = "debt-1",
+    orgId = "org1",
+    storeId = "store1",
+    direction = DebtDirection.RECEIVABLE,
+    partyType = PartyType.CUSTOMER,
+    partyId = "cust-1",
+    partyName = "محمد حسینی",
+    refType = "SALES_ORDER",
+    refId = "ord-101",
+    refNumber = "ORD-1001",
+    installmentLabel = "قسط ۱ از ۳",
+    totalAmount = 10_000_000L,
+    paidAmount = 2_000_000L,
+    dueDate = System.currentTimeMillis() + 86400000L * 2,
+    status = DebtStatus.OPEN,
+    note = "فروش اقساطی تجهیزات"
+)
+
+private val previewCustomers = listOf(
+    Customer(id = "cust-1", orgId = "org1", name = "رضا احمدی", phone = "09121112233"),
+    Customer(id = "cust-2", orgId = "org1", name = "محمد حسینی", phone = "09123334455")
+)
+
+private val previewSuppliers = listOf(
+    Supplier(id = "sup-1", orgId = "org1", name = "شرکت پخش مواد اولیه پارس", phone = "02188889999")
+)
+
+@Preview(name = "Cheques & Credits Screen Preview", showBackground = true)
+@Composable
+fun ChequesAndCreditsScreenPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            ChequesAndCreditsScreenContent(
+                accounts = previewAccounts,
+                cheques = listOf(previewCheque),
+                creditDebts = listOf(previewCreditDebt),
+                overview = previewOverview,
+                customers = previewCustomers,
+                suppliers = previewSuppliers,
+                purchases = emptyList(),
+                isSaving = false,
+                snackbarMessage = null
+            )
+        }
+    }
+}
+
+@Preview(name = "Summary Stat Chip Preview", showBackground = true)
+@Composable
+fun SummaryStatChipPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Row(
+                modifier = Modifier.padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SummaryStatChip(
+                    title = "چک دریافتی در جریان",
+                    value = "۴۵٬۰۰۰٬۰۰۰ تومان",
+                    modifier = Modifier.weight(1f)
+                )
+                SummaryStatChip(
+                    title = "چک پرداختی پیشِ رو",
+                    value = "۲۰٬۰۰۰٬۰۰۰ تومان",
+                    isError = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Cheque Card Item Preview", showBackground = true)
+@Composable
+fun ChequeCardItemPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                ChequeCardItem(
+                    cheque = previewCheque,
+                    bankAccountTitle = "بانک ملی",
+                    currencyUnit = "تومان",
+                    nowMillis = System.currentTimeMillis(),
+                    onDeposit = {},
+                    onClear = {},
+                    onBounce = {},
+                    onEndorse = {},
+                    onCancel = {},
+                    onPreviewImage = {}
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Credit Debt Card Item Preview", showBackground = true)
+@Composable
+fun CreditDebtCardItemPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Box(modifier = Modifier.padding(16.dp)) {
+                CreditDebtCardItem(
+                    debt = previewCreditDebt,
+                    currencyUnit = "تومان",
+                    nowMillis = System.currentTimeMillis(),
+                    onSettleClick = {}
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Standalone Cheque Dialog Preview", showBackground = true)
+@Composable
+fun StandaloneChequeDialogPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            StandaloneChequeDialog(
+                initialDirection = ChequeDirection.RECEIVABLE,
+                accounts = previewAccounts,
+                customers = previewCustomers,
+                suppliers = previewSuppliers,
+                defaultBankId = "acc-1",
+                currencyUnit = "تومان",
+                confirmLoading = false,
+                onDismiss = {},
+                onSubmit = { _, _, _, _, _ -> }
+            )
+        }
+    }
+}
+
+@Preview(name = "Clear Cheque Dialog Preview", showBackground = true)
+@Composable
+fun ClearChequeDialogPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            ClearChequeDialog(
+                cheque = previewCheque,
+                accounts = previewAccounts,
+                defaultBankId = "acc-1",
+                currencyUnit = "تومان",
+                confirmLoading = false,
+                onDismiss = {},
+                onConfirm = { _, _ -> }
+            )
+        }
+    }
+}
+
+@Preview(name = "Deposit Cheque Dialog Preview", showBackground = true)
+@Composable
+fun DepositChequeDialogPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            DepositChequeDialog(
+                cheque = previewCheque,
+                accounts = previewAccounts,
+                defaultBankId = "acc-1",
+                confirmLoading = false,
+                onDismiss = {},
+                onConfirm = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Endorse Cheque Dialog Preview", showBackground = true)
+@Composable
+fun EndorseChequeDialogPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            EndorseChequeDialog(
+                cheque = previewCheque,
+                suppliers = previewSuppliers,
+                purchases = emptyList(),
+                currencyUnit = "تومان",
+                confirmLoading = false,
+                onDismiss = {},
+                onConfirm = { _, _, _, _ -> }
+            )
+        }
+    }
+}
+
+@Preview(name = "Settle Debt Dialog Preview", showBackground = true)
+@Composable
+fun SettleDebtDialogPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            SettleDebtDialog(
+                debt = previewCreditDebt,
+                accounts = previewAccounts,
+                defaultBankId = "acc-1",
+                currencyUnit = "تومان",
+                confirmLoading = false,
+                onDismiss = {},
+                onConfirmCash = { _, _, _, _, _, _, _ -> },
+                onConfirmCheque = {}
+            )
+        }
+    }
+}
+

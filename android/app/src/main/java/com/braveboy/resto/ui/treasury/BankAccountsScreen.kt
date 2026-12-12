@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Share
@@ -128,6 +129,7 @@ fun BankAccountsScreen(
         onClearSnackbarMessage = viewModel::clearSnackbarMessage,
         onShowMessage = viewModel::showMessage,
         onSaveAccount = viewModel::saveAccount,
+        onDeleteAccount = viewModel::deleteAccount,
         onTransferBetweenAccounts = viewModel::transferBetweenAccounts,
         onRecordManualTransaction = viewModel::recordManualTransaction,
         modifier = modifier
@@ -161,6 +163,7 @@ fun BankAccountsScreenContent(
         isDefault: Boolean,
         note: String
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onDeleteAccount: (FinancialAccount) -> Unit = {},
     onTransferBetweenAccounts: (
         fromId: String,
         toId: String,
@@ -186,6 +189,7 @@ fun BankAccountsScreenContent(
 
     val snackbarHostState = remember { SnackbarHostState() }
     var editingAccount by remember { mutableStateOf<FinancialAccount?>(null) }
+    var accountPendingDelete by remember { mutableStateOf<FinancialAccount?>(null) }
     var isAddDialogOpen by remember { mutableStateOf(false) }
     var selectedAccountForDetail by remember { mutableStateOf<FinancialAccountWithBalance?>(null) }
     var isTransferDialogOpen by remember { mutableStateOf(false) }
@@ -324,10 +328,47 @@ fun BankAccountsScreenContent(
                 isTransferDialogOpen = true
             },
             onEditClick = { editingAccount = detail.account },
+            onDeleteClick = { accountPendingDelete = detail.account },
             onShareClick = { shareAccountInfo(detail.account) },
             onPreviewImage = { previewImagePath = it },
             onNavigateToCheques = onNavigateToCheques
         )
+    }
+
+    accountPendingDelete?.let { acct ->
+        val isCashBox = acct.type == AccountType.CASH_BOX
+        val typeLabel = if (isCashBox) "صندوق نقدی" else "حساب بانکی"
+        val linkedTxCount = allTransactions.count {
+            it.accountId == acct.id || it.relatedAccountId == acct.id
+        }
+        val linkedChequeCount = allCheques.count { it.bankAccountId == acct.id }
+        val hasHistory = linkedTxCount > 0 || linkedChequeCount > 0
+
+        RestoDialog(
+            title = if (hasHistory) "حذف از لیست $typeLabel" else "حذف $typeLabel",
+            confirmText = if (hasHistory) "حذف از لیست" else "حذف کامل",
+            confirmVariant = RestoButtonVariant.Destructive,
+            confirmLoading = isSaving,
+            onConfirm = {
+                onDeleteAccount(acct)
+                if (selectedAccountForDetail?.account?.id == acct.id) {
+                    selectedAccountForDetail = null
+                }
+                accountPendingDelete = null
+            },
+            onDismissRequest = { accountPendingDelete = null }
+        ) {
+            val message = if (hasHistory) {
+                "«${acct.title}» دارای ${PersianFormatter.toPersianDigits(linkedTxCount)} تراکنش و ${PersianFormatter.toPersianDigits(linkedChequeCount)} چک ثبت‌شده است. برای حفظ سوابق مالی و فیش‌ها، این $typeLabel بایگانی شده و از لیست حساب‌های فعال و محاسبه نقدینگی حذف می‌شود."
+            } else {
+                "آیا از حذف کامل «${acct.title}» مطمئن هستید؟ این عملیات قابل بازگشت نیست."
+            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     Scaffold(
@@ -339,7 +380,7 @@ fun BankAccountsScreenContent(
         snackbarHost = { RestoSnackbarHost(snackbarHostState) },
         topBar = {
             RestoTopBar(
-                title = "حساب‌های بانکی و نقدینگی",
+                title = "‌مدیریت حساب‌ها",
                 onNavigationClick = onBackClick
             )
         },
@@ -519,7 +560,8 @@ fun BankAccountsScreenContent(
                             }
                         },
                         onShareClick = { shareAccountInfo(item.account) },
-                        onEditClick = { editingAccount = item.account }
+                        onEditClick = { editingAccount = item.account },
+                        onDeleteClick = { accountPendingDelete = item.account }
                     )
                 }
             }
@@ -556,7 +598,8 @@ private fun FinancialAccountCard(
     onCopyCard: () -> Unit,
     onCopyIban: () -> Unit,
     onShareClick: () -> Unit,
-    onEditClick: () -> Unit
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit = {}
 ) {
     val acct = item.account
     val isBank = acct.type == AccountType.BANK
@@ -614,13 +657,23 @@ private fun FinancialAccountCard(
                     }
                 }
 
-                IconButton(onClick = onEditClick, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "ویرایش",
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onEditClick, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "ویرایش",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onDeleteClick, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = if (isBank) "حذف حساب" else "حذف صندوق",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
 
@@ -874,6 +927,7 @@ private fun AccountDetailSheet(
     onNewTxClick: () -> Unit,
     onTransferClick: () -> Unit,
     onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit = {},
     onShareClick: () -> Unit,
     onPreviewImage: (String) -> Unit,
     onNavigateToCheques: () -> Unit
@@ -952,40 +1006,58 @@ private fun AccountDetailSheet(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                RestoButton(
-                    text = "واریز / برداشت",
-                    onClick = onNewTxClick,
-                    variant = RestoButtonVariant.Primary,
-                    compact = true,
-                    modifier = Modifier.weight(1f)
-                )
-                RestoButton(
-                    text = "انتقال",
-                    onClick = onTransferClick,
-                    variant = RestoButtonVariant.Outlined,
-                    compact = true,
-                    modifier = Modifier.weight(0.75f)
-                )
-                if (acct.type == AccountType.BANK) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     RestoButton(
-                        text = "ارسال",
-                        onClick = onShareClick,
+                        text = "واریز / برداشت",
+                        onClick = onNewTxClick,
+                        variant = RestoButtonVariant.Primary,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    RestoButton(
+                        text = "انتقال",
+                        onClick = onTransferClick,
                         variant = RestoButtonVariant.Outlined,
                         compact = true,
-                        modifier = Modifier.weight(0.7f)
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                RestoButton(
-                    text = "ویرایش",
-                    onClick = onEditClick,
-                    variant = RestoButtonVariant.Outlined,
-                    compact = true,
-                    modifier = Modifier.weight(0.7f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (acct.type == AccountType.BANK) {
+                        RestoButton(
+                            text = "ارسال",
+                            onClick = onShareClick,
+                            variant = RestoButtonVariant.Outlined,
+                            compact = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    RestoButton(
+                        text = "ویرایش",
+                        onClick = onEditClick,
+                        variant = RestoButtonVariant.Outlined,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    RestoButton(
+                        text = if (acct.type == AccountType.CASH_BOX) "حذف صندوق" else "حذف حساب",
+                        onClick = onDeleteClick,
+                        variant = RestoButtonVariant.Destructive,
+                        leadingIcon = Icons.Rounded.DeleteOutline,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             TabRow(selectedTabIndex = selectedTab) {

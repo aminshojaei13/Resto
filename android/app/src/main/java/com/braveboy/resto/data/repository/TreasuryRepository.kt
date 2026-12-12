@@ -18,7 +18,6 @@ import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.LedgerCategory
 import com.braveboy.resto.data.model.LedgerEntry
 import com.braveboy.resto.data.model.LedgerType
-import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.TreasuryOverview
 import com.braveboy.resto.domain.money.MoneyAdapter
@@ -42,6 +41,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
+sealed class DeleteAccountOutcome {
+    data object Deleted : DeleteAccountOutcome()
+    data class Archived(val transactionCount: Int, val chequeCount: Int) : DeleteAccountOutcome()
+}
+
 interface TreasuryRepository {
     fun getAccountsWithBalances(orgId: String): Flow<List<FinancialAccountWithBalance>>
     fun getTransactions(orgId: String, accountId: String? = null): Flow<List<AccountTransaction>>
@@ -50,11 +54,16 @@ interface TreasuryRepository {
     fun getCreditDebtsByParty(partyType: PartyType, partyId: String): Flow<List<CreditDebt>>
     fun getChequesByParty(partyType: PartyType, partyId: String): Flow<List<Cheque>>
     fun getTreasuryOverview(orgId: String, leadDays: Int = 1): Flow<TreasuryOverview>
-    fun getPartySummary(orgId: String, partyType: PartyType, partyId: String): Flow<PartyFinancialSummary>
+    fun getPartySummary(
+        orgId: String,
+        partyType: PartyType,
+        partyId: String
+    ): Flow<PartyFinancialSummary>
 
-    suspend fun ensureDefaultCashBox(orgId: String, storeId: String): FinancialAccount
+    suspend fun ensureDefaultCashBox(orgId: String, storeId: String): FinancialAccount?
     suspend fun upsertAccount(account: FinancialAccount)
     suspend fun archiveAccount(accountId: String)
+    suspend fun deleteAccount(accountId: String): DeleteAccountOutcome
 
     suspend fun recordManualTransaction(
         orgId: String,
@@ -155,7 +164,12 @@ interface TreasuryRepository {
     ): Cheque
 
     suspend fun depositCheque(chequeId: String, bankAccountId: String)
-    suspend fun clearCheque(chequeId: String, bankAccountId: String, clearedAt: Long = System.currentTimeMillis())
+    suspend fun clearCheque(
+        chequeId: String,
+        bankAccountId: String,
+        clearedAt: Long = System.currentTimeMillis()
+    )
+
     suspend fun bounceCheque(chequeId: String, note: String = "")
     suspend fun endorseCheque(
         chequeId: String,
@@ -164,6 +178,7 @@ interface TreasuryRepository {
         purchaseId: String? = null,
         note: String = ""
     )
+
     suspend fun cancelCheque(chequeId: String, note: String = "")
 }
 
@@ -197,20 +212,22 @@ class TreasuryRepositoryImpl(
                         amount = it.amount
                     )
                 }
-                val inflow = txs.filter { it.direction == TransactionDirection.IN.code }.sumOf { it.amount }
-                val outflow = txs.filter { it.direction == TransactionDirection.OUT.code }.sumOf { it.amount }
+                val inflow =
+                    txs.filter { it.direction == TransactionDirection.IN.code }.sumOf { it.amount }
+                val outflow =
+                    txs.filter { it.direction == TransactionDirection.OUT.code }.sumOf { it.amount }
                 val balance = TreasuryMath.computeAccountBalance(account.initialBalance, summaries)
                 val acctCheques = chequesByAccount[account.id].orEmpty()
                 val pendingRecv = acctCheques
                     .filter {
                         it.direction == ChequeDirection.RECEIVABLE.code &&
-                            ChequeStatus.fromCode(it.status).isActiveExposure()
+                                ChequeStatus.fromCode(it.status).isActiveExposure()
                     }
                     .sumOf { it.amount }
                 val pendingPay = acctCheques
                     .filter {
                         it.direction == ChequeDirection.PAYABLE.code &&
-                            ChequeStatus.fromCode(it.status).isActiveExposure()
+                                ChequeStatus.fromCode(it.status).isActiveExposure()
                     }
                     .sumOf { it.amount }
 
@@ -226,7 +243,10 @@ class TreasuryRepositoryImpl(
         }
     }
 
-    override fun getTransactions(orgId: String, accountId: String?): Flow<List<AccountTransaction>> {
+    override fun getTransactions(
+        orgId: String,
+        accountId: String?
+    ): Flow<List<AccountTransaction>> {
         if (orgId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
         val base = if (accountId.isNullOrBlank()) {
             txDao.getTransactionsByOrg(orgId)
@@ -246,14 +266,19 @@ class TreasuryRepositoryImpl(
         return debtDao.getDebtsByOrg(orgId).map { list -> list.map { it.toDomain() } }
     }
 
-    override fun getCreditDebtsByParty(partyType: PartyType, partyId: String): Flow<List<CreditDebt>> {
+    override fun getCreditDebtsByParty(
+        partyType: PartyType,
+        partyId: String
+    ): Flow<List<CreditDebt>> {
         if (partyId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
-        return debtDao.getDebtsByParty(partyType.code, partyId).map { list -> list.map { it.toDomain() } }
+        return debtDao.getDebtsByParty(partyType.code, partyId)
+            .map { list -> list.map { it.toDomain() } }
     }
 
     override fun getChequesByParty(partyType: PartyType, partyId: String): Flow<List<Cheque>> {
         if (partyId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
-        return chequeDao.getChequesByParty(partyType.code, partyId).map { list -> list.map { it.toDomain() } }
+        return chequeDao.getChequesByParty(partyType.code, partyId)
+            .map { list -> list.map { it.toDomain() } }
     }
 
     override fun getTreasuryOverview(orgId: String, leadDays: Int): Flow<TreasuryOverview> {
@@ -263,8 +288,10 @@ class TreasuryRepositoryImpl(
             getCheques(orgId),
             getCreditDebts(orgId)
         ) { accounts, cheques, debts ->
-            val bankBalance = accounts.filter { it.account.type == AccountType.BANK }.sumOf { it.currentBalance }
-            val cashBalance = accounts.filter { it.account.type == AccountType.CASH_BOX }.sumOf { it.currentBalance }
+            val bankBalance =
+                accounts.filter { it.account.type == AccountType.BANK }.sumOf { it.currentBalance }
+            val cashBalance = accounts.filter { it.account.type == AccountType.CASH_BOX }
+                .sumOf { it.currentBalance }
 
             val now = System.currentTimeMillis()
             val activeCheques = cheques.filter { it.status.isActiveExposure() }
@@ -275,8 +302,10 @@ class TreasuryRepositoryImpl(
             val recvDebts = openDebts.filter { it.direction == DebtDirection.RECEIVABLE }
             val payDebts = openDebts.filter { it.direction == DebtDirection.PAYABLE }
 
-            val chequeUrgencies = activeCheques.map { TreasuryMath.classifyDueUrgency(it.dueDate, now, leadDays) }
-            val debtUrgencies = openDebts.map { TreasuryMath.classifyDueUrgency(it.dueDate, now, leadDays) }
+            val chequeUrgencies =
+                activeCheques.map { TreasuryMath.classifyDueUrgency(it.dueDate, now, leadDays) }
+            val debtUrgencies =
+                openDebts.map { TreasuryMath.classifyDueUrgency(it.dueDate, now, leadDays) }
 
             TreasuryOverview(
                 totalBankBalance = bankBalance,
@@ -296,8 +325,14 @@ class TreasuryRepositoryImpl(
         }
     }
 
-    override fun getPartySummary(orgId: String, partyType: PartyType, partyId: String): Flow<PartyFinancialSummary> {
-        if (orgId.isBlank() || partyId.isBlank()) return kotlinx.coroutines.flow.flowOf(PartyFinancialSummary())
+    override fun getPartySummary(
+        orgId: String,
+        partyType: PartyType,
+        partyId: String
+    ): Flow<PartyFinancialSummary> {
+        if (orgId.isBlank() || partyId.isBlank()) return kotlinx.coroutines.flow.flowOf(
+            PartyFinancialSummary()
+        )
         return combine(
             txDao.getTransactionsByOrg(orgId),
             chequeDao.getChequesByParty(partyType.code, partyId),
@@ -309,18 +344,32 @@ class TreasuryRepositoryImpl(
             val todayStart = TreasuryMath.startOfLocalDay(now)
 
             val totalInvoiced = when (partyType) {
-                PartyType.CUSTOMER -> orders.filter { it.customerId == partyId }.sumOf { MoneyAdapter.toLong(it.totalAmount) }
-                PartyType.SUPPLIER -> purchases.filter { it.supplierId == partyId && !it.status.equals("REJECTED", true) }
+                PartyType.CUSTOMER -> orders.filter { it.customerId == partyId }
                     .sumOf { MoneyAdapter.toLong(it.totalAmount) }
+
+                PartyType.SUPPLIER -> purchases.filter {
+                    it.supplierId == partyId && !it.status.equals(
+                        "REJECTED",
+                        true
+                    )
+                }
+                    .sumOf { MoneyAdapter.toLong(it.totalAmount) }
+
                 PartyType.OTHER -> 0L
             }
-            val paidViaTx = txs.filter { it.partyType == partyType.code && it.partyId == partyId }.sumOf { it.amount }
-            val pendingCheques = cheques.filter { ChequeStatus.fromCode(it.status).isActiveExposure() }.sumOf { it.amount }
-            val clearedCheques = cheques.filter { it.status == ChequeStatus.CLEARED.code }.sumOf { it.amount }
-            val bouncedCheques = cheques.filter { it.status == ChequeStatus.BOUNCED.code }.sumOf { it.amount }
+            val paidViaTx = txs.filter { it.partyType == partyType.code && it.partyId == partyId }
+                .sumOf { it.amount }
+            val pendingCheques =
+                cheques.filter { ChequeStatus.fromCode(it.status).isActiveExposure() }
+                    .sumOf { it.amount }
+            val clearedCheques =
+                cheques.filter { it.status == ChequeStatus.CLEARED.code }.sumOf { it.amount }
+            val bouncedCheques =
+                cheques.filter { it.status == ChequeStatus.BOUNCED.code }.sumOf { it.amount }
             val openDebts = debts.filter { DebtStatus.fromCode(it.status).isOpen() }
             val openCredit = openDebts.sumOf { (it.totalAmount - it.paidAmount).coerceAtLeast(0L) }
-            val overdueCredit = openDebts.filter { it.dueDate < todayStart }.sumOf { (it.totalAmount - it.paidAmount).coerceAtLeast(0L) }
+            val overdueCredit = openDebts.filter { it.dueDate < todayStart }
+                .sumOf { (it.totalAmount - it.paidAmount).coerceAtLeast(0L) }
 
             PartyFinancialSummary(
                 totalInvoiced = totalInvoiced,
@@ -334,18 +383,22 @@ class TreasuryRepositoryImpl(
         }
     }
 
-    override suspend fun ensureDefaultCashBox(orgId: String, storeId: String): FinancialAccount {
+    override suspend fun ensureDefaultCashBox(orgId: String, storeId: String): FinancialAccount? {
         require(orgId.isNotBlank()) { "شناسه کسب‌وکار نامعتبر است" }
-        val existing = accountDao.getActiveAccountsByOrgDirect(orgId).map { it.toDomain() }
-        val cashBox = existing.firstOrNull { it.type == AccountType.CASH_BOX }
-        if (cashBox != null) return cashBox
+        // Seed the default cash box only once when an org has no accounts at all (including archived),
+        // so an intentionally deleted or archived cash box is not recreated on the next visit.
+        if (accountDao.getTotalAccountCountForOrg(orgId) > 0) {
+            return accountDao.getActiveAccountsByOrgDirect(orgId)
+                .firstOrNull { it.type == AccountType.CASH_BOX.code }
+                ?.toDomain()
+        }
         val created = FinancialAccount(
             id = "cash_${orgId}",
             orgId = orgId,
             storeId = storeId,
             type = AccountType.CASH_BOX,
             title = "صندوق نقدی فروشگاه",
-            isDefault = existing.isEmpty()
+            isDefault = true
         )
         accountDao.insertAccount(created.toEntity())
         return created
@@ -362,6 +415,33 @@ class TreasuryRepositoryImpl(
 
     override suspend fun archiveAccount(accountId: String) {
         accountDao.archiveAccount(accountId)
+    }
+
+    override suspend fun deleteAccount(accountId: String): DeleteAccountOutcome {
+        return database.withTransaction {
+            val target = accountDao.getAccountByIdDirect(accountId)?.toDomain()
+                ?: return@withTransaction DeleteAccountOutcome.Deleted
+            val txCount = txDao.countTransactionsForAccount(accountId)
+            val chequeCount = chequeDao.countChequesForAccount(accountId)
+            val outcome = if (txCount == 0 && chequeCount == 0) {
+                accountDao.deleteAccountById(accountId)
+                DeleteAccountOutcome.Deleted
+            } else {
+                accountDao.archiveAccount(accountId)
+                DeleteAccountOutcome.Archived(
+                    transactionCount = txCount,
+                    chequeCount = chequeCount
+                )
+            }
+            if (target.isDefault) {
+                val nextDefault = accountDao.getActiveAccountsByOrgDirect(target.orgId)
+                    .firstOrNull()
+                if (nextDefault != null) {
+                    accountDao.insertAccount(nextDefault.copy(isDefault = true))
+                }
+            }
+            outcome
+        }
     }
 
     override suspend fun recordManualTransaction(
@@ -637,7 +717,8 @@ class TreasuryRepositoryImpl(
             txDao.insertTransaction(tx.toEntity())
 
             val newPaid = debt.paidAmount + applied
-            val newStatus = if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
+            val newStatus =
+                if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
             debtDao.insertDebt(
                 debt.copy(
                     paidAmount = newPaid,
@@ -700,7 +781,8 @@ class TreasuryRepositoryImpl(
             chequeDao.insertCheque(cheque.toEntity())
 
             val newPaid = debt.paidAmount + applied
-            val newStatus = if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
+            val newStatus =
+                if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
             debtDao.insertDebt(
                 debt.copy(
                     paidAmount = newPaid,
@@ -838,8 +920,9 @@ class TreasuryRepositoryImpl(
             cheque.clearedTransactionId?.let { txId ->
                 txDao.deleteTransactionById(txId)
             }
-            val combinedNote = listOfNotNull(cheque.note.ifBlank { null }, note.trim().ifBlank { null })
-                .joinToString(" | ")
+            val combinedNote =
+                listOfNotNull(cheque.note.ifBlank { null }, note.trim().ifBlank { null })
+                    .joinToString(" | ")
             chequeDao.insertCheque(
                 cheque.copy(
                     status = ChequeStatus.BOUNCED,
@@ -885,7 +968,12 @@ class TreasuryRepositoryImpl(
             )
 
             if (!purchaseId.isNullOrBlank()) {
-                reduceOpenDebtsForRef("PURCHASE", purchaseId, cheque.amount, System.currentTimeMillis())
+                reduceOpenDebtsForRef(
+                    "PURCHASE",
+                    purchaseId,
+                    cheque.amount,
+                    System.currentTimeMillis()
+                )
                 reconcilePurchaseStatus(purchaseId, endorsedAmountOverride = cheque.amount)
             }
         }
@@ -1021,7 +1109,8 @@ class TreasuryRepositoryImpl(
             if (remainingToApply <= 0L) break
             val take = remainingToApply.coerceAtMost(debt.remainingAmount)
             val newPaid = debt.paidAmount + take
-            val newStatus = if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
+            val newStatus =
+                if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
             debtDao.insertDebt(
                 debt.copy(
                     paidAmount = newPaid,
@@ -1042,7 +1131,10 @@ class TreasuryRepositoryImpl(
             .sumOf { it.amount }
 
         // Only debt settlements that came through settleCreditDebt (account_tx with sourceId = orderId and sourceType = CUSTOMER_SETTLEMENT)
-        val debtCashSettlements = txDao.getTransactionsBySourceDirect(TransactionSourceType.CUSTOMER_SETTLEMENT.code, orderId)
+        val debtCashSettlements = txDao.getTransactionsBySourceDirect(
+            TransactionSourceType.CUSTOMER_SETTLEMENT.code,
+            orderId
+        )
             .sumOf { it.amount }
 
         val totalCashPaid = (directPaid + clearedCheques + debtCashSettlements)
@@ -1068,11 +1160,18 @@ class TreasuryRepositoryImpl(
         )
     }
 
-    private suspend fun reconcilePurchaseStatus(purchaseId: String, endorsedAmountOverride: Long = 0L) {
+    private suspend fun reconcilePurchaseStatus(
+        purchaseId: String,
+        endorsedAmountOverride: Long = 0L
+    ) {
         val purchase = purchaseDao.getPurchaseByIdDirect(purchaseId) ?: return
-        val directPaid = txDao.getTransactionsBySourceDirect(TransactionSourceType.PURCHASE.code, purchaseId)
-            .sumOf { it.amount }
-        val debtCashPaid = txDao.getTransactionsBySourceDirect(TransactionSourceType.SUPPLIER_SETTLEMENT.code, purchaseId)
+        val directPaid =
+            txDao.getTransactionsBySourceDirect(TransactionSourceType.PURCHASE.code, purchaseId)
+                .sumOf { it.amount }
+        val debtCashPaid = txDao.getTransactionsBySourceDirect(
+            TransactionSourceType.SUPPLIER_SETTLEMENT.code,
+            purchaseId
+        )
             .sumOf { it.amount }
         val clearedCheques = chequeDao.getChequesByRefDirect("PURCHASE", purchaseId)
             .filter { it.status == ChequeStatus.CLEARED.code }
@@ -1082,7 +1181,10 @@ class TreasuryRepositoryImpl(
             .filter { it.status == ChequeStatus.ENDORSED.code && it.endorsedRefId == purchaseId }
             .sumOf { it.amount }
 
-        val totalPaid = directPaid + debtCashPaid + clearedCheques + endorsedToThisPurchase.coerceAtLeast(endorsedAmountOverride)
+        val totalPaid =
+            directPaid + debtCashPaid + clearedCheques + endorsedToThisPurchase.coerceAtLeast(
+                endorsedAmountOverride
+            )
         val totalToman = MoneyAdapter.toLong(purchase.totalAmount)
         val newPayStatus = when {
             totalToman > 0L && totalPaid >= totalToman -> "PAID"
