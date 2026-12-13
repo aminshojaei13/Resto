@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +31,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -109,6 +111,7 @@ fun ChequesAndCreditsScreen(
     modifier: Modifier = Modifier,
     viewModel: ChequesAndCreditsViewModel,
     currencyUnit: String = "تومان",
+    onOpenPartyStatements: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val accounts by viewModel.accounts.collectAsState()
@@ -133,6 +136,7 @@ fun ChequesAndCreditsScreen(
         isSaving = isSaving,
         snackbarMessage = snackbarMessage,
         currencyUnit = currencyUnit,
+        onOpenPartyStatements = onOpenPartyStatements,
         onBackClick = onBackClick,
         onClearSnackbarMessage = { viewModel.clearSnackbarMessage() },
         onCreateStandaloneCheque = { dir, pType, pId, pName, input ->
@@ -175,6 +179,7 @@ fun ChequesAndCreditsScreenContent(
     isSaving: Boolean,
     snackbarMessage: String?,
     currencyUnit: String = "تومان",
+    onOpenPartyStatements: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onClearSnackbarMessage: () -> Unit = {},
     onCreateStandaloneCheque: (ChequeDirection, PartyType, String, String, ChequeInput) -> Unit = { _, _, _, _, _ -> },
@@ -363,7 +368,15 @@ fun ChequesAndCreditsScreenContent(
         topBar = {
             RestoTopBar(
                 title = "سررسید مالی",
-                onNavigationClick = onBackClick
+                onNavigationClick = onBackClick,
+                actions = {
+                    IconButton(onClick = onOpenPartyStatements) {
+                        Icon(
+                            imageVector = Icons.Rounded.AccountBalanceWallet,
+                            contentDescription = "صورت‌حساب اشخاص"
+                        )
+                    }
+                }
             )
         },
         floatingActionButton = {

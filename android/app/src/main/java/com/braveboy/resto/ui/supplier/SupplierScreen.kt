@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddBusiness
+import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Domain
 import androidx.compose.material.icons.rounded.Email
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -57,11 +59,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.Supplier
+import com.braveboy.resto.domain.treasury.PartyAccountStatus
 import com.braveboy.resto.domain.treasury.PartyFinancialSummary
+import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBottomSheet
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoCard
+import com.braveboy.resto.ui.treasury.PartyQuickSummaryCard
+import com.braveboy.resto.ui.treasury.partyStatusBadgeVariant
 import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
@@ -76,10 +82,13 @@ fun SupplierScreen(
     viewModel: SupplierViewModel,
     currencyUnit: String = "تومان",
     onOpenChequesAndCredits: () -> Unit = {},
+    onOpenPartyStatement: (Supplier) -> Unit = {},
+    onOpenAllSuppliersStatus: () -> Unit = {},
     onBackClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val suppliers by viewModel.suppliers.collectAsState()
+    val supplierSummaries by viewModel.supplierSummaries.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isAddSupplierDialogOpen by viewModel.isAddSupplierDialogOpen.collectAsState()
     val selectedSupplierForDetail by viewModel.selectedSupplierForDetail.collectAsState()
@@ -108,7 +117,15 @@ fun SupplierScreen(
         topBar = {
             RestoTopBar(
                 title = stringResource(R.string.suppliers_title),
-                onNavigationClick = onBackClick
+                onNavigationClick = onBackClick,
+                actions = {
+                    IconButton(onClick = onOpenAllSuppliersStatus) {
+                        Icon(
+                            imageVector = Icons.Rounded.Assessment,
+                            contentDescription = "وضعیت حساب تأمین‌کنندگان"
+                        )
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -164,6 +181,8 @@ fun SupplierScreen(
                     items(suppliers, key = { it.id }) { supplier ->
                         SupplierItemCard(
                             supplier = supplier,
+                            summary = supplierSummaries[supplier.id],
+                            currencyUnit = currencyUnit,
                             onClick = { viewModel.selectSupplierForDetail(supplier) }
                         )
                     }
@@ -210,6 +229,10 @@ fun SupplierScreen(
                 viewModel.selectSupplierForDetail(null)
                 onOpenChequesAndCredits()
             },
+            onOpenPartyStatement = {
+                viewModel.selectSupplierForDetail(null)
+                onOpenPartyStatement(supplier)
+            },
             onEditClick = {
                 viewModel.selectSupplierForDetail(null)
                 viewModel.openEditSupplier(supplier)
@@ -222,6 +245,8 @@ fun SupplierScreen(
 @Composable
 fun SupplierItemCard(
     supplier: Supplier,
+    summary: PartyFinancialSummary? = null,
+    currencyUnit: String = "تومان",
     onClick: () -> Unit
 ) {
     Box(
@@ -275,19 +300,42 @@ fun SupplierItemCard(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = "جزئیات",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            if (summary != null && summary.statusType != PartyAccountStatus.NO_ACTIVITY) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val badgeLabel = when {
+                        summary.statusType == PartyAccountStatus.BOUNCED_CHEQUE -> "چک برگشتی"
+                        summary.statusType == PartyAccountStatus.OVERDUE -> "معوق"
+                        summary.netOutstanding > 0L -> "بدهی: ${PersianFormatter.formatTomans(summary.netOutstanding.toDouble())}"
+                        summary.chequesPendingCount > 0 -> "${PersianFormatter.toPersianDigits(summary.chequesPendingCount)} چک باز"
+                        else -> summary.statusType.titleFa
+                    }
+                    RestoBadge(
+                        text = badgeLabel,
+                        variant = partyStatusBadgeVariant(summary.statusType)
+                    )
+                    if (summary.totalInvoiced > 0L) {
+                        Text(
+                            text = "تسویه ${PersianFormatter.toPersianDigits(summary.settlementPercent)}٪",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "جزئیات",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }
@@ -471,6 +519,7 @@ fun SupplierDetailSheet(
     summary: PartyFinancialSummary = PartyFinancialSummary(),
     currencyUnit: String = "تومان",
     onOpenChequesAndCredits: () -> Unit = {},
+    onOpenPartyStatement: () -> Unit = {},
     onEditClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -485,49 +534,13 @@ fun SupplierDetailSheet(
                 .padding(bottom = RestoSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(RestoSpacing.md)
         ) {
-            if (summary.totalInvoiced > 0L || summary.totalExposure > 0L) {
-                RestoCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "خلاصه حساب مالی و چک‌های تأمین‌کننده",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("کل خریدها:", fontSize = 12.sp)
-                            Text(
-                                "${PersianFormatter.formatTomans(summary.totalInvoiced.toDouble())} $currencyUnit",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("بدهی نسیه باز:", fontSize = 12.sp)
-                            Text(
-                                "${PersianFormatter.formatTomans(summary.openCredit.toDouble())} $currencyUnit",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (summary.openCredit > 0L) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("چک‌های پرداختی در جریان:", fontSize = 12.sp)
-                            Text(
-                                "${PersianFormatter.formatTomans(summary.chequesPending.toDouble())} $currencyUnit",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        RestoButton(
-                            text = "مدیریت چک‌ها و تسویه بدهی",
-                            onClick = onOpenChequesAndCredits,
-                            variant = RestoButtonVariant.Outlined,
-                            compact = true,
-                            fullWidth = true
-                        )
-                    }
-                }
-            }
+            PartyQuickSummaryCard(
+                summary = summary,
+                isCustomer = false,
+                currencyUnit = currencyUnit,
+                onOpenFullStatement = onOpenPartyStatement,
+                onOpenChequesAndCredits = onOpenChequesAndCredits
+            )
             if (supplier.phone.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(imageVector = Icons.Rounded.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)

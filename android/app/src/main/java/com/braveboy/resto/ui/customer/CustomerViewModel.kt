@@ -86,6 +86,19 @@ class CustomerViewModel(
     val selectedCustomerForDetail: StateFlow<Customer?> = _selectedCustomerForDetail.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    val customerSummaries: StateFlow<Map<String, PartyFinancialSummary>> = tenantState.flatMapLatest { state ->
+        if (state.activeOrgId.isNotBlank() && treasuryRepository != null) {
+            treasuryRepository.getAllPartySummaries(state.activeOrgId, PartyType.CUSTOMER)
+        } else {
+            kotlinx.coroutines.flow.flowOf(emptyMap())
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val selectedCustomerSummary: StateFlow<PartyFinancialSummary> = combine(
         tenantState,
         _selectedCustomerForDetail

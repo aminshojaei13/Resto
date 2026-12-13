@@ -2,6 +2,17 @@ package com.braveboy.resto.domain.treasury
 
 import com.braveboy.resto.util.PersianFormatter
 import java.util.Calendar
+import kotlin.math.roundToInt
+
+enum class PartyAccountStatus(val titleFa: String) {
+    BOUNCED_CHEQUE("چک برگشتی"),
+    OVERDUE("سررسید گذشته"),
+    IN_FLOW_CHEQUE("چک در جریان"),
+    OPEN_BALANCE("دارای مانده باز"),
+    SETTLED("تسویه کامل"),
+    PREPAID("بستانکار / پیش‌پرداخت"),
+    NO_ACTIVITY("بدون گردش")
+}
 
 data class AccountTxSummary(
     val direction: TransactionDirection,
@@ -15,9 +26,53 @@ data class PartyFinancialSummary(
     val chequesCleared: Long = 0L,
     val chequesBounced: Long = 0L,
     val openCredit: Long = 0L,
-    val overdueCredit: Long = 0L
+    val overdueCredit: Long = 0L,
+    val chequesEndorsed: Long = 0L,
+    val chequesCancelled: Long = 0L,
+    val chequesTotalCount: Int = 0,
+    val chequesPendingCount: Int = 0,
+    val chequesClearedCount: Int = 0,
+    val chequesEndorsedCount: Int = 0,
+    val chequesBouncedCount: Int = 0,
+    val chequesCancelledCount: Int = 0,
+    val overdueChequesCount: Int = 0,
+    val openCreditCount: Int = 0,
+    val overdueCreditCount: Int = 0,
+    val invoicesCount: Int = 0,
+    val settlementsCount: Int = 0,
+    val legacySettledAmount: Long = 0L
 ) {
-    val totalExposure: Long get() = openCredit + chequesPending + chequesBounced
+    /** جمع کل مبالغ تسویه‌شده قطعی (نقد/بانکی بدون هم‌پوشانی با وصول چک + چک‌های پاس/خرج‌شده + پرداخت‌های قبلی). */
+    val actualSettled: Long
+        get() = immediatePaid + chequesCleared + chequesEndorsed + legacySettledAmount
+
+    /** مانده خالص حساب (مثبت = هنوز تسویه/وصول نشده؛ منفی = پیش‌پرداخت/بستانکار). */
+    val netOutstanding: Long
+        get() = totalInvoiced - actualSettled
+
+    /** میزان ریسک/تعهد باز فعلی شامل نسیه باز، چک‌های در جریان و چک‌های برگشتی. */
+    val totalExposure: Long
+        get() = openCredit + chequesPending + chequesBounced
+
+    /** درصد تسویه کل در این دامنه (۰ تا ۱۰۰). */
+    val settlementPercent: Int
+        get() = when {
+            totalInvoiced > 0L -> ((actualSettled.coerceIn(0L, totalInvoiced).toDouble() / totalInvoiced.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+            actualSettled > 0L -> 100
+            else -> 0
+        }
+
+    /** برچسب کلی وضعیت حساب طرف مقابل. */
+    val statusType: PartyAccountStatus
+        get() = when {
+            chequesBounced > 0L || chequesBouncedCount > 0 -> PartyAccountStatus.BOUNCED_CHEQUE
+            overdueCredit > 0L || overdueCreditCount > 0 || overdueChequesCount > 0 -> PartyAccountStatus.OVERDUE
+            chequesPending > 0L || chequesPendingCount > 0 -> PartyAccountStatus.IN_FLOW_CHEQUE
+            netOutstanding > 0L || openCredit > 0L -> PartyAccountStatus.OPEN_BALANCE
+            netOutstanding < 0L -> PartyAccountStatus.PREPAID
+            totalInvoiced > 0L || actualSettled > 0L || chequesTotalCount > 0 -> PartyAccountStatus.SETTLED
+            else -> PartyAccountStatus.NO_ACTIVITY
+        }
 }
 
 /**

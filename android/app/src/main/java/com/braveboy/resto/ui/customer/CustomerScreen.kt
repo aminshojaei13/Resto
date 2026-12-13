@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocationOn
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -55,13 +57,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
+import com.braveboy.resto.domain.treasury.PartyAccountStatus
 import com.braveboy.resto.domain.treasury.PartyFinancialSummary
 import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.data.model.Customer
+import com.braveboy.resto.ui.components.RestoBadge
 import com.braveboy.resto.ui.components.RestoBottomSheet
 import com.braveboy.resto.ui.components.RestoButton
 import com.braveboy.resto.ui.components.RestoButtonVariant
 import com.braveboy.resto.ui.components.RestoCard
+import com.braveboy.resto.ui.treasury.PartyQuickSummaryCard
+import com.braveboy.resto.ui.treasury.partyStatusBadgeVariant
 import com.braveboy.resto.ui.components.RestoDialog
 import com.braveboy.resto.ui.components.RestoEmptyState
 import com.braveboy.resto.ui.components.RestoLoadingState
@@ -77,9 +83,12 @@ fun CustomerScreen(
     modifier: Modifier = Modifier,
     currencyUnit: String = "تومان",
     onOpenChequesAndCredits: () -> Unit = {},
+    onOpenPartyStatement: (Customer) -> Unit = {},
+    onOpenAllCustomersStatus: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val customers by viewModel.customers.collectAsState()
+    val customerSummaries by viewModel.customerSummaries.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isAddCustomerDialogOpen by viewModel.isAddCustomerDialogOpen.collectAsState()
     val selectedCustomerForEdit by viewModel.selectedCustomerForEdit.collectAsState()
@@ -109,7 +118,15 @@ fun CustomerScreen(
         topBar = {
             RestoTopBar(
                 title = stringResource(R.string.customers_title),
-                onNavigationClick = onBackClick
+                onNavigationClick = onBackClick,
+                actions = {
+                    IconButton(onClick = onOpenAllCustomersStatus) {
+                        Icon(
+                            imageVector = Icons.Rounded.Assessment,
+                            contentDescription = "وضعیت حساب مشتریان"
+                        )
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -165,6 +182,7 @@ fun CustomerScreen(
                     items(customers, key = { it.id }) { customer ->
                         CustomerItemCard(
                             customer = customer,
+                            summary = customerSummaries[customer.id],
                             currencyUnit = currencyUnit,
                             onClick = { viewModel.selectCustomerForDetail(customer) }
                         )
@@ -211,6 +229,10 @@ fun CustomerScreen(
                 viewModel.selectCustomerForDetail(null)
                 onOpenChequesAndCredits()
             },
+            onOpenPartyStatement = {
+                viewModel.selectCustomerForDetail(null)
+                onOpenPartyStatement(customer)
+            },
             onEditClick = {
                 viewModel.selectCustomerForDetail(null)
                 viewModel.openEditCustomer(customer)
@@ -223,6 +245,7 @@ fun CustomerScreen(
 @Composable
 fun CustomerItemCard(
     customer: Customer,
+    summary: PartyFinancialSummary? = null,
     currencyUnit: String,
     onClick: () -> Unit
 ) {
@@ -291,12 +314,27 @@ fun CustomerItemCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = stringResource(R.string.total_spent),
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
+                if (summary != null && summary.statusType != PartyAccountStatus.NO_ACTIVITY) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val badgeLabel = when {
+                        summary.statusType == PartyAccountStatus.BOUNCED_CHEQUE -> "چک برگشتی"
+                        summary.statusType == PartyAccountStatus.OVERDUE -> "معوق"
+                        summary.netOutstanding > 0L -> "مانده: ${PersianFormatter.formatTomans(summary.netOutstanding.toDouble())}"
+                        summary.chequesPendingCount > 0 -> "${PersianFormatter.toPersianDigits(summary.chequesPendingCount)} چک باز"
+                        else -> summary.statusType.titleFa
+                    }
+                    RestoBadge(
+                        text = badgeLabel,
+                        variant = partyStatusBadgeVariant(summary.statusType)
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.total_spent),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -480,6 +518,7 @@ fun CustomerDetailSheet(
     summary: PartyFinancialSummary = PartyFinancialSummary(),
     currencyUnit: String,
     onOpenChequesAndCredits: () -> Unit = {},
+    onOpenPartyStatement: () -> Unit = {},
     onEditClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -534,52 +573,13 @@ fun CustomerDetailSheet(
                 }
             }
 
-            if (summary.totalInvoiced > 0L || summary.totalExposure > 0L) {
-                RestoCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "خلاصه حساب دفتری و چک‌ها",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("مانده نسیه باز:", fontSize = 12.sp)
-                            Text(
-                                "${PersianFormatter.formatTomans(summary.openCredit.toDouble())} $currencyUnit",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (summary.openCredit > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("چک‌های در جریان:", fontSize = 12.sp)
-                            Text(
-                                "${PersianFormatter.formatTomans(summary.chequesPending.toDouble())} $currencyUnit",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        if (summary.chequesBounced > 0L) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("چک برگشتی:", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                                Text(
-                                    "${PersianFormatter.formatTomans(summary.chequesBounced.toDouble())} $currencyUnit",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                        RestoButton(
-                            text = "مدیریت چک‌ها و تسویه نسیه",
-                            onClick = onOpenChequesAndCredits,
-                            variant = RestoButtonVariant.Outlined,
-                            compact = true,
-                            fullWidth = true
-                        )
-                    }
-                }
-            }
+            PartyQuickSummaryCard(
+                summary = summary,
+                isCustomer = true,
+                currencyUnit = currencyUnit,
+                onOpenFullStatement = onOpenPartyStatement,
+                onOpenChequesAndCredits = onOpenChequesAndCredits
+            )
 
             if (customer.phone.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

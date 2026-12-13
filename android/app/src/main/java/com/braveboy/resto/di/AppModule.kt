@@ -48,6 +48,7 @@ import com.braveboy.resto.ui.reports.ReportsViewModel
 import com.braveboy.resto.ui.supplier.SupplierViewModel
 import com.braveboy.resto.ui.treasury.BankAccountsViewModel
 import com.braveboy.resto.ui.treasury.ChequesAndCreditsViewModel
+import com.braveboy.resto.ui.treasury.PartyStatementViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.viewmodel.dsl.viewModel
 import org.koin.dsl.module
@@ -211,6 +212,7 @@ val viewModelModule = module {
     viewModel { ReportsViewModel(get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
     viewModel { BankAccountsViewModel(get(), get()) }
     viewModel { ChequesAndCreditsViewModel(get(), get(), get(), get(), get()) }
+    viewModel { PartyStatementViewModel(get(), get(), get(), get()) }
 }
 
 val appModule = listOf(

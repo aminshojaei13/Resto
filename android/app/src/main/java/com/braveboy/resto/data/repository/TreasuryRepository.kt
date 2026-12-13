@@ -30,6 +30,8 @@ import com.braveboy.resto.domain.treasury.DebtDirection
 import com.braveboy.resto.domain.treasury.DebtStatus
 import com.braveboy.resto.domain.treasury.DueUrgency
 import com.braveboy.resto.domain.treasury.PartyFinancialSummary
+import com.braveboy.resto.domain.treasury.PartyStatement
+import com.braveboy.resto.domain.treasury.PartyStatementCalculator
 import com.braveboy.resto.domain.treasury.PartyType
 import com.braveboy.resto.domain.treasury.PaymentSplitPlan
 import com.braveboy.resto.domain.treasury.TransactionDirection
@@ -59,6 +61,20 @@ interface TreasuryRepository {
         partyType: PartyType,
         partyId: String
     ): Flow<PartyFinancialSummary>
+
+    fun getAllPartySummaries(
+        orgId: String,
+        partyType: PartyType
+    ): Flow<Map<String, PartyFinancialSummary>>
+
+    fun getPartyStatement(
+        orgId: String,
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        fromMillis: Long,
+        toMillis: Long
+    ): Flow<PartyStatement>
 
     suspend fun ensureDefaultCashBox(orgId: String, storeId: String): FinancialAccount?
     suspend fun upsertAccount(account: FinancialAccount)
@@ -330,55 +346,93 @@ class TreasuryRepositoryImpl(
         partyType: PartyType,
         partyId: String
     ): Flow<PartyFinancialSummary> {
-        if (orgId.isBlank() || partyId.isBlank()) return kotlinx.coroutines.flow.flowOf(
-            PartyFinancialSummary()
-        )
+        if (orgId.isBlank() || partyId.isBlank()) {
+            return kotlinx.coroutines.flow.flowOf(PartyFinancialSummary())
+        }
         return combine(
             txDao.getTransactionsByOrg(orgId),
-            chequeDao.getChequesByParty(partyType.code, partyId),
+            chequeDao.getChequesByOrg(orgId),
             debtDao.getDebtsByParty(partyType.code, partyId),
             salesOrderDao.getAllOrdersByOrg(orgId),
             purchaseDao.getPurchasesByOrg(orgId)
         ) { txs, cheques, debts, orders, purchases ->
-            val now = System.currentTimeMillis()
-            val todayStart = TreasuryMath.startOfLocalDay(now)
+            PartyStatementCalculator.computePartySummary(
+                partyType = partyType,
+                partyId = partyId,
+                allTransactions = txs.map { it.toDomain() },
+                allCheques = cheques.map { it.toDomain() },
+                partyDebts = debts.map { it.toDomain() },
+                allOrders = if (partyType == PartyType.CUSTOMER) orders.map { it.toDomain() } else emptyList(),
+                allPurchases = if (partyType == PartyType.SUPPLIER) purchases.map { it.toDomain() } else emptyList()
+            )
+        }
+    }
 
-            val totalInvoiced = when (partyType) {
-                PartyType.CUSTOMER -> orders.filter { it.customerId == partyId }
-                    .sumOf { MoneyAdapter.toLong(it.totalAmount) }
+    override fun getAllPartySummaries(
+        orgId: String,
+        partyType: PartyType
+    ): Flow<Map<String, PartyFinancialSummary>> {
+        if (orgId.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyMap())
+        return combine(
+            txDao.getTransactionsByOrg(orgId),
+            chequeDao.getChequesByOrg(orgId),
+            debtDao.getDebtsByOrg(orgId),
+            salesOrderDao.getAllOrdersByOrg(orgId),
+            purchaseDao.getPurchasesByOrg(orgId)
+        ) { txs, cheques, debts, orders, purchases ->
+            PartyStatementCalculator.computeAllPartySummaries(
+                partyType = partyType,
+                partyIds = emptySet(),
+                allTransactions = txs.map { it.toDomain() },
+                allCheques = cheques.map { it.toDomain() },
+                allDebts = debts.map { it.toDomain() },
+                allOrders = if (partyType == PartyType.CUSTOMER) orders.map { it.toDomain() } else emptyList(),
+                allPurchases = if (partyType == PartyType.SUPPLIER) purchases.map { it.toDomain() } else emptyList()
+            )
+        }
+    }
 
-                PartyType.SUPPLIER -> purchases.filter {
-                    it.supplierId == partyId && !it.status.equals(
-                        "REJECTED",
-                        true
-                    )
-                }
-                    .sumOf { MoneyAdapter.toLong(it.totalAmount) }
-
-                PartyType.OTHER -> 0L
-            }
-            val paidViaTx = txs.filter { it.partyType == partyType.code && it.partyId == partyId }
-                .sumOf { it.amount }
-            val pendingCheques =
-                cheques.filter { ChequeStatus.fromCode(it.status).isActiveExposure() }
-                    .sumOf { it.amount }
-            val clearedCheques =
-                cheques.filter { it.status == ChequeStatus.CLEARED.code }.sumOf { it.amount }
-            val bouncedCheques =
-                cheques.filter { it.status == ChequeStatus.BOUNCED.code }.sumOf { it.amount }
-            val openDebts = debts.filter { DebtStatus.fromCode(it.status).isOpen() }
-            val openCredit = openDebts.sumOf { (it.totalAmount - it.paidAmount).coerceAtLeast(0L) }
-            val overdueCredit = openDebts.filter { it.dueDate < todayStart }
-                .sumOf { (it.totalAmount - it.paidAmount).coerceAtLeast(0L) }
-
-            PartyFinancialSummary(
-                totalInvoiced = totalInvoiced,
-                immediatePaid = paidViaTx,
-                chequesPending = pendingCheques,
-                chequesCleared = clearedCheques,
-                chequesBounced = bouncedCheques,
-                openCredit = openCredit,
-                overdueCredit = overdueCredit
+    override fun getPartyStatement(
+        orgId: String,
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        fromMillis: Long,
+        toMillis: Long
+    ): Flow<PartyStatement> {
+        if (orgId.isBlank() || partyId.isBlank()) {
+            return kotlinx.coroutines.flow.flowOf(
+                PartyStatement(partyType = partyType, partyId = partyId, partyName = partyName)
+            )
+        }
+        val baseFlow = combine(
+            txDao.getTransactionsByOrg(orgId),
+            chequeDao.getChequesByOrg(orgId),
+            debtDao.getDebtsByParty(partyType.code, partyId),
+            salesOrderDao.getAllOrdersByOrg(orgId),
+            purchaseDao.getPurchasesByOrg(orgId)
+        ) { txs, cheques, debts, orders, purchases ->
+            Triple(txs, cheques, debts) to (orders to purchases)
+        }
+        return combine(
+            baseFlow,
+            accountDao.getAllAccountsByOrg(orgId)
+        ) { (trio, docs), accountEntities ->
+            val (txs, cheques, debts) = trio
+            val (orders, purchases) = docs
+            val accountNames = accountEntities.associate { it.id to it.title }
+            PartyStatementCalculator.computePartyStatement(
+                partyType = partyType,
+                partyId = partyId,
+                partyName = partyName,
+                fromMillis = fromMillis,
+                toMillis = toMillis,
+                allTransactions = txs.map { it.toDomain() },
+                allCheques = cheques.map { it.toDomain() },
+                partyDebts = debts.map { it.toDomain() },
+                allOrders = if (partyType == PartyType.CUSTOMER) orders.map { it.toDomain() } else emptyList(),
+                allPurchases = if (partyType == PartyType.SUPPLIER) purchases.map { it.toDomain() } else emptyList(),
+                accountNames = accountNames
             )
         }
     }
@@ -1176,7 +1230,7 @@ class TreasuryRepositoryImpl(
         val clearedCheques = chequeDao.getChequesByRefDirect("PURCHASE", purchaseId)
             .filter { it.status == ChequeStatus.CLEARED.code }
             .sumOf { it.amount }
-        // Sum of customer cheques endorsed directly to this purchase
+        // Sum of customer checks endorsed directly to this purchase
         val endorsedToThisPurchase = chequeDao.getAllChequesDirect()
             .filter { it.status == ChequeStatus.ENDORSED.code && it.endorsedRefId == purchaseId }
             .sumOf { it.amount }

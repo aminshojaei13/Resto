@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -359,7 +361,11 @@ fun BankAccountsScreenContent(
             onDismissRequest = { accountPendingDelete = null }
         ) {
             val message = if (hasHistory) {
-                "«${acct.title}» دارای ${PersianFormatter.toPersianDigits(linkedTxCount)} تراکنش و ${PersianFormatter.toPersianDigits(linkedChequeCount)} چک ثبت‌شده است. برای حفظ سوابق مالی و فیش‌ها، این $typeLabel بایگانی شده و از لیست حساب‌های فعال و محاسبه نقدینگی حذف می‌شود."
+                "«${acct.title}» دارای ${PersianFormatter.toPersianDigits(linkedTxCount)} تراکنش و ${
+                    PersianFormatter.toPersianDigits(
+                        linkedChequeCount
+                    )
+                } چک ثبت‌شده است. برای حفظ سوابق مالی و فیش‌ها، این $typeLabel بایگانی شده و از لیست حساب‌های فعال و محاسبه نقدینگی حذف می‌شود."
             } else {
                 "آیا از حذف کامل «${acct.title}» مطمئن هستید؟ این عملیات قابل بازگشت نیست."
             }
@@ -648,7 +654,7 @@ private fun FinancialAccountCard(
                         val sub = listOfNotNull(
                             acct.bankName.takeIf { it.isNotBlank() }?.let { "بانک $it" },
                             acct.ownerName.takeIf { it.isNotBlank() }
-                        ).joinToString(" · ").ifBlank { acct.type.titleFa }
+                        ).joinToString(" _ ").ifBlank { acct.type.titleFa }
                         Text(
                             text = sub,
                             style = MaterialTheme.typography.bodySmall,
@@ -1204,6 +1210,9 @@ private fun AccountFormDialog(
     var note by remember { mutableStateOf(initialAccount?.note ?: "") }
 
     RestoDialog(
+        modifier = Modifier
+            .navigationBarsPadding()
+            .statusBarsPadding(),
         title = if (initialAccount == null) "تعریف حساب بانکی / صندوق" else "ویرایش حساب",
         confirmText = "ذخیره حساب",
         confirmLoading = confirmLoading,
@@ -1309,7 +1318,7 @@ private fun AccountFormDialog(
                     checked = isDefault,
                     onCheckedChange = { isDefault = it },
                     colors = SwitchDefaults.colors().copy(
-                        uncheckedBorderColor = MaterialTheme.colorScheme.tertiary
+                        uncheckedBorderColor = MaterialTheme.colorScheme.primary
                     )
                 )
             }

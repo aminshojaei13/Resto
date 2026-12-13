@@ -85,6 +85,19 @@ class SupplierViewModel(
     val selectedSupplierForDetail: StateFlow<Supplier?> = _selectedSupplierForDetail.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    val supplierSummaries: StateFlow<Map<String, PartyFinancialSummary>> = tenantState.flatMapLatest { state ->
+        if (state.activeOrgId.isNotBlank() && treasuryRepository != null) {
+            treasuryRepository.getAllPartySummaries(state.activeOrgId, PartyType.SUPPLIER)
+        } else {
+            kotlinx.coroutines.flow.flowOf(emptyMap())
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     val selectedSupplierSummary: StateFlow<PartyFinancialSummary> = combine(
         tenantState,
         _selectedSupplierForDetail

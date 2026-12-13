@@ -24,11 +24,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Domain
@@ -101,10 +104,13 @@ import com.braveboy.resto.ui.supplier.SupplierScreen
 import com.braveboy.resto.ui.supplier.SupplierViewModel
 import com.braveboy.resto.ui.tenant.TenantSwitcherModal
 import com.braveboy.resto.ui.theme.RestoSpacing
+import com.braveboy.resto.domain.treasury.PartyType
 import com.braveboy.resto.ui.treasury.BankAccountsScreen
 import com.braveboy.resto.ui.treasury.BankAccountsViewModel
 import com.braveboy.resto.ui.treasury.ChequesAndCreditsScreen
 import com.braveboy.resto.ui.treasury.ChequesAndCreditsViewModel
+import com.braveboy.resto.ui.treasury.PartyStatementScreen
+import com.braveboy.resto.ui.treasury.PartyStatementViewModel
 import com.braveboy.resto.util.DueReminderNotifier
 import com.braveboy.resto.util.DueReminderScheduler
 import com.braveboy.resto.util.LocalBackupManager
@@ -130,6 +136,7 @@ enum class MainDestination(
     EXPENSES("Expenses", "هزینه‌های جاری", Icons.Rounded.Payments),
     BANK_ACCOUNTS("Bank Accounts", "حساب‌ها و نقدینگی", Icons.Rounded.AccountBalance),
     CHEQUES_CREDITS("Cheques & Credits", "چک و نسیه", Icons.Rounded.EventNote),
+    PARTY_STATEMENTS("Party Statements", "صورت‌حساب اشخاص", Icons.Rounded.AccountBalanceWallet),
     SETTINGS("Settings", "تنظیمات", Icons.Rounded.Settings)
 }
 
@@ -184,6 +191,8 @@ fun MainAppScreen(
             isQuickPanelExpanded = false
         } else if (isTenantSwitcherOpen) {
             isTenantSwitcherOpen = false
+        } else if (currentDestination == MainDestination.PARTY_STATEMENTS && navigationStack.size > 1) {
+            navigationStack = navigationStack.dropLast(1)
         } else if (currentDestination != MainDestination.ACCOUNTING) {
             // Back returns straight to Dashboard instead of walking visit history (P2-01).
             navigationStack = listOf(MainDestination.ACCOUNTING)
@@ -235,6 +244,7 @@ fun MainAppScreen(
     val reportsViewModel: ReportsViewModel = koinViewModel()
     val bankAccountsViewModel: BankAccountsViewModel = koinViewModel()
     val chequesAndCreditsViewModel: ChequesAndCreditsViewModel = koinViewModel()
+    val partyStatementViewModel: PartyStatementViewModel = koinViewModel()
 
     val dueRemindersEnabled by tenantPreferences.dueRemindersEnabled.collectAsState(initial = true)
     val dueReminderLeadDays by tenantPreferences.dueReminderLeadDays.collectAsState(initial = 1)
@@ -284,6 +294,13 @@ fun MainAppScreen(
                     MainDestination.CHEQUES_CREDITS.titleFa,
                     MainDestination.CHEQUES_CREDITS.icon
                 ) { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                DashboardQuickAction(
+                    MainDestination.PARTY_STATEMENTS.titleFa,
+                    MainDestination.PARTY_STATEMENTS.icon
+                ) {
+                    partyStatementViewModel.openOverview(PartyType.CUSTOMER)
+                    navigateTo(MainDestination.PARTY_STATEMENTS)
+                },
                 DashboardQuickAction(
                     stringResource(R.string.quick_record_financial_doc),
                     Icons.Rounded.Payments
@@ -433,6 +450,14 @@ fun MainAppScreen(
                                 viewModel = customerViewModel,
                                 currencyUnit = currencyUnit,
                                 onOpenChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                                onOpenPartyStatement = { customer ->
+                                    partyStatementViewModel.openParty(PartyType.CUSTOMER, customer.id)
+                                    navigateTo(MainDestination.PARTY_STATEMENTS)
+                                },
+                                onOpenAllCustomersStatus = {
+                                    partyStatementViewModel.openOverview(PartyType.CUSTOMER)
+                                    navigateTo(MainDestination.PARTY_STATEMENTS)
+                                },
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -442,6 +467,14 @@ fun MainAppScreen(
                                 viewModel = supplierViewModel,
                                 currencyUnit = currencyUnit,
                                 onOpenChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                                onOpenPartyStatement = { supplier ->
+                                    partyStatementViewModel.openParty(PartyType.SUPPLIER, supplier.id)
+                                    navigateTo(MainDestination.PARTY_STATEMENTS)
+                                },
+                                onOpenAllSuppliersStatus = {
+                                    partyStatementViewModel.openOverview(PartyType.SUPPLIER)
+                                    navigateTo(MainDestination.PARTY_STATEMENTS)
+                                },
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -467,6 +500,19 @@ fun MainAppScreen(
                             ChequesAndCreditsScreen(
                                 viewModel = chequesAndCreditsViewModel,
                                 currencyUnit = currencyUnit,
+                                onOpenPartyStatements = {
+                                    partyStatementViewModel.openOverview(PartyType.CUSTOMER)
+                                    navigateTo(MainDestination.PARTY_STATEMENTS)
+                                },
+                                onBackClick = { navigateBack() }
+                            )
+                        }
+
+                        MainDestination.PARTY_STATEMENTS -> {
+                            PartyStatementScreen(
+                                viewModel = partyStatementViewModel,
+                                currencyUnit = currencyUnit,
+                                onNavigateToChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
                                 onBackClick = { navigateBack() }
                             )
                         }
