@@ -448,13 +448,13 @@ fun BankAccountsScreenContent(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "ذخیره کم‌حجم فیش‌ها و بکاپ تلگرامی",
+                                    text = "ذخیره و بکاپ",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                             Text(
-                                text = "تصاویر فیش‌ها و چک‌ها با حفظ خوانایی ارقام با حداقل حجم فشرده می‌شوند. از بخش تنظیمات می‌توانید پوشه دلخواه ذخیره تصاویر را انتخاب کنید و فایل پشتیبان را برای تلگرام بفرستید.",
+                                text = "تصاویر فیش‌ها و چک‌ها با حفظ خوانایی ارقام با حداقل حجم فشرده می‌شوند. از بخش تنظیمات می‌توانید پوشه دلخواه ذخیره تصاویر را انتخاب کنید.",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

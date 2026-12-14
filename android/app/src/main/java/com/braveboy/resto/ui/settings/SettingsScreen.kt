@@ -217,14 +217,12 @@ fun SettingsScreenContent(
 
             item {
                 RestoSection(
-                    title = "تصاویر فیش‌ها و پشتیبان‌گیری کامل"
+                    title = "پشتیبان‌گیری کامل"
                 )
                 Spacer(modifier = Modifier.height(RestoSpacing.xs))
                 RestoCard {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(RestoSpacing.md),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
                     ) {
                         val backupPickerLauncher = rememberLauncherForActivityResult(
@@ -254,7 +252,7 @@ fun SettingsScreenContent(
                         // اطلاع‌رسانی شفاف به کاربر درباره فشرده‌سازی و ارسال پشتیبان
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                         ) {
                             Row(
@@ -271,7 +269,7 @@ fun SettingsScreenContent(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "تصاویر فیش‌ها و چک‌ها به‌صورت خودکار با حفظ خوانایی ارقام (فرمت کم‌حجم WebP) فشرده می‌شوند. فایل پشتیبان (.resto) شامل کل دیتابیس و تصاویر است و می‌توانید آن را مستقیماً به تلگرام یا واتساپ ارسال کنید تا در صورت تغییر گوشی هیچ سندی از بین نرود.",
+                                    text = "تصاویر فیش‌ها و چک‌ها به‌صورت خودکار با حفظ خوانایی ارقام (فرمت کم‌حجم WebP) فشرده می‌شوند. فایل پشتیبان (.resto) شامل کل دیتابیس و تصاویر است و می‌توانید آن را ارسال کنید تا در صورت تغییر گوشی هیچ سندی از بین نرود.",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     lineHeight = 16.sp
@@ -344,7 +342,7 @@ fun SettingsScreenContent(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
 
                         com.braveboy.resto.ui.components.RestoButton(
-                            text = "ارسال سریع پشتیبان (تلگرام، واتساپ...)",
+                            text = "ارسال پشتیبان",
                             onClick = onShareBackupNow,
                             isLoading = isBackupInProgress,
                             enabled = !isBackupInProgress,

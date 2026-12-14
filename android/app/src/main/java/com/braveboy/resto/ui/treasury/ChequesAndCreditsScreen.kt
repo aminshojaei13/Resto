@@ -113,9 +113,9 @@ import com.braveboy.resto.util.ThousandsSeparatorVisualTransformation
 
 private enum class TreasuryFilter(val titleFa: String) {
     ALL("همه"),
-    ACTIVE("در جریان / باز"),
+    ACTIVE("در جریان"),
     DUE_SOON("نزدیک و سررسید گذشته"),
-    COMPLETED("پاس / تسویه‌شده"),
+    COMPLETED("تسویه‌شده"),
     BOUNCED("برگشتی")
 }
 
@@ -510,6 +510,7 @@ fun ChequesAndCreditsScreenContent(
             currencyUnit = currencyUnit,
             confirmLoading = isSaving,
             onDismiss = { debtToSettle = null },
+            onPreviewImage = { previewImagePath = it },
             onConfirmCash = { accId, method, amt, ref, img, occurredAt, note ->
                 onSettleDebt(debt.id, accId, method, amt, ref, img, occurredAt, note)
                 debtToSettle = null
@@ -860,7 +861,7 @@ fun ChequesAndCreditsScreenContent(
                 } else {
                     item {
                         RestoButton(
-                            text = "تسویه تدریجی / علی‌الحساب طرف حساب (بخش‌بخش)",
+                            text = "تسویه علی‌الحساب (تدریجی) طرف حساب",
                             onClick = { isGradualSettlementOpen = true },
                             variant = RestoButtonVariant.Outlined,
                             compact = true,
@@ -878,8 +879,16 @@ fun ChequesAndCreditsScreenContent(
                         }
                     } else {
                         items(filteredDebts, key = { it.id }) { debt ->
+                            val debtTxs = remember(allTransactions, debt) {
+                                allTransactions.filter {
+                                    (it.sourceId == debt.refId || it.sourceId == debt.id) &&
+                                            (it.sourceType == TransactionSourceType.CUSTOMER_SETTLEMENT ||
+                                                    it.sourceType == TransactionSourceType.SUPPLIER_SETTLEMENT)
+                                }
+                            }
                             CreditDebtCardItem(
                                 debt = debt,
+                                settlementTransactions = debtTxs,
                                 currencyUnit = currencyUnit,
                                 nowMillis = now,
                                 onSettleClick = { debtToSettle = debt },
@@ -1124,6 +1133,7 @@ private fun ChequeCardItem(
 @Composable
 private fun CreditDebtCardItem(
     debt: CreditDebt,
+    settlementTransactions: List<AccountTransaction> = emptyList(),
     currencyUnit: String,
     nowMillis: Long,
     onSettleClick: () -> Unit,
@@ -1213,17 +1223,21 @@ private fun CreditDebtCardItem(
                 )
             }
 
-            if (debt.guaranteeType != CreditGuaranteeType.NONE) {
+            if (debt.guaranteeType != CreditGuaranteeType.NONE || !debt.guaranteeImagePath.isNullOrBlank()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val gText = buildString {
-                        append("ضمانت/مدرک: ${debt.guaranteeType.titleFa}")
-                        if (debt.guaranteeRef.isNotBlank()) {
-                            append(" (${PersianFormatter.toPersianDigits(debt.guaranteeRef)})")
+                    val gText = if (debt.guaranteeType != CreditGuaranteeType.NONE) {
+                        buildString {
+                            append("ضمانت/مدرک: ${debt.guaranteeType.titleFa}")
+                            if (debt.guaranteeRef.isNotBlank()) {
+                                append(" (${PersianFormatter.toPersianDigits(debt.guaranteeRef)})")
+                            }
                         }
+                    } else {
+                        "تصویر مدرک پیوست"
                     }
                     RestoBadge(
                         text = gText,
@@ -1260,6 +1274,54 @@ private fun CreditDebtCardItem(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            val receiptTxs = remember(settlementTransactions) {
+                settlementTransactions.filter { !it.receiptImagePath.isNullOrBlank() }
+            }
+            if (receiptTxs.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "فیش‌های پرداختی:",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(receiptTxs.size) { idx ->
+                            val tx = receiptTxs[idx]
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                                    .clickable { onPreviewImage(tx.receiptImagePath!!) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Image,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = if (receiptTxs.size == 1) "تصویر فیش تسویه" else "فیش ${PersianFormatter.toPersianDigits(idx + 1)} (${PersianFormatter.formatShamsiDate(tx.occurredAt)})",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (debt.status.isOpen() && remaining > 0L) {
@@ -1928,6 +1990,7 @@ private fun SettleDebtDialog(
     currencyUnit: String,
     confirmLoading: Boolean,
     onDismiss: () -> Unit,
+    onPreviewImage: (String) -> Unit = {},
     onConfirmCash: (
         accountId: String,
         method: TransactionMethod,
@@ -2041,16 +2104,46 @@ private fun SettleDebtDialog(
                             fontWeight = FontWeight.Bold,
                             color = RestoTheme.colors.success
                         )
-                        historyTransactions.take(4).forEach { tx ->
-                            Text(
-                                text = "• ${PersianFormatter.formatShamsiDate(tx.occurredAt)}: ${
-                                    PersianFormatter.formatTomans(
-                                        tx.amount.toDouble()
-                                    )
-                                } $currencyUnit (${tx.method.titleFa})",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        historyTransactions.take(6).forEach { tx ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "• ${PersianFormatter.formatShamsiDate(tx.occurredAt)}: ${
+                                        PersianFormatter.formatTomans(
+                                            tx.amount.toDouble()
+                                        )
+                                    } $currencyUnit (${tx.method.titleFa})",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (!tx.receiptImagePath.isNullOrBlank()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .clickable { onPreviewImage(tx.receiptImagePath) }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Image,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = "تصویر فیش",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
