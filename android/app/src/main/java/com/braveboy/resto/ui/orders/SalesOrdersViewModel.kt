@@ -78,6 +78,12 @@ class SalesOrdersViewModel(
                             _isLoading.value = false
                         }
                     }
+
+                    viewModelScope.launch {
+                        runCatching {
+                            treasuryRepository?.ensureDefaultCashBox(state.activeOrgId, state.activeStoreId)
+                        }
+                    }
                 } else {
                     _isLoading.value = false
                 }
@@ -250,21 +256,9 @@ class SalesOrdersViewModel(
                     plan = plan,
                     occurredAt = System.currentTimeMillis()
                 )
-                if (notes.isNotBlank()) {
-                    val current = _selectedOrderForDetail.value
-                    if (current != null && current.id == orderId) {
-                        val refNote = plan.immediatePayments.firstOrNull()?.receiptRefNumber?.takeIf { it.isNotBlank() }
-                        salesOrderRepository.confirmOrderPayment(
-                            orderId = orderId,
-                            paymentMethod = current.paymentMethod,
-                            referenceNumber = refNote ?: "ثبت‌خزانه",
-                            notes = notes
-                        )
-                    }
-                }
                 _snackbarMessage.value = "تسویه سفارش ثبت و در حساب‌ها اعمال شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت تسویه: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ثبت تسویه: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }

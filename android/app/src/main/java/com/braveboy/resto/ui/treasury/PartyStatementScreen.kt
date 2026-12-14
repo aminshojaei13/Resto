@@ -107,7 +107,7 @@ fun partyStatusBadgeVariant(status: PartyAccountStatus): RestoBadgeVariant = whe
 }
 
 fun chequeStatusBadgeVariant(status: ChequeStatus): RestoBadgeVariant = when (status) {
-    ChequeStatus.CLEARED, ChequeStatus.ENDORSED -> RestoBadgeVariant.Success
+    ChequeStatus.CLEARED, ChequeStatus.ENDORSED, ChequeStatus.CONVERTED -> RestoBadgeVariant.Success
     ChequeStatus.PENDING, ChequeStatus.DEPOSITED -> RestoBadgeVariant.Info
     ChequeStatus.BOUNCED -> RestoBadgeVariant.Error
     ChequeStatus.CANCELLED -> RestoBadgeVariant.Neutral
@@ -118,7 +118,8 @@ fun PartyStatementScreen(
     modifier: Modifier = Modifier,
     viewModel: PartyStatementViewModel,
     currencyUnit: String = "تومان",
-    onNavigateToChequesAndCredits: () -> Unit = {},
+    onNavigateToCheques: () -> Unit = {},
+    onNavigateToCredits: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val selectedPartyType by viewModel.selectedPartyType.collectAsState()
@@ -152,7 +153,8 @@ fun PartyStatementScreen(
         onSelectDirectoryFilter = viewModel::setDirectoryFilter,
         onSelectTimeRange = viewModel::selectTimeRange,
         onSetCustomDateRange = viewModel::setCustomDateRange,
-        onNavigateToChequesAndCredits = onNavigateToChequesAndCredits,
+        onNavigateToCheques = onNavigateToCheques,
+        onNavigateToCredits = onNavigateToCredits,
         onBackClick = onBackClick
     )
 }
@@ -178,7 +180,8 @@ fun PartyStatementScreenContent(
     onSelectDirectoryFilter: (PartyDirectoryFilter) -> Unit = {},
     onSelectTimeRange: (PartyStatementTimeRange) -> Unit = {},
     onSetCustomDateRange: (Long, Long) -> Unit = { _, _ -> },
-    onNavigateToChequesAndCredits: () -> Unit = {},
+    onNavigateToCheques: () -> Unit = {},
+    onNavigateToCredits: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -305,7 +308,8 @@ fun PartyStatementScreenContent(
                     isPickingCustomRange = true
                 },
                 onSwitchPartyClick = onClearSelectedParty,
-                onNavigateToChequesAndCredits = onNavigateToChequesAndCredits,
+                onNavigateToCheques = onNavigateToCheques,
+                onNavigateToCredits = onNavigateToCredits,
                 onPreviewImage = { previewImagePath = it }
             )
         }
@@ -710,7 +714,8 @@ private fun PartyDetailedStatementView(
     onEditCustomStart: () -> Unit,
     onEditCustomEnd: () -> Unit,
     onSwitchPartyClick: () -> Unit,
-    onNavigateToChequesAndCredits: () -> Unit,
+    onNavigateToCheques: () -> Unit,
+    onNavigateToCredits: () -> Unit,
     onPreviewImage: (String) -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -887,13 +892,25 @@ private fun PartyDetailedStatementView(
                                 )
                             }
                         }
-                        RestoButton(
-                            text = "ثبت تسویه یا مدیریت در کارتابل چک و نسیه",
-                            onClick = onNavigateToChequesAndCredits,
-                            variant = RestoButtonVariant.Outlined,
-                            compact = true,
-                            fullWidth = true
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            RestoButton(
+                                text = "مدیریت چک‌ها",
+                                onClick = onNavigateToCheques,
+                                variant = RestoButtonVariant.Outlined,
+                                compact = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            RestoButton(
+                                text = "مدیریت نسیه و اقساط",
+                                onClick = onNavigateToCredits,
+                                variant = RestoButtonVariant.Outlined,
+                                compact = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -1741,7 +1758,8 @@ fun PartyQuickSummaryCard(
     isCustomer: Boolean,
     currencyUnit: String,
     onOpenFullStatement: () -> Unit,
-    onOpenChequesAndCredits: () -> Unit,
+    onOpenCheques: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     RestoCard(
@@ -1852,24 +1870,33 @@ fun PartyQuickSummaryCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 RestoButton(
                     text = "صورت‌حساب بازه‌ای",
                     onClick = onOpenFullStatement,
                     variant = RestoButtonVariant.Primary,
                     compact = true,
-                    modifier = Modifier.weight(1f)
+                    fullWidth = true
                 )
-                RestoButton(
-                    text = "چک و نسیه",
-                    onClick = onOpenChequesAndCredits,
-                    variant = RestoButtonVariant.Outlined,
-                    compact = true,
-                    modifier = Modifier.weight(0.85f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RestoButton(
+                        text = "چک‌ها",
+                        onClick = onOpenCheques,
+                        variant = RestoButtonVariant.Outlined,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    RestoButton(
+                        text = "نسیه‌ها",
+                        onClick = onOpenCredits,
+                        variant = RestoButtonVariant.Outlined,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

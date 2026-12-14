@@ -81,7 +81,8 @@ import com.braveboy.resto.util.PersianFormatter
 fun SupplierScreen(
     viewModel: SupplierViewModel,
     currencyUnit: String = "تومان",
-    onOpenChequesAndCredits: () -> Unit = {},
+    onOpenCheques: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
     onOpenPartyStatement: (Supplier) -> Unit = {},
     onOpenAllSuppliersStatus: () -> Unit = {},
     onBackClick: () -> Unit = {},
@@ -225,9 +226,13 @@ fun SupplierScreen(
             supplier = supplier,
             summary = selectedSupplierSummary,
             currencyUnit = currencyUnit,
-            onOpenChequesAndCredits = {
+            onOpenCheques = {
                 viewModel.selectSupplierForDetail(null)
-                onOpenChequesAndCredits()
+                onOpenCheques()
+            },
+            onOpenCredits = {
+                viewModel.selectSupplierForDetail(null)
+                onOpenCredits()
             },
             onOpenPartyStatement = {
                 viewModel.selectSupplierForDetail(null)
@@ -518,7 +523,8 @@ fun SupplierDetailSheet(
     supplier: Supplier,
     summary: PartyFinancialSummary = PartyFinancialSummary(),
     currencyUnit: String = "تومان",
-    onOpenChequesAndCredits: () -> Unit = {},
+    onOpenCheques: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
     onOpenPartyStatement: () -> Unit = {},
     onEditClick: () -> Unit,
     onDismiss: () -> Unit
@@ -539,7 +545,8 @@ fun SupplierDetailSheet(
                 isCustomer = false,
                 currencyUnit = currencyUnit,
                 onOpenFullStatement = onOpenPartyStatement,
-                onOpenChequesAndCredits = onOpenChequesAndCredits
+                onOpenCheques = onOpenCheques,
+                onOpenCredits = onOpenCredits
             )
             if (supplier.phone.isNotBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

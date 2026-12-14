@@ -2,6 +2,7 @@ package com.braveboy.resto.domain
 
 import com.braveboy.resto.domain.treasury.AccountTxSummary
 import com.braveboy.resto.domain.treasury.ChequeInput
+import com.braveboy.resto.domain.treasury.CreditGuaranteeType
 import com.braveboy.resto.domain.treasury.CreditInstallmentInput
 import com.braveboy.resto.domain.treasury.DueUrgency
 import com.braveboy.resto.domain.treasury.ImmediatePaymentInput
@@ -147,5 +148,35 @@ class TreasuryMathTest {
         assertTrue(text.contains("امین شجاعی"))
         assertTrue(text.contains("۶۱۰۴-۳۳۷۹-۱۲۳۴-۵۶۷۸"))
         assertTrue(text.contains("IR120120000000001234567890"))
+    }
+
+    @Test
+    fun `credit installments validate cleanly with no receipt promissory note or cheque`() {
+        val installments = TreasuryMath.generateMonthlyInstallments(
+            totalAmount = 4_500_000L,
+            count = 2,
+            firstDueDateMillis = 1_780_000_000_000L
+        )
+        assertTrue(installments.all { it.guaranteeType == CreditGuaranteeType.NONE })
+        assertTrue(installments.all { it.guaranteeRef.isEmpty() && it.guaranteeImagePath == null })
+
+        val plan = PaymentSplitPlan(creditInstallments = installments)
+        assertNull(
+            TreasuryMath.validatePaymentSplit(
+                totalAmount = 4_500_000L,
+                plan = plan,
+                isPayableCheque = true,
+                requireExactMatch = true
+            )
+        )
+    }
+
+    @Test
+    fun `CreditGuaranteeType fromCode falls back safely to NONE`() {
+        assertEquals(CreditGuaranteeType.NONE, CreditGuaranteeType.fromCode(null))
+        assertEquals(CreditGuaranteeType.NONE, CreditGuaranteeType.fromCode("UNKNOWN"))
+        assertEquals(CreditGuaranteeType.RECEIPT, CreditGuaranteeType.fromCode("receipt"))
+        assertEquals(CreditGuaranteeType.PROMISSORY_NOTE, CreditGuaranteeType.fromCode("PROMISSORY_NOTE"))
+        assertEquals(CreditGuaranteeType.GUARANTEE_CHEQUE, CreditGuaranteeType.fromCode("GUARANTEE_CHEQUE"))
     }
 }

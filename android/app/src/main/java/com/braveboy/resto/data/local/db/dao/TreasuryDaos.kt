@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.braveboy.resto.data.local.db.entity.AccountTransactionEntity
+import com.braveboy.resto.data.local.db.entity.BankSmsRecordEntity
 import com.braveboy.resto.data.local.db.entity.ChequeEntity
 import com.braveboy.resto.data.local.db.entity.CreditDebtEntity
 import com.braveboy.resto.data.local.db.entity.FinancialAccountEntity
@@ -140,4 +141,31 @@ interface CreditDebtDao {
 
     @Query("SELECT * FROM credit_debts")
     suspend fun getAllDebtsDirect(): List<CreditDebtEntity>
+}
+
+@Dao
+interface BankSmsDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSms(record: BankSmsRecordEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSmsListIgnoreConflicts(records: List<BankSmsRecordEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSmsListReplace(records: List<BankSmsRecordEntity>)
+
+    @Query("SELECT * FROM bank_sms_records WHERE orgId = :orgId ORDER BY receivedAt DESC, createdAt DESC")
+    fun getSmsByOrg(orgId: String): Flow<List<BankSmsRecordEntity>>
+
+    @Query("SELECT COUNT(*) FROM bank_sms_records WHERE orgId = :orgId AND status = 'PENDING'")
+    fun getPendingCountByOrg(orgId: String): Flow<Int>
+
+    @Query("SELECT * FROM bank_sms_records WHERE orgId = :orgId AND messageHash = :hash LIMIT 1")
+    suspend fun getSmsByHashDirect(orgId: String, hash: String): BankSmsRecordEntity?
+
+    @Query("SELECT * FROM bank_sms_records WHERE id = :id LIMIT 1")
+    suspend fun getSmsByIdDirect(id: String): BankSmsRecordEntity?
+
+    @Query("SELECT * FROM bank_sms_records")
+    suspend fun getAllSmsDirect(): List<BankSmsRecordEntity>
 }

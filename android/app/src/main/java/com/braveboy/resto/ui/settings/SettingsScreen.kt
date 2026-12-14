@@ -31,7 +31,10 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
@@ -80,8 +83,17 @@ fun SettingsScreen(
     hasExistingData: Boolean = false,
     totalRecordsCount: Int = 0,
     isBackupInProgress: Boolean = false,
+    imageStorageDisplayPath: String = "",
+    hasCustomStorageFolder: Boolean = false,
+    receiptImagesCount: Int = 0,
+    receiptImagesSizeLabel: String = "۰ کیلوبایت",
+    lastBackupTimestamp: Long = 0L,
     onExportBackupToUri: (Uri) -> Unit = {},
+    onShareBackupNow: () -> Unit = {},
     onRestoreBackupFromUri: (Uri) -> Unit = {},
+    onSelectImageStorageFolder: (Uri) -> Unit = {},
+    onClearImageStorageFolder: () -> Unit = {},
+    onSyncImagesToFolder: () -> Unit = {},
     onUpdateTaxRate: (Double) -> Unit = {},
     onUpdateStoreName: (String) -> Unit = {},
     onUpdateCurrencyUnit: (String) -> Unit = {},
@@ -104,8 +116,17 @@ fun SettingsScreen(
         hasExistingData = hasExistingData,
         totalRecordsCount = totalRecordsCount,
         isBackupInProgress = isBackupInProgress,
+        imageStorageDisplayPath = imageStorageDisplayPath,
+        hasCustomStorageFolder = hasCustomStorageFolder,
+        receiptImagesCount = receiptImagesCount,
+        receiptImagesSizeLabel = receiptImagesSizeLabel,
+        lastBackupTimestamp = lastBackupTimestamp,
         onExportBackupToUri = onExportBackupToUri,
+        onShareBackupNow = onShareBackupNow,
         onRestoreBackupFromUri = onRestoreBackupFromUri,
+        onSelectImageStorageFolder = onSelectImageStorageFolder,
+        onClearImageStorageFolder = onClearImageStorageFolder,
+        onSyncImagesToFolder = onSyncImagesToFolder,
         onUpdateTaxRate = onUpdateTaxRate,
         onUpdateStoreName = onUpdateStoreName,
         onUpdateCurrencyUnit = onUpdateCurrencyUnit,
@@ -131,8 +152,17 @@ fun SettingsScreenContent(
     hasExistingData: Boolean = false,
     totalRecordsCount: Int = 0,
     isBackupInProgress: Boolean = false,
+    imageStorageDisplayPath: String = "",
+    hasCustomStorageFolder: Boolean = false,
+    receiptImagesCount: Int = 0,
+    receiptImagesSizeLabel: String = "۰ کیلوبایت",
+    lastBackupTimestamp: Long = 0L,
     onExportBackupToUri: (Uri) -> Unit = {},
+    onShareBackupNow: () -> Unit = {},
     onRestoreBackupFromUri: (Uri) -> Unit = {},
+    onSelectImageStorageFolder: (Uri) -> Unit = {},
+    onClearImageStorageFolder: () -> Unit = {},
+    onSyncImagesToFolder: () -> Unit = {},
     onUpdateTaxRate: (Double) -> Unit = {},
     onUpdateStoreName: (String) -> Unit = {},
     onUpdateCurrencyUnit: (String) -> Unit = {},
@@ -187,17 +217,18 @@ fun SettingsScreenContent(
 
             item {
                 RestoSection(
-                    title = "همگام‌سازی و دیتابیس آفلاین"
+                    title = "تصاویر فیش‌ها و پشتیبان‌گیری کامل"
                 )
                 Spacer(modifier = Modifier.height(RestoSpacing.xs))
                 RestoCard {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(RestoSpacing.md)
+                            .padding(RestoSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(RestoSpacing.xs)
                     ) {
                         val backupPickerLauncher = rememberLauncherForActivityResult(
-                            contract = ActivityResultContracts.CreateDocument("*/*")
+                            contract = ActivityResultContracts.CreateDocument("application/octet-stream")
                         ) { uri: Uri? ->
                             if (uri != null) {
                                 onExportBackupToUri(uri)
@@ -212,8 +243,118 @@ fun SettingsScreenContent(
                             }
                         }
 
+                        val folderPickerLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.OpenDocumentTree()
+                        ) { uri: Uri? ->
+                            if (uri != null) {
+                                onSelectImageStorageFolder(uri)
+                            }
+                        }
+
+                        // اطلاع‌رسانی شفاف به کاربر درباره فشرده‌سازی و ارسال پشتیبان
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "تصاویر فیش‌ها و چک‌ها به‌صورت خودکار با حفظ خوانایی ارقام (فرمت کم‌حجم WebP) فشرده می‌شوند. فایل پشتیبان (.resto) شامل کل دیتابیس و تصاویر است و می‌توانید آن را مستقیماً به تلگرام یا واتساپ ارسال کنید تا در صورت تغییر گوشی هیچ سندی از بین نرود.",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+
+                        // وضعیت محل ذخیره و حجم تصاویر
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "محل ذخیره تصاویر فیش و چک:",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = imageStorageDisplayPath.ifBlank { "حافظه داخلی امن برنامه (پوشه receipts و cheques)" },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "تعداد تصاویر ثبت‌شده: ${PersianFormatter.toPersianDigits(receiptImagesCount)} فایل · حجم کل: $receiptImagesSizeLabel",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (lastBackupTimestamp > 0L) {
+                                    Text(
+                                        text = "آخرین پشتیبان‌گیری: ${PersianFormatter.formatShamsiDate(lastBackupTimestamp)}",
+                                        fontSize = 11.sp,
+                                        color = RestoTheme.colors.success
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            com.braveboy.resto.ui.components.RestoButton(
+                                text = "انتخاب پوشه ذخیره تصاویر",
+                                onClick = { folderPickerLauncher.launch(null) },
+                                leadingIcon = Icons.Rounded.FolderOpen,
+                                variant = RestoButtonVariant.Outlined,
+                                compact = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (hasCustomStorageFolder) {
+                                com.braveboy.resto.ui.components.RestoButton(
+                                    text = "کپی به پوشه",
+                                    onClick = onSyncImagesToFolder,
+                                    variant = RestoButtonVariant.Outlined,
+                                    compact = true,
+                                    modifier = Modifier.weight(0.65f)
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
                         com.braveboy.resto.ui.components.RestoButton(
-                            text = "پشتیبان‌گیری و ذخیره فایل (.resto)",
+                            text = "ارسال سریع پشتیبان (تلگرام، واتساپ...)",
+                            onClick = onShareBackupNow,
+                            isLoading = isBackupInProgress,
+                            enabled = !isBackupInProgress,
+                            leadingIcon = Icons.Rounded.Share,
+                            variant = RestoButtonVariant.Primary,
+                            fullWidth = true
+                        )
+
+                        com.braveboy.resto.ui.components.RestoButton(
+                            text = "ذخیره فایل پشتیبان کامل (.resto) در گوشی",
                             onClick = {
                                 val dateStr =
                                     java.text.SimpleDateFormat("yyyy_MM_dd", java.util.Locale.US)
@@ -227,13 +368,12 @@ fun SettingsScreenContent(
                             fullWidth = true
                         )
 
-                        Spacer(modifier = Modifier.height(RestoSpacing.xs))
-
                         com.braveboy.resto.ui.components.RestoButton(
-                            text = "بازگردانی اطلاعات از فایل Backup",
+                            text = "بازگردانی اطلاعات و تصاویر از فایل Backup",
                             onClick = {
                                 restorePickerLauncher.launch(
                                     arrayOf(
+                                        "application/zip",
                                         "application/json",
                                         "application/octet-stream",
                                         "*/*"

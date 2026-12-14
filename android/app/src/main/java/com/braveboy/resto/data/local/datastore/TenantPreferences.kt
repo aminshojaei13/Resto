@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -43,6 +44,11 @@ class TenantPreferences(private val context: Context) {
         val DUE_REMINDERS_ENABLED = booleanPreferencesKey("due_reminders_enabled")
         val DUE_REMINDER_LEAD_DAYS = intPreferencesKey("due_reminder_lead_days")
         val DUE_REMINDER_HOUR = intPreferencesKey("due_reminder_hour")
+        val IMAGE_STORAGE_TREE_URI = stringPreferencesKey("image_storage_tree_uri")
+        val IMAGE_STORAGE_DISPLAY_PATH = stringPreferencesKey("image_storage_display_path")
+        val BANK_SMS_AUTO_CAPTURE_ENABLED = booleanPreferencesKey("bank_sms_auto_capture_enabled")
+        val HAS_DISMISSED_STORAGE_BACKUP_NOTICE = booleanPreferencesKey("has_dismissed_storage_backup_notice")
+        val LAST_BACKUP_TIMESTAMP = longPreferencesKey("last_backup_timestamp")
     }
 
     val currencyUnit: Flow<String> = context.tenantDataStore.data.map { prefs ->
@@ -300,6 +306,56 @@ class TenantPreferences(private val context: Context) {
     suspend fun setDueReminderHour(hour: Int) {
         context.tenantDataStore.edit { prefs ->
             prefs[PreferenceKeys.DUE_REMINDER_HOUR] = hour.coerceIn(0, 23)
+        }
+    }
+
+    val imageStorageTreeUri: Flow<String?> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.IMAGE_STORAGE_TREE_URI]?.takeIf { it.isNotBlank() }
+    }
+
+    val imageStorageDisplayPath: Flow<String> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.IMAGE_STORAGE_DISPLAY_PATH] ?: ""
+    }
+
+    suspend fun setImageStorageLocation(treeUri: String?, displayPath: String) {
+        context.tenantDataStore.edit { prefs ->
+            if (treeUri.isNullOrBlank()) {
+                prefs.remove(PreferenceKeys.IMAGE_STORAGE_TREE_URI)
+                prefs.remove(PreferenceKeys.IMAGE_STORAGE_DISPLAY_PATH)
+            } else {
+                prefs[PreferenceKeys.IMAGE_STORAGE_TREE_URI] = treeUri
+                prefs[PreferenceKeys.IMAGE_STORAGE_DISPLAY_PATH] = displayPath
+            }
+        }
+    }
+
+    val bankSmsAutoCaptureEnabled: Flow<Boolean> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.BANK_SMS_AUTO_CAPTURE_ENABLED] ?: false
+    }
+
+    suspend fun setBankSmsAutoCaptureEnabled(enabled: Boolean) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.BANK_SMS_AUTO_CAPTURE_ENABLED] = enabled
+        }
+    }
+
+    val hasDismissedStorageBackupNotice: Flow<Boolean> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.HAS_DISMISSED_STORAGE_BACKUP_NOTICE] ?: false
+    }
+
+    suspend fun setHasDismissedStorageBackupNotice(dismissed: Boolean) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.HAS_DISMISSED_STORAGE_BACKUP_NOTICE] = dismissed
+        }
+    }
+
+    val lastBackupTimestamp: Flow<Long> = context.tenantDataStore.data.map { prefs ->
+        prefs[PreferenceKeys.LAST_BACKUP_TIMESTAMP] ?: 0L
+    }
+
+    suspend fun setLastBackupTimestamp(timestamp: Long) {
+        context.tenantDataStore.edit { prefs ->
+            prefs[PreferenceKeys.LAST_BACKUP_TIMESTAMP] = timestamp
         }
     }
 }

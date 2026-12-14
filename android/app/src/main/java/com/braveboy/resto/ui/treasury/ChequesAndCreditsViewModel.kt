@@ -2,6 +2,7 @@ package com.braveboy.resto.ui.treasury
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.braveboy.resto.data.model.AccountTransaction
 import com.braveboy.resto.data.model.Cheque
 import com.braveboy.resto.data.model.CreditDebt
 import com.braveboy.resto.data.model.Customer
@@ -17,8 +18,12 @@ import com.braveboy.resto.data.repository.TenantRepository
 import com.braveboy.resto.data.repository.TreasuryRepository
 import com.braveboy.resto.domain.treasury.ChequeDirection
 import com.braveboy.resto.domain.treasury.ChequeInput
+import com.braveboy.resto.domain.treasury.CreditGuaranteeType
+import com.braveboy.resto.domain.treasury.DebtDirection
 import com.braveboy.resto.domain.treasury.PartyType
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
 import com.braveboy.resto.domain.treasury.TransactionMethod
+import com.braveboy.resto.util.PersianFormatter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -55,6 +60,10 @@ class ChequesAndCreditsViewModel(
         treasuryRepository.getCreditDebts(state.activeOrgId)
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
 
+    val allTransactions: StateFlow<List<AccountTransaction>> = tenantState.flatMapLatest { state ->
+        treasuryRepository.getTransactions(state.activeOrgId)
+    }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = emptyList())
+
     val overview: StateFlow<TreasuryOverview> = tenantState.flatMapLatest { state ->
         treasuryRepository.getTreasuryOverview(state.activeOrgId)
     }.stateIn(scope = viewModelScope, started = SharingStarted.WhileSubscribed(5000), initialValue = TreasuryOverview())
@@ -81,6 +90,49 @@ class ChequesAndCreditsViewModel(
         _snackbarMessage.value = null
     }
 
+    fun createStandaloneCreditDebt(
+        direction: DebtDirection,
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        amount: Long,
+        dueDate: Long,
+        installmentLabel: String,
+        refNumber: String,
+        guaranteeType: CreditGuaranteeType,
+        guaranteeRef: String,
+        guaranteeImagePath: String?,
+        note: String
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val state = tenantState.value
+                treasuryRepository.createStandaloneCreditDebt(
+                    orgId = state.activeOrgId,
+                    storeId = state.activeStoreId,
+                    direction = direction,
+                    partyType = partyType,
+                    partyId = partyId,
+                    partyName = partyName,
+                    amount = amount,
+                    dueDate = dueDate,
+                    installmentLabel = installmentLabel,
+                    refNumber = refNumber,
+                    guaranteeType = guaranteeType,
+                    guaranteeRef = guaranteeRef,
+                    guaranteeImagePath = guaranteeImagePath,
+                    note = note
+                )
+                _snackbarMessage.value = "نسیه جدید برای «$partyName» ثبت شد"
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در ثبت نسیه: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
     fun createStandaloneCheque(
         direction: ChequeDirection,
         partyType: PartyType,
@@ -103,7 +155,7 @@ class ChequesAndCreditsViewModel(
                 )
                 _snackbarMessage.value = "چک شماره ${input.chequeNumber} ثبت شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت چک: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ثبت چک: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -117,7 +169,7 @@ class ChequesAndCreditsViewModel(
                 treasuryRepository.depositCheque(chequeId, bankAccountId)
                 _snackbarMessage.value = "چک به بانک واگذار شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -131,7 +183,7 @@ class ChequesAndCreditsViewModel(
                 treasuryRepository.clearCheque(chequeId, bankAccountId, clearedAt)
                 _snackbarMessage.value = "چک پاس شد و موجودی حساب به‌روزرسانی گردید"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در پاس کردن چک: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در پاس کردن چک: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -145,7 +197,7 @@ class ChequesAndCreditsViewModel(
                 treasuryRepository.bounceCheque(chequeId, note)
                 _snackbarMessage.value = "وضعیت چک به برگشتی تغییر کرد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -165,7 +217,7 @@ class ChequesAndCreditsViewModel(
                 treasuryRepository.endorseCheque(chequeId, supplierId, supplierName, purchaseId, note)
                 _snackbarMessage.value = "چک برای «$supplierName» خرج شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در خرج کردن چک: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در خرج کردن چک: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -179,7 +231,7 @@ class ChequesAndCreditsViewModel(
                 treasuryRepository.cancelCheque(chequeId, note)
                 _snackbarMessage.value = "چک ابطال شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -211,7 +263,7 @@ class ChequesAndCreditsViewModel(
                 )
                 _snackbarMessage.value = "تسویه با موفقیت ثبت و به حساب منظور شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت تسویه: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ثبت تسویه: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -225,7 +277,89 @@ class ChequesAndCreditsViewModel(
                 treasuryRepository.settleCreditDebtWithCheque(debtId, chequeInput)
                 _snackbarMessage.value = "چک بابت تسویه نسیه ثبت شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun settleDebtWithPlan(
+        debtId: String,
+        plan: PaymentSplitPlan,
+        occurredAt: Long,
+        note: String
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                treasuryRepository.settleCreditDebtWithPlan(debtId, plan, occurredAt, note)
+                _snackbarMessage.value = "تسویه تدریجی / ترکیبی نسیه با موفقیت ثبت شد"
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در ثبت تسویه: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun settlePartyDebtsGradually(
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        plan: PaymentSplitPlan,
+        occurredAt: Long,
+        note: String
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val state = tenantState.value
+                val res = treasuryRepository.settlePartyDebtsGradually(
+                    orgId = state.activeOrgId,
+                    storeId = state.activeStoreId,
+                    partyType = partyType,
+                    partyId = partyId,
+                    partyName = partyName,
+                    plan = plan,
+                    occurredAt = occurredAt,
+                    note = note
+                )
+                val settledTxt = PersianFormatter.formatTomans((plan.immediateTotal + plan.chequesTotal).toDouble())
+                _snackbarMessage.value =
+                    "تسویه تدریجی $settledTxt تومان برای «$partyName» ثبت شد (${PersianFormatter.toPersianDigits(res.settledDebtsCount)} کامل · ${PersianFormatter.toPersianDigits(res.partialDebtsCount)} جزئی)"
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در تسویه تدریجی: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun settleOrConvertCheque(
+        chequeId: String,
+        plan: PaymentSplitPlan,
+        keepChequeOpenIfPartial: Boolean,
+        occurredAt: Long,
+        note: String
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            try {
+                val res = treasuryRepository.settleOrConvertCheque(
+                    chequeId = chequeId,
+                    plan = plan,
+                    keepChequeOpenIfPartial = keepChequeOpenIfPartial,
+                    occurredAt = occurredAt,
+                    note = note
+                )
+                _snackbarMessage.value = if (res.partialUpdated) {
+                    "پرداخت جزئی روی چک ثبت شد · مانده چک: ${PersianFormatter.formatTomans(res.remainingOnCheque.toDouble())} تومان"
+                } else {
+                    "چک با روش انتخابی تسویه / تبدیل شد"
+                }
+            } catch (e: Exception) {
+                _snackbarMessage.value = "خطا در تسویه یا تبدیل چک: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }

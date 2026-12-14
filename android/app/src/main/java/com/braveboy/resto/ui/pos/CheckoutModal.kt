@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Money
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -33,7 +36,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +47,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -67,11 +75,13 @@ import androidx.compose.ui.unit.sp
 import com.braveboy.resto.R
 import com.braveboy.resto.data.model.CartItem
 import com.braveboy.resto.data.model.Customer
+import com.braveboy.resto.data.model.FinancialAccount
 import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.data.model.PaymentMethod
 import com.braveboy.resto.data.model.SalesChannel
 import com.braveboy.resto.data.service.SalePreview
 import com.braveboy.resto.domain.money.MoneyAdapter
+import com.braveboy.resto.domain.treasury.AccountType
 import com.braveboy.resto.domain.treasury.ImmediatePaymentInput
 import com.braveboy.resto.domain.treasury.PaymentSplitPlan
 import com.braveboy.resto.domain.treasury.TransactionMethod
@@ -80,6 +90,7 @@ import com.braveboy.resto.ui.components.PaymentSplitEditor
 import com.braveboy.resto.ui.components.SettlementMode
 import com.braveboy.resto.ui.components.ShamsiDatePickerField
 import com.braveboy.resto.ui.components.scrollOnFocus
+import com.braveboy.resto.ui.theme.RestoShapes
 import com.braveboy.resto.ui.theme.RestoTheme
 import com.braveboy.resto.util.PersianFormatter
 import com.braveboy.resto.util.PersianFormatter.toPersianDigits
@@ -99,11 +110,20 @@ fun CheckoutModal(
     onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit,
     preview: SalePreview? = null,
     accounts: List<FinancialAccountWithBalance> = emptyList(),
+    customers: List<Customer> = emptyList(),
+    onSelectCustomer: (Customer?) -> Unit = {},
+    onCustomGuestNameChange: (String) -> Unit = {},
+    checkoutError: String? = null,
+    blockedReason: String? = null,
+    onClearCheckoutError: () -> Unit = {},
     onProcessCheckoutWithPlan: ((PaymentSplitPlan, PaymentMethod, String, SalesChannel, Long?) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
+        modifier = Modifier
+            .navigationBarsPadding()
+            .statusBarsPadding(),
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -121,11 +141,18 @@ fun CheckoutModal(
             onProcessCheckout = onProcessCheckout,
             preview = preview,
             accounts = accounts,
+            customers = customers,
+            onSelectCustomer = onSelectCustomer,
+            onCustomGuestNameChange = onCustomGuestNameChange,
+            checkoutError = checkoutError,
+            blockedReason = blockedReason,
+            onClearCheckoutError = onClearCheckoutError,
             onProcessCheckoutWithPlan = onProcessCheckoutWithPlan
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CheckoutSheetContent(
     cartItems: List<CartItem>,
@@ -139,6 +166,12 @@ fun CheckoutSheetContent(
     onProcessCheckout: (PaymentMethod, String, SalesChannel) -> Unit,
     preview: SalePreview? = null,
     accounts: List<FinancialAccountWithBalance> = emptyList(),
+    customers: List<Customer> = emptyList(),
+    onSelectCustomer: (Customer?) -> Unit = {},
+    onCustomGuestNameChange: (String) -> Unit = {},
+    checkoutError: String? = null,
+    blockedReason: String? = null,
+    onClearCheckoutError: () -> Unit = {},
     onProcessCheckoutWithPlan: ((PaymentSplitPlan, PaymentMethod, String, SalesChannel, Long?) -> Unit)? = null
 ) {
     var selectedChannel by remember { mutableStateOf(initialSelectedChannel) }
@@ -175,12 +208,12 @@ fun CheckoutSheetContent(
     val cashTendered = PersianFormatter.parsePrice(cashTenderedText)
     val changeDue = (cashTendered - totalAmount).coerceAtLeast(0.0)
 
-    val useTreasurySplit = accounts.isNotEmpty() && onProcessCheckoutWithPlan != null
+    val useTreasurySplit = onProcessCheckoutWithPlan != null
     val defaultAccount = remember(accounts) {
         accounts.firstOrNull { it.account.isDefault } ?: accounts.firstOrNull()
     }
     var settlementMode by remember { mutableStateOf(SettlementMode.IMMEDIATE) }
-    var splitPlan by remember(totalLong, defaultAccount?.account?.id) {
+    var splitPlan by remember {
         val initList = if (totalLong > 0L && defaultAccount != null) {
             listOf(
                 ImmediatePaymentInput(
@@ -192,6 +225,11 @@ fun CheckoutSheetContent(
         } else emptyList()
         mutableStateOf(PaymentSplitPlan(immediatePayments = initList))
     }
+    var customerNameInput by remember(selectedCustomer?.id) {
+        mutableStateOf(selectedCustomer?.name ?: customGuestName)
+    }
+    var customerDropdownExpanded by remember { mutableStateOf(false) }
+    var localValidationError by remember { mutableStateOf<String?>(null) }
     var hasDeliverySchedule by remember { mutableStateOf(false) }
     var expectedDeliveryDate by remember {
         mutableStateOf(System.currentTimeMillis() + TreasuryMath.DAY_MILLIS)
@@ -270,7 +308,7 @@ fun CheckoutSheetContent(
 
                 val customerBannerText = when {
                     selectedCustomer != null -> "مشتری: ${selectedCustomer.name}"
-                    customGuestName.isNotBlank() -> "مشتری: $customGuestName"
+                    customerNameInput.isNotBlank() -> "مشتری: ${customerNameInput.trim()}"
                     isWalkIn -> "مشتری: حضوری (بی نام)"
                     else -> "مشتری: غیرحضوری (${selectedChannel.titleFa})"
                 }
@@ -495,10 +533,10 @@ fun CheckoutSheetContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
+                        modifier = Modifier.size(18.dp),
                         imageVector = Icons.Rounded.Storefront,
                         contentDescription = null,
-                        tint = if (!isWalkIn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        tint = if (!isWalkIn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "مشتری غیرحضوری",
@@ -510,7 +548,88 @@ fun CheckoutSheetContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val needsCustomerInsideModal = useTreasurySplit &&
+                (settlementMode == SettlementMode.CREDIT ||
+                        settlementMode == SettlementMode.CHEQUE ||
+                        splitPlan.cheques.isNotEmpty() ||
+                        splitPlan.creditInstallments.isNotEmpty())
+        if (selectedCustomer == null || needsCustomerInsideModal) {
+            if (selectedCustomer == null) {
+                ExposedDropdownMenuBox(
+                    expanded = customerDropdownExpanded && customers.isNotEmpty(),
+                    onExpandedChange = {
+                        if (customers.isNotEmpty()) customerDropdownExpanded = it
+                    }
+                ) {
+                    OutlinedTextField(
+                        value = customerNameInput,
+                        onValueChange = { raw ->
+                            customerNameInput = raw
+                            onCustomGuestNameChange(raw)
+                            localValidationError = null
+                            onClearCheckoutError()
+                        },
+                        label = {
+                            Text(
+                                text = if (needsCustomerInsideModal) "نام مشتری (برای نسیه و چک الزامی است)"
+                                else "نام مشتری (اختیاری)",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        },
+                        placeholder = { Text("انتخاب از لیست یا تایپ نام مشتری") },
+                        trailingIcon = {
+                            if (customers.isNotEmpty()) {
+                                ExposedDropdownMenuDefaults.TrailingIcon(
+                                    expanded = customerDropdownExpanded
+                                )
+                            }
+                        },
+                        shape = RestoShapes.medium,
+                        singleLine = true,
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                            .scrollOnFocus()
+                    )
+                    val matchingCustomers = customers.filter {
+                        customerNameInput.isBlank() ||
+                                it.name.contains(customerNameInput.trim(), ignoreCase = true) ||
+                                it.phone.contains(customerNameInput.trim())
+                    }.take(8)
+                    if (matchingCustomers.isNotEmpty()) {
+                        ExposedDropdownMenu(
+                            expanded = customerDropdownExpanded,
+                            onDismissRequest = { customerDropdownExpanded = false }
+                        ) {
+                            matchingCustomers.forEach { cust ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (cust.phone.isNotBlank()) "${cust.name} · ${
+                                                toPersianDigits(
+                                                    cust.phone
+                                                )
+                                            }"
+                                            else cust.name
+                                        )
+                                    },
+                                    onClick = {
+                                        onSelectCustomer(cust)
+                                        customerNameInput = cust.name
+                                        localValidationError = null
+                                        onClearCheckoutError()
+                                        customerDropdownExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
 
         // انتخاب روش پرداخت دینامیک بر اساس نوع مشتری یا ویرایشگر پیشرفتهٔ تسویه (نقد/کارت/چک/نسیه/ترکیبی)
         if (useTreasurySplit) {
@@ -525,9 +644,12 @@ fun CheckoutSheetContent(
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    androidx.compose.material3.Switch(
+                    Switch(
                         checked = hasDeliverySchedule,
-                        onCheckedChange = { hasDeliverySchedule = it }
+                        onCheckedChange = { hasDeliverySchedule = it },
+                        colors = SwitchDefaults.colors().copy(
+                            uncheckedBorderColor = MaterialTheme.colorScheme.primary
+                        )
                     )
                 }
                 if (hasDeliverySchedule) {
@@ -547,9 +669,17 @@ fun CheckoutSheetContent(
                 isPayable = false,
                 currencyUnit = currencyUnit,
                 mode = settlementMode,
-                onModeChange = { settlementMode = it },
+                onModeChange = {
+                    settlementMode = it
+                    localValidationError = null
+                    onClearCheckoutError()
+                },
                 plan = splitPlan,
-                onPlanChange = { splitPlan = it }
+                onPlanChange = {
+                    splitPlan = it
+                    localValidationError = null
+                    onClearCheckoutError()
+                }
             )
         } else {
             Text(
@@ -611,7 +741,14 @@ fun CheckoutSheetContent(
                         visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
                             true
                         ),
-                        label = { Text(stringResource(R.string.cash_tendered_label, currencyUnit)) },
+                        label = {
+                            Text(
+                                stringResource(
+                                    R.string.cash_tendered_label,
+                                    currencyUnit
+                                )
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -652,7 +789,55 @@ fun CheckoutSheetContent(
             maxLines = 1
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
+        val splitError = if (useTreasurySplit && totalLong > 0L) {
+            TreasuryMath.validatePaymentSplit(
+                totalAmount = totalLong,
+                plan = splitPlan,
+                isPayableCheque = false
+            )
+        } else null
+        val needsNamedCustomer = useTreasurySplit && (
+                settlementMode == SettlementMode.CREDIT ||
+                        settlementMode == SettlementMode.CHEQUE ||
+                        splitPlan.cheques.isNotEmpty() ||
+                        splitPlan.creditInstallments.isNotEmpty()
+                )
+        val effectiveNameCheck = selectedCustomer?.name ?: customerNameInput.trim()
+        val missingCustomerError = if (needsNamedCustomer &&
+            (effectiveNameCheck.isBlank() || effectiveNameCheck == selectedChannel.defaultCustomerNameFa)
+        ) {
+            "برای فروش نسیه یا چکی، نام مشتری را وارد یا انتخاب کنید."
+        } else null
+
+        val displayedError = localValidationError ?: blockedReason ?: checkoutError
+        if (!displayedError.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = displayedError,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Action Buttons
         Row(
@@ -667,12 +852,17 @@ fun CheckoutSheetContent(
                 Text(stringResource(R.string.cancel))
             }
 
-            val canSubmitSplit = !useTreasurySplit ||
-                TreasuryMath.validatePaymentSplit(totalLong, splitPlan, isPayableCheque = false) == null
-
             Button(
                 onClick = {
-                    if (useTreasurySplit && onProcessCheckoutWithPlan != null) {
+                    val preSubmitError = blockedReason ?: splitError ?: missingCustomerError
+                    if (preSubmitError != null) {
+                        localValidationError = preSubmitError
+                        return@Button
+                    }
+                    if (useTreasurySplit) {
+                        if (selectedCustomer == null && customerNameInput.trim().isNotBlank()) {
+                            onCustomGuestNameChange(customerNameInput.trim())
+                        }
                         val methodFromPlan = when {
                             splitPlan.cheques.isNotEmpty() && splitPlan.immediatePayments.isEmpty() && splitPlan.creditInstallments.isEmpty() -> PaymentMethod.CHEQUE
                             splitPlan.creditInstallments.isNotEmpty() && splitPlan.immediatePayments.isEmpty() && splitPlan.cheques.isEmpty() -> PaymentMethod.STORE_CREDIT
@@ -683,6 +873,7 @@ fun CheckoutSheetContent(
                                     else -> PaymentMethod.MOBILE_PAYMENT
                                 }
                             }
+
                             else -> PaymentMethod.MIXED
                         }
                         onProcessCheckoutWithPlan(
@@ -696,7 +887,7 @@ fun CheckoutSheetContent(
                         onProcessCheckout(selectedPaymentMethod, notesText, selectedChannel)
                     }
                 },
-                enabled = !isCheckingOut && canSubmitSplit,
+                enabled = !isCheckingOut,
                 modifier = Modifier
                     .weight(2f)
                     .height(48.dp),
@@ -807,29 +998,83 @@ private fun PaymentMethodGridCard(
     }
 }
 
+// ============================================================================
+// PREVIEWS
+// ============================================================================
+
+private val previewCartItems = listOf(
+    CartItem(
+        orgId = "org1",
+        storeId = "store1",
+        productId = "p1",
+        productName = "قهوه اسپرسو دوبل",
+        sku = "ESP-1",
+        barcode = "626000000001",
+        price = 120000.0,
+        quantity = 2
+    ),
+    CartItem(
+        orgId = "org1",
+        storeId = "store1",
+        productId = "p2",
+        productName = "کیک شکلاتی مخصوص",
+        sku = "CHK-1",
+        barcode = "626000000002",
+        price = 180000.0,
+        quantity = 1
+    )
+)
+
+private val previewCustomer = Customer(
+    id = "c1",
+    orgId = "org1",
+    name = "مریم علوی",
+    phone = "09123456789"
+)
+
+private val previewAccounts = listOf(
+    FinancialAccountWithBalance(
+        account = FinancialAccount(
+            id = "acc-1",
+            orgId = "org1",
+            storeId = "store1",
+            type = AccountType.BANK,
+            title = "بانک ملی - جاری",
+            bankName = "بانک ملی",
+            accountNumber = "0102030405",
+            isDefault = true
+        ),
+        currentBalance = 150_000_000L,
+        totalInflow = 200_000_000L,
+        totalOutflow = 50_000_000L
+    ),
+    FinancialAccountWithBalance(
+        account = FinancialAccount(
+            id = "acc-2",
+            orgId = "org1",
+            storeId = "store1",
+            type = AccountType.CASH_BOX,
+            title = "صندوق اصلی",
+            isDefault = false
+        ),
+        currentBalance = 25_000_000L,
+        totalInflow = 40_000_000L,
+        totalOutflow = 15_000_000L
+    )
+)
+
 @Preview(
-    name = "Checkout Walk-In (In-Person Customer)",
+    name = "1. Checkout Sheet - Walk-In (In-Person)",
     showBackground = true,
     widthDp = 380,
-    heightDp = 650
+    heightDp = 750
 )
 @Composable
-fun CheckoutWalkInPreview() {
+fun CheckoutSheetWalkInPreview() {
     RestoTheme {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             CheckoutSheetContent(
-                cartItems = listOf(
-                    CartItem(
-                        orgId = "org1",
-                        storeId = "store1",
-                        productId = "p1",
-                        productName = "قهوه اسپرسو دوبل",
-                        sku = "ESP-1",
-                        barcode = "123",
-                        price = 120000.0,
-                        quantity = 2
-                    )
-                ),
+                cartItems = previewCartItems,
                 selectedCustomer = null,
                 initialSelectedChannel = SalesChannel.WALK_IN,
                 onDismiss = {},
@@ -840,34 +1085,18 @@ fun CheckoutWalkInPreview() {
 }
 
 @Preview(
-    name = "Checkout Remote (Online Customer)",
+    name = "2. Checkout Sheet - Registered Customer",
     showBackground = true,
     widthDp = 380,
-    heightDp = 650
+    heightDp = 750
 )
 @Composable
-fun CheckoutRemotePreview() {
+fun CheckoutSheetCustomerPreview() {
     RestoTheme {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             CheckoutSheetContent(
-                cartItems = listOf(
-                    CartItem(
-                        orgId = "org1",
-                        storeId = "store1",
-                        productId = "p1",
-                        productName = "قهوه اسپرسو دوبل",
-                        sku = "ESP-1",
-                        barcode = "123",
-                        price = 120000.0,
-                        quantity = 2
-                    )
-                ),
-                selectedCustomer = Customer(
-                    id = "c1",
-                    orgId = "org1",
-                    name = "مریم علوی",
-                    phone = "09123456789"
-                ),
+                cartItems = previewCartItems,
+                selectedCustomer = previewCustomer,
                 initialSelectedChannel = SalesChannel.ONLINE,
                 onDismiss = {},
                 onProcessCheckout = { _, _, _ -> }
@@ -875,3 +1104,138 @@ fun CheckoutRemotePreview() {
         }
     }
 }
+
+@Preview(
+    name = "3. Checkout Sheet - With Accounts",
+    showBackground = true,
+    widthDp = 380,
+    heightDp = 750
+)
+@Composable
+fun CheckoutSheetAccountsPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CheckoutSheetContent(
+                cartItems = previewCartItems,
+                selectedCustomer = previewCustomer,
+                initialSelectedChannel = SalesChannel.WALK_IN,
+                accounts = previewAccounts,
+                onDismiss = {},
+                onProcessCheckout = { _, _, _ -> }
+            )
+        }
+    }
+}
+
+@Preview(
+    name = "4. Totals Line Rows",
+    showBackground = true,
+    widthDp = 360
+)
+@Composable
+fun TotalsLinePreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TotalsLine(
+                    label = "جمع فاکتور",
+                    amount = 420000L,
+                    currencyUnit = "تومان"
+                )
+                TotalsLine(
+                    label = "تخفیف ویژه",
+                    amount = 20000L,
+                    currencyUnit = "تومان",
+                    isDeduction = true
+                )
+                TotalsLine(
+                    label = "مالیات (۱۰٪)",
+                    amount = 40000L,
+                    currencyUnit = "تومان"
+                )
+                HorizontalDivider()
+                TotalsLine(
+                    label = "مبلغ قابل پرداخت",
+                    amount = 440000L,
+                    currencyUnit = "تومان",
+                    emphasize = true
+                )
+            }
+        }
+    }
+}
+
+@Preview(
+    name = "5. Payment Method Grid Cards",
+    showBackground = true,
+    widthDp = 360
+)
+@Composable
+fun PaymentMethodGridCardPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PaymentMethodGridCard(
+                        modifier = Modifier.weight(1f),
+                        method = PaymentMethod.CARD,
+                        icon = Icons.Rounded.CreditCard,
+                        selected = true,
+                        onClick = {}
+                    )
+                    PaymentMethodGridCard(
+                        modifier = Modifier.weight(1f),
+                        method = PaymentMethod.CASH,
+                        icon = Icons.Rounded.Money,
+                        selected = false,
+                        onClick = {}
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PaymentMethodGridCard(
+                        modifier = Modifier.weight(1f),
+                        method = PaymentMethod.CHEQUE,
+                        icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                        selected = false,
+                        onClick = {}
+                    )
+                    PaymentMethodGridCard(
+                        modifier = Modifier.weight(1f),
+                        method = PaymentMethod.MIXED,
+                        icon = Icons.Rounded.CreditCard,
+                        selected = false,
+                        onClick = {}
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Preview(
+    name = "6. Full Checkout Modal Container",
+    showBackground = true,
+    widthDp = 380,
+    heightDp = 750
+)
+@Composable
+fun CheckoutModalPreview() {
+    RestoTheme {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            CheckoutModal(
+                cartItems = previewCartItems,
+                selectedCustomer = previewCustomer,
+                accounts = previewAccounts,
+                onDismiss = {},
+                onProcessCheckout = { _, _, _ -> }
+            )
+        }
+    }
+}
+

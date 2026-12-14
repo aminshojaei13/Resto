@@ -40,7 +40,9 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -110,7 +112,12 @@ fun BankAccountsScreen(
     modifier: Modifier = Modifier,
     viewModel: BankAccountsViewModel,
     currencyUnit: String = "تومان",
+    showStorageBackupNotice: Boolean = false,
+    onDismissStorageBackupNotice: () -> Unit = {},
+    onOpenSettingsForBackup: () -> Unit = {},
     onNavigateToCheques: () -> Unit = {},
+    onNavigateToCredits: () -> Unit = {},
+    onNavigateToBankSms: () -> Unit = {},
     onBackClick: () -> Unit = {}
 ) {
     val accounts by viewModel.accounts.collectAsState()
@@ -126,7 +133,12 @@ fun BankAccountsScreen(
         isSaving = isSaving,
         snackbarMessage = snackbarMessage,
         currencyUnit = currencyUnit,
+        showStorageBackupNotice = showStorageBackupNotice,
+        onDismissStorageBackupNotice = onDismissStorageBackupNotice,
+        onOpenSettingsForBackup = onOpenSettingsForBackup,
         onNavigateToCheques = onNavigateToCheques,
+        onNavigateToCredits = onNavigateToCredits,
+        onNavigateToBankSms = onNavigateToBankSms,
         onBackClick = onBackClick,
         onClearSnackbarMessage = viewModel::clearSnackbarMessage,
         onShowMessage = viewModel::showMessage,
@@ -147,7 +159,12 @@ fun BankAccountsScreenContent(
     isSaving: Boolean,
     snackbarMessage: String?,
     currencyUnit: String = "تومان",
+    showStorageBackupNotice: Boolean = false,
+    onDismissStorageBackupNotice: () -> Unit = {},
+    onOpenSettingsForBackup: () -> Unit = {},
     onNavigateToCheques: () -> Unit = {},
+    onNavigateToCredits: () -> Unit = {},
+    onNavigateToBankSms: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onClearSnackbarMessage: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
@@ -387,7 +404,15 @@ fun BankAccountsScreenContent(
         topBar = {
             RestoTopBar(
                 title = "‌مدیریت حساب‌ها",
-                onNavigationClick = onBackClick
+                onNavigationClick = onBackClick,
+                actions = {
+                    IconButton(onClick = onNavigateToBankSms) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sms,
+                            contentDescription = "پیامک‌های بانکی"
+                        )
+                    }
+                }
             )
         },
         floatingActionButton = {
@@ -408,6 +433,54 @@ fun BankAccountsScreenContent(
             contentPadding = PaddingValues(top = RestoSpacing.sm, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (showStorageBackupNotice) {
+                item {
+                    RestoCard(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "ذخیره کم‌حجم فیش‌ها و بکاپ تلگرامی",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "تصاویر فیش‌ها و چک‌ها با حفظ خوانایی ارقام با حداقل حجم فشرده می‌شوند. از بخش تنظیمات می‌توانید پوشه دلخواه ذخیره تصاویر را انتخاب کنید و فایل پشتیبان را برای تلگرام بفرستید.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RestoButton(
+                                    text = "تنظیم پوشه و بکاپ",
+                                    onClick = onOpenSettingsForBackup,
+                                    variant = RestoButtonVariant.Primary,
+                                    compact = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                RestoButton(
+                                    text = "متوجه شدم",
+                                    onClick = onDismissStorageBackupNotice,
+                                    variant = RestoButtonVariant.Text,
+                                    compact = true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Total Liquidity Hero Card
             item {
                 RestoCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
@@ -528,8 +601,16 @@ fun BankAccountsScreenContent(
                                 )
                                 RestoButton(
                                     modifier = Modifier.weight(1f),
-                                    text = "کارتابل چک و نسیه",
+                                    text = "چک‌ها",
                                     onClick = onNavigateToCheques,
+                                    variant = RestoButtonVariant.Outlined,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    compact = true
+                                )
+                                RestoButton(
+                                    modifier = Modifier.weight(1f),
+                                    text = "نسیه و اقساط",
+                                    onClick = onNavigateToCredits,
                                     variant = RestoButtonVariant.Outlined,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     compact = true
@@ -1209,6 +1290,7 @@ private fun AccountFormDialog(
     var isDefault by remember { mutableStateOf(initialAccount?.isDefault ?: false) }
     var note by remember { mutableStateOf(initialAccount?.note ?: "") }
 
+    val canSaveAccount = title.isNotBlank() || bankName.isNotBlank() || type == AccountType.CASH_BOX
     RestoDialog(
         modifier = Modifier
             .navigationBarsPadding()
@@ -1216,7 +1298,8 @@ private fun AccountFormDialog(
         title = if (initialAccount == null) "تعریف حساب بانکی / صندوق" else "ویرایش حساب",
         confirmText = "ذخیره حساب",
         confirmLoading = confirmLoading,
-        confirmEnabled = title.isNotBlank() || bankName.isNotBlank() || type == AccountType.CASH_BOX,
+        confirmEnabled = canSaveAccount,
+        errorMessage = if (!canSaveAccount) "عنوان حساب یا نام بانک را وارد کنید." else null,
         onConfirm = {
             onSubmit(
                 type,
@@ -1366,6 +1449,7 @@ private fun ManualAccountTxDialog(
         confirmText = "ثبت تراکنش",
         confirmLoading = confirmLoading,
         confirmEnabled = amountVal > 0L,
+        errorMessage = if (amountVal <= 0L) "مبلغ تراکنش را وارد کنید." else null,
         onConfirm = {
             onSubmit(direction, amountVal, method, partyName, ref, imgPath, occurredAt, note)
         },
@@ -1458,11 +1542,17 @@ private fun TransferBetweenAccountsDialog(
 
     val amountVal = PersianFormatter.parsePrice(amountText).toLong()
 
+    val transferErr = when {
+        fromId == toId -> "حساب مبدأ و مقصد باید متفاوت باشند."
+        amountVal <= 0L -> "مبلغ انتقال باید بیشتر از صفر باشد."
+        else -> null
+    }
     RestoDialog(
         title = "انتقال وجه بین حساب‌ها / صندوق",
         confirmText = "ثبت انتقال",
         confirmLoading = confirmLoading,
-        confirmEnabled = amountVal > 0L && fromId != toId,
+        confirmEnabled = transferErr == null,
+        errorMessage = transferErr,
         onConfirm = { onSubmit(fromId, toId, amountVal, ref, imgPath, occurredAt, note) },
         onDismissRequest = onDismiss
     ) {

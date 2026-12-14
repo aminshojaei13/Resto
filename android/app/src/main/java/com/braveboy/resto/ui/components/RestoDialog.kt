@@ -2,6 +2,7 @@ package com.braveboy.resto.ui.components
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,21 +12,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.braveboy.resto.ui.theme.RestoShapes
@@ -44,6 +54,7 @@ fun RestoDialog(
     confirmEnabled: Boolean = true,
     confirmLoading: Boolean = false,
     dismissText: String = "انصراف",
+    errorMessage: String? = null,
     stackButtons: Boolean = (confirmText.length + dismissText.length > 20),
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -62,6 +73,7 @@ fun RestoDialog(
                 confirmLoading = confirmLoading,
                 dismissText = dismissText,
                 onDismissRequest = onDismissRequest,
+                errorMessage = errorMessage,
                 stackButtons = stackButtons,
                 content = content
             )
@@ -104,6 +116,7 @@ fun RestoDialog(
                     confirmLoading = confirmLoading,
                     dismissText = dismissText,
                     onDismissRequest = onDismissRequest,
+                    errorMessage = errorMessage,
                     stackButtons = stackButtons,
                     content = content
                 )
@@ -122,6 +135,7 @@ private fun RestoDialogInnerContent(
     confirmLoading: Boolean,
     dismissText: String,
     onDismissRequest: () -> Unit,
+    errorMessage: String?,
     stackButtons: Boolean,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -145,6 +159,33 @@ private fun RestoDialogInnerContent(
                 .verticalScroll(rememberScrollState()),
             content = content
         )
+
+        if (!errorMessage.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(RestoSpacing.sm))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = errorMessage,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(RestoSpacing.md))
 
@@ -236,6 +277,7 @@ private fun RestoDialogInnerContentPreview() {
                 confirmLoading = false,
                 dismissText = "انصراف",
                 onDismissRequest = {},
+                errorMessage = null,
                 stackButtons = false,
                 content = {
                     Text(

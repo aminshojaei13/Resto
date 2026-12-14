@@ -1,8 +1,11 @@
 package com.braveboy.resto.data.model
 
 import com.braveboy.resto.domain.treasury.AccountType
+import com.braveboy.resto.domain.treasury.BankSmsAppliedTarget
+import com.braveboy.resto.domain.treasury.BankSmsStatus
 import com.braveboy.resto.domain.treasury.ChequeDirection
 import com.braveboy.resto.domain.treasury.ChequeStatus
+import com.braveboy.resto.domain.treasury.CreditGuaranteeType
 import com.braveboy.resto.domain.treasury.DebtDirection
 import com.braveboy.resto.domain.treasury.DebtStatus
 import com.braveboy.resto.domain.treasury.PartyType
@@ -76,6 +79,7 @@ data class Cheque(
     val refId: String? = null,
     val refNumber: String = "",
     val amount: Long,
+    val settledAmount: Long = 0L,
     val issueDate: Long = System.currentTimeMillis(),
     val dueDate: Long,
     val status: ChequeStatus = ChequeStatus.PENDING,
@@ -87,7 +91,9 @@ data class Cheque(
     val clearedTransactionId: String? = null,
     val note: String = "",
     val createdAt: Long = System.currentTimeMillis()
-)
+) {
+    val remainingAmount: Long get() = (amount - settledAmount).coerceAtLeast(0L)
+}
 
 data class CreditDebt(
     val id: String = UUID.randomUUID().toString(),
@@ -105,6 +111,9 @@ data class CreditDebt(
     val paidAmount: Long = 0L,
     val dueDate: Long,
     val status: DebtStatus = DebtStatus.OPEN,
+    val guaranteeType: CreditGuaranteeType = CreditGuaranteeType.NONE,
+    val guaranteeRef: String = "",
+    val guaranteeImagePath: String? = null,
     val note: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val settledAt: Long? = null
@@ -129,3 +138,31 @@ data class TreasuryOverview(
 ) {
     val totalAlertsCount: Int get() = overdueChequesCount + dueSoonChequesCount + overdueDebtsCount + dueSoonDebtsCount
 }
+
+data class BankSmsRecord(
+    val id: String = UUID.randomUUID().toString(),
+    val orgId: String,
+    val sender: String,
+    val rawBody: String,
+    val messageHash: String,
+    val receivedAt: Long,
+    val bankName: String = "",
+    val direction: TransactionDirection,
+    val amountToman: Long,
+    val originalAmountRaw: Long = amountToman,
+    val rawUnit: String = "RIAL",
+    val method: TransactionMethod = TransactionMethod.CARD_TO_CARD,
+    val cardLast4: String = "",
+    val accountFragment: String = "",
+    val refNumber: String = "",
+    val balanceAfter: Long? = null,
+    val isChequeHint: Boolean = false,
+    val chequeNumber: String = "",
+    val counterpartyHint: String = "",
+    val matchedAccountId: String? = null,
+    val status: BankSmsStatus = BankSmsStatus.PENDING,
+    val appliedTargetType: BankSmsAppliedTarget? = null,
+    val appliedTargetId: String? = null,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)

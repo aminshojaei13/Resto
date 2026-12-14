@@ -17,15 +17,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.DropdownMenuItem
@@ -41,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,19 +50,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import com.braveboy.resto.data.model.FinancialAccount
 import com.braveboy.resto.data.model.FinancialAccountWithBalance
 import com.braveboy.resto.domain.treasury.AccountType
 import com.braveboy.resto.domain.treasury.ChequeInput
+import com.braveboy.resto.domain.treasury.CreditGuaranteeType
 import com.braveboy.resto.domain.treasury.CreditInstallmentInput
 import com.braveboy.resto.domain.treasury.ImmediatePaymentInput
 import com.braveboy.resto.domain.treasury.PaymentSplitPlan
@@ -79,6 +84,19 @@ enum class SettlementMode(val titleFa: String) {
     CHEQUE("چک"),
     CREDIT("نسیه / اقساط"),
     MIXED("پرداخت ترکیبی")
+}
+
+private fun parseDigitsInt(raw: String): Int? {
+    val ascii = buildString {
+        for (ch in raw) {
+            when (ch) {
+                in '0'..'9' -> append(ch)
+                in '۰'..'۹' -> append(('0' + (ch - '۰')))
+                in '٠'..'٩' -> append(('0' + (ch - '٠')))
+            }
+        }
+    }
+    return ascii.toIntOrNull()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,6 +123,7 @@ fun AccountPickerDropdown(
             val bal = PersianFormatter.formatTomans(selected.currentBalance.toDouble())
             "${selected.account.title} ($bal تومان)"
         }
+
         allowUnassigned -> unassignedLabel
         filtered.isEmpty() -> "حسابی تعریف نشده"
         else -> "انتخاب حساب..."
@@ -279,7 +298,11 @@ fun ReceiptAttachmentRow(
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp)
+                    )
                     .clickable { imagePicker.launch("image/*") }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -432,6 +455,29 @@ fun PaymentSplitEditor(
     var firstDueMillis by remember {
         mutableStateOf(System.currentTimeMillis() + 30L * TreasuryMath.DAY_MILLIS)
     }
+    var creditGuaranteeType by remember {
+        mutableStateOf(
+            plan.creditInstallments.firstOrNull()?.guaranteeType ?: CreditGuaranteeType.NONE
+        )
+    }
+    var creditGuaranteeRef by remember {
+        mutableStateOf(plan.creditInstallments.firstOrNull()?.guaranteeRef.orEmpty())
+    }
+    var creditGuaranteeImagePath by remember {
+        mutableStateOf(plan.creditInstallments.firstOrNull()?.guaranteeImagePath)
+    }
+
+    fun List<CreditInstallmentInput>.withGuarantee(
+        gType: CreditGuaranteeType = creditGuaranteeType,
+        gRef: String = creditGuaranteeRef,
+        gImg: String? = creditGuaranteeImagePath
+    ): List<CreditInstallmentInput> = map {
+        it.copy(
+            guaranteeType = gType,
+            guaranteeRef = if (gType == CreditGuaranteeType.NONE) "" else gRef.trim(),
+            guaranteeImagePath = if (gType == CreditGuaranteeType.NONE) null else gImg
+        )
+    }
 
     fun syncImmediateIntoPlan(
         newAmount: Long = PersianFormatter.parsePrice(immediateAmountText).toLong(),
@@ -454,6 +500,51 @@ fun PaymentSplitEditor(
             emptyList()
         }
         onPlanChange(plan.copy(immediatePayments = list))
+    }
+
+    // وقتی جمع کل فاکتور یا حساب پیش‌فرض تغییر می‌کند، برنامه پرداخت با حالت فعال همگام بماند.
+    LaunchedEffect(totalAmount, defaultAccount?.account?.id, mode) {
+        if (totalAmount <= 0L) {
+            if (!plan.isEmpty) onPlanChange(PaymentSplitPlan())
+            return@LaunchedEffect
+        }
+        when (mode) {
+            SettlementMode.IMMEDIATE -> {
+                val accId = immediateAccountId.ifBlank { defaultAccount?.account?.id.orEmpty() }
+                if (accId != immediateAccountId) immediateAccountId = accId
+                val amtStr = totalAmount.toString()
+                if (immediateAmountText != amtStr) immediateAmountText = amtStr
+                if (accId.isNotBlank() &&
+                    (plan.immediateTotal != totalAmount || plan.cheques.isNotEmpty() || plan.creditInstallments.isNotEmpty())
+                ) {
+                    onPlanChange(
+                        PaymentSplitPlan(
+                            immediatePayments = listOf(
+                                ImmediatePaymentInput(
+                                    accountId = accId,
+                                    method = immediateMethod,
+                                    amount = totalAmount,
+                                    receiptRefNumber = immediateRef,
+                                    receiptImagePath = immediateImg
+                                )
+                            )
+                        )
+                    )
+                }
+            }
+            SettlementMode.CREDIT -> {
+                if (plan.creditTotal != totalAmount || plan.immediatePayments.isNotEmpty() || plan.cheques.isNotEmpty()) {
+                    val cnt = parseDigitsInt(installmentCountText)?.coerceIn(1, 24) ?: 1
+                    val generated = TreasuryMath.generateMonthlyInstallments(
+                        totalAmount = totalAmount,
+                        count = cnt,
+                        firstDueDateMillis = firstDueMillis
+                    ).withGuarantee()
+                    onPlanChange(PaymentSplitPlan(creditInstallments = generated))
+                }
+            }
+            SettlementMode.CHEQUE, SettlementMode.MIXED -> Unit
+        }
     }
 
     if (showAddChequeDialog) {
@@ -506,8 +597,10 @@ fun PaymentSplitEditor(
                                     onModeChange(item)
                                     when (item) {
                                         SettlementMode.IMMEDIATE -> {
-                                            immediateAmountText = if (totalAmount > 0L) totalAmount.toString() else ""
-                                            val accId = immediateAccountId.ifBlank { defaultAccount?.account?.id.orEmpty() }
+                                            immediateAmountText =
+                                                if (totalAmount > 0L) totalAmount.toString() else ""
+                                            val accId =
+                                                immediateAccountId.ifBlank { defaultAccount?.account?.id.orEmpty() }
                                             immediateAccountId = accId
                                             val list = if (totalAmount > 0L && accId.isNotBlank()) {
                                                 listOf(
@@ -522,19 +615,23 @@ fun PaymentSplitEditor(
                                             } else emptyList()
                                             onPlanChange(PaymentSplitPlan(immediatePayments = list))
                                         }
+
                                         SettlementMode.CHEQUE -> {
                                             immediateAmountText = ""
                                             onPlanChange(PaymentSplitPlan(cheques = plan.cheques))
                                         }
+
                                         SettlementMode.CREDIT -> {
                                             immediateAmountText = ""
                                             val debts = TreasuryMath.generateMonthlyInstallments(
                                                 totalAmount = totalAmount,
-                                                count = installmentCountText.toIntOrNull()?.coerceIn(1, 24) ?: 1,
+                                                count = parseDigitsInt(installmentCountText)
+                                                    ?.coerceIn(1, 24) ?: 1,
                                                 firstDueDateMillis = firstDueMillis
-                                            )
+                                            ).withGuarantee()
                                             onPlanChange(PaymentSplitPlan(creditInstallments = debts))
                                         }
+
                                         SettlementMode.MIXED -> {
                                             // Keep existing plan and allow adding parts
                                         }
@@ -564,7 +661,11 @@ fun PaymentSplitEditor(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp)
+                    )
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -574,6 +675,13 @@ fun PaymentSplitEditor(
                     fontWeight = FontWeight.Bold
                 )
 
+                if (accounts.isEmpty()) {
+                    Text(
+                        text = "هنوز حساب بانکی یا صندوقی تعریف نشده است. برای پرداخت فوری ابتدا از بخش «حساب‌ها و نقدینگی» یک حساب یا صندوق اضافه کنید، یا از حالت «نسیه / اقساط» استفاده نمایید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 AccountPickerDropdown(
                     accounts = accounts,
                     selectedAccountId = immediateAccountId,
@@ -604,9 +712,10 @@ fun PaymentSplitEditor(
                             onClick = {
                                 immediateMethod = m
                                 if (m == TransactionMethod.CASH) {
-                                    accounts.firstOrNull { it.account.type == AccountType.CASH_BOX }?.let {
-                                        immediateAccountId = it.account.id
-                                    }
+                                    accounts.firstOrNull { it.account.type == AccountType.CASH_BOX }
+                                        ?.let {
+                                            immediateAccountId = it.account.id
+                                        }
                                 }
                                 syncImmediateIntoPlan(newMethod = m)
                             },
@@ -625,7 +734,7 @@ fun PaymentSplitEditor(
                             syncImmediateIntoPlan(newAmount = amt)
                         },
                         visualTransformation = ThousandsSeparatorVisualTransformation(true),
-                        label = "مبلغ پرداختی الان ($currencyUnit)",
+                        label = "مبلغ پرداختی($currencyUnit)",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         placeholder = "۰"
                     )
@@ -657,7 +766,11 @@ fun PaymentSplitEditor(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp)
+                    )
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -687,7 +800,8 @@ fun PaymentSplitEditor(
                     )
                 } else {
                     plan.cheques.forEachIndexed { idx, c ->
-                        val bankTitle = accounts.find { it.account.id == c.bankAccountId }?.account?.title
+                        val bankTitle =
+                            accounts.find { it.account.id == c.bankAccountId }?.account?.title
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -699,7 +813,11 @@ fun PaymentSplitEditor(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "چک ${PersianFormatter.toPersianDigits(c.chequeNumber)} · ${PersianFormatter.formatTomans(c.amount.toDouble())} $currencyUnit",
+                                    text = "چک ${PersianFormatter.toPersianDigits(c.chequeNumber)} · ${
+                                        PersianFormatter.formatTomans(
+                                            c.amount.toDouble()
+                                        )
+                                    } $currencyUnit",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
@@ -739,17 +857,22 @@ fun PaymentSplitEditor(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(12.dp)
+                    )
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "بخش نسیه و اقساط با تاریخ سررسید",
+                    text = "نسیه / اقساط",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
 
-                val remainingForCredit = (totalAmount - plan.immediateTotal - plan.chequesTotal).coerceAtLeast(0L)
+                val remainingForCredit =
+                    (totalAmount - plan.immediateTotal - plan.chequesTotal).coerceAtLeast(0L)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -759,8 +882,17 @@ fun PaymentSplitEditor(
                     RestoTextField(
                         value = installmentCountText,
                         onValueChange = { raw ->
-                            val clean = raw.filter { it.isDigit() || it in '۰'..'۹' }
+                            val clean = raw.filter { it.isDigit() || it in '۰'..'۹' || it in '٠'..'٩' }
                             installmentCountText = clean
+                            val cnt = parseDigitsInt(clean)?.coerceIn(1, 24) ?: 1
+                            if (remainingForCredit > 0L) {
+                                val generated = TreasuryMath.generateMonthlyInstallments(
+                                    totalAmount = remainingForCredit,
+                                    count = cnt,
+                                    firstDueDateMillis = firstDueMillis
+                                ).withGuarantee()
+                                onPlanChange(plan.copy(creditInstallments = generated))
+                            }
                         },
                         label = "تعداد قسط",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -771,17 +903,131 @@ fun PaymentSplitEditor(
                         selectedMillis = firstDueMillis,
                         onDateSelected = { millis ->
                             firstDueMillis = millis
-                            val cnt = installmentCountText.toIntOrNull()?.coerceIn(1, 24) ?: 1
+                            val cnt = parseDigitsInt(installmentCountText)?.coerceIn(1, 24) ?: 1
                             if (remainingForCredit > 0L) {
                                 val generated = TreasuryMath.generateMonthlyInstallments(
                                     totalAmount = remainingForCredit,
                                     count = cnt,
                                     firstDueDateMillis = millis
-                                )
+                                ).withGuarantee()
                                 onPlanChange(plan.copy(creditInstallments = generated))
                             }
                         },
                         modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // مدرک یا ضمانت اختیاری نسیه
+                Text(
+                    text = "مدرک یا ضمانت نسیه (اختیاری):",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        modifier = Modifier.size(14.dp),
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = "",
+                        tint = RestoTheme.colors.warning
+                    )
+                    Text(
+                        text = "ثبت رسید، سفته یا چک ضمانتی در نسیه کاملاً اختیاری است و بدون مدرک هم قابل ثبت است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CreditGuaranteeType.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            pair.forEach { gType ->
+                                FilterChip(
+                                    modifier = Modifier.weight(1f),
+                                    selected = creditGuaranteeType == gType,
+                                    onClick = {
+                                        creditGuaranteeType = gType
+                                        if (gType == CreditGuaranteeType.NONE) {
+                                            creditGuaranteeRef = ""
+                                            creditGuaranteeImagePath = null
+                                        }
+                                        if (plan.creditInstallments.isNotEmpty()) {
+                                            onPlanChange(
+                                                plan.copy(
+                                                    creditInstallments = plan.creditInstallments.withGuarantee(
+                                                        gType = gType,
+                                                        gRef = creditGuaranteeRef,
+                                                        gImg = creditGuaranteeImagePath
+                                                    )
+                                                )
+                                            )
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            text = gType.titleFa,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (creditGuaranteeType != CreditGuaranteeType.NONE) {
+                    ReceiptAttachmentRow(
+                        receiptRefNumber = creditGuaranteeRef,
+                        onRefChange = { refVal ->
+                            creditGuaranteeRef = refVal
+                            if (plan.creditInstallments.isNotEmpty()) {
+                                onPlanChange(
+                                    plan.copy(
+                                        creditInstallments = plan.creditInstallments.withGuarantee(
+                                            gRef = refVal
+                                        )
+                                    )
+                                )
+                            }
+                        },
+                        receiptImagePath = creditGuaranteeImagePath,
+                        onImageSaved = { img ->
+                            creditGuaranteeImagePath = img
+                            if (plan.creditInstallments.isNotEmpty()) {
+                                onPlanChange(
+                                    plan.copy(
+                                        creditInstallments = plan.creditInstallments.withGuarantee(
+                                            gImg = img
+                                        )
+                                    )
+                                )
+                            }
+                        },
+                        onClearImage = {
+                            creditGuaranteeImagePath = null
+                            if (plan.creditInstallments.isNotEmpty()) {
+                                onPlanChange(
+                                    plan.copy(
+                                        creditInstallments = plan.creditInstallments.withGuarantee(
+                                            gImg = null
+                                        )
+                                    )
+                                )
+                            }
+                        },
+                        refLabel = "شماره / توضیح ${creditGuaranteeType.titleFa} (اختیاری)",
+                        imageFolder = "debts"
                     )
                 }
 
@@ -792,12 +1038,12 @@ fun PaymentSplitEditor(
                         "تمام مبلغ با نقد/چک پوشش داده شد"
                     },
                     onClick = {
-                        val cnt = installmentCountText.toIntOrNull()?.coerceIn(1, 24) ?: 1
+                        val cnt = parseDigitsInt(installmentCountText)?.coerceIn(1, 24) ?: 1
                         val generated = TreasuryMath.generateMonthlyInstallments(
                             totalAmount = remainingForCredit,
                             count = cnt,
                             firstDueDateMillis = firstDueMillis
-                        )
+                        ).withGuarantee()
                         onPlanChange(plan.copy(creditInstallments = generated))
                     },
                     enabled = remainingForCredit > 0L,
@@ -854,7 +1100,13 @@ fun PaymentSplitEditor(
         if (totalAmount > 0L) {
             val allocated = plan.grandAllocated
             val diff = totalAmount - allocated
-            val isBalanced = diff == 0L || (allowPartialAllocation && allocated in 1L..totalAmount)
+            val validationError = TreasuryMath.validatePaymentSplit(
+                totalAmount = totalAmount,
+                plan = plan,
+                isPayableCheque = isPayable,
+                requireExactMatch = !allowPartialAllocation
+            )
+            val isBalanced = validationError == null && (diff == 0L || (allowPartialAllocation && allocated in 1L..totalAmount))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -901,12 +1153,24 @@ fun PaymentSplitEditor(
                             color = MaterialTheme.colorScheme.error
                         )
                         Text(
-                            text = "${PersianFormatter.formatTomans(kotlin.math.abs(diff).toDouble())} $currencyUnit",
+                            text = "${
+                                PersianFormatter.formatTomans(
+                                    kotlin.math.abs(diff).toDouble()
+                                )
+                            } $currencyUnit",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.error
                         )
                     }
+                }
+                if (validationError != null) {
+                    Text(
+                        text = validationError,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         }
@@ -936,11 +1200,18 @@ fun AddChequeMiniDialog(
     val amountVal = PersianFormatter.parsePrice(amountText).toLong()
     val hasValidBank = !isPayable || !selectedBankId.isNullOrBlank()
     val canSubmit = chequeNumber.isNotBlank() && amountVal > 0L && hasValidBank
+    val chequeValidationMsg = when {
+        chequeNumber.isBlank() -> "شماره چک را وارد کنید."
+        amountVal <= 0L -> "مبلغ چک باید بیشتر از صفر باشد."
+        !hasValidBank -> "برای چک پرداختی، حساب بانکی صادرکننده را انتخاب کنید."
+        else -> null
+    }
 
     RestoDialog(
         title = if (isPayable) "ثبت چک پرداختی" else "ثبت چک دریافتی",
         confirmText = "افزودن چک",
         confirmEnabled = canSubmit,
+        errorMessage = chequeValidationMsg,
         onConfirm = {
             onAdd(
                 ChequeInput(
@@ -968,7 +1239,9 @@ fun AddChequeMiniDialog(
 
             RestoTextField(
                 value = sayadId,
-                onValueChange = { sayadId = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }.take(16) },
+                onValueChange = {
+                    sayadId = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }.take(16)
+                },
                 label = "شناسه صیاد (۱۶ رقم - اختیاری)",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
@@ -1024,3 +1297,127 @@ fun AddChequeMiniDialog(
         }
     }
 }
+
+private val samplePreviewAccounts = listOf(
+    FinancialAccountWithBalance(
+        account = FinancialAccount(
+            id = "acc_1",
+            orgId = "org_1",
+            storeId = "store_1",
+            type = AccountType.BANK,
+            title = "بانک ملت - حساب جاری",
+            bankName = "ملت",
+            isDefault = true
+        ),
+        currentBalance = 45000000L,
+        totalInflow = 50000000L,
+        totalOutflow = 5000000L
+    ),
+    FinancialAccountWithBalance(
+        account = FinancialAccount(
+            id = "acc_2",
+            orgId = "org_1",
+            storeId = "store_1",
+            type = AccountType.CASH_BOX,
+            title = "صندوق اصلی فروشگاه",
+            bankName = "",
+            isDefault = false
+        ),
+        currentBalance = 12500000L,
+        totalInflow = 15000000L,
+        totalOutflow = 2500000L
+    )
+)
+
+@Preview(name = "Account Picker Dropdown Preview", showBackground = true)
+@Composable
+private fun AccountPickerDropdownPreview() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            AccountPickerDropdown(
+                accounts = samplePreviewAccounts,
+                selectedAccountId = "acc_1",
+                onSelect = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Shamsi Date Picker Field Preview", showBackground = true)
+@Composable
+private fun ShamsiDatePickerFieldPreview() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ShamsiDatePickerField(
+                label = "تاریخ سررسید (شمسی)",
+                selectedMillis = System.currentTimeMillis(),
+                onDateSelected = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Receipt Attachment Row Preview", showBackground = true)
+@Composable
+private fun ReceiptAttachmentRowPreview() {
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ReceiptAttachmentRow(
+                receiptRefNumber = "۱۲۳۴۵۶",
+                onRefChange = {},
+                receiptImagePath = null,
+                onImageSaved = {},
+                onClearImage = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Receipt Image Viewer Dialog Preview", showBackground = true)
+@Composable
+private fun ReceiptImageViewerDialogPreview() {
+    RestoTheme {
+        ReceiptImageViewerDialog(
+            imagePath = "",
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(name = "Payment Split Editor Preview", showBackground = true)
+@Composable
+private fun PaymentSplitEditorPreview() {
+    var mode by remember { mutableStateOf(SettlementMode.MIXED) }
+    var plan by remember { mutableStateOf(PaymentSplitPlan()) }
+    RestoTheme {
+        Box(modifier = Modifier.padding(16.dp)) {
+            PaymentSplitEditor(
+                totalAmount = 5000000L,
+                accounts = samplePreviewAccounts,
+                isPayable = true,
+                currencyUnit = "تومان",
+                mode = mode,
+                onModeChange = { mode = it },
+                plan = plan,
+                onPlanChange = { plan = it }
+            )
+        }
+    }
+}
+
+@Preview(name = "Add Cheque Mini Dialog Preview", showBackground = true)
+@Composable
+private fun AddChequeMiniDialogPreview() {
+    RestoTheme {
+        AddChequeMiniDialog(
+            isPayable = true,
+            accounts = samplePreviewAccounts,
+            defaultBankId = "acc_1",
+            suggestedAmount = 2500000L,
+            currencyUnit = "تومان",
+            onDismiss = {},
+            onAdd = {}
+        )
+    }
+}
+

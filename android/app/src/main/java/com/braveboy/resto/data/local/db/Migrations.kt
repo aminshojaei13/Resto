@@ -25,6 +25,54 @@ object RestoMigrations {
         }
     }
 
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            addColumnIfMissing(db, "cheques", "settledAmount", "INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS `bank_sms_records` (
+                    `id` TEXT NOT NULL,
+                    `orgId` TEXT NOT NULL,
+                    `sender` TEXT NOT NULL,
+                    `rawBody` TEXT NOT NULL,
+                    `messageHash` TEXT NOT NULL,
+                    `receivedAt` INTEGER NOT NULL,
+                    `bankName` TEXT NOT NULL DEFAULT '',
+                    `direction` TEXT NOT NULL,
+                    `amountToman` INTEGER NOT NULL,
+                    `originalAmountRaw` INTEGER NOT NULL DEFAULT 0,
+                    `rawUnit` TEXT NOT NULL DEFAULT 'RIAL',
+                    `method` TEXT NOT NULL DEFAULT 'CARD_TO_CARD',
+                    `cardLast4` TEXT NOT NULL DEFAULT '',
+                    `accountFragment` TEXT NOT NULL DEFAULT '',
+                    `refNumber` TEXT NOT NULL DEFAULT '',
+                    `balanceAfter` INTEGER,
+                    `isChequeHint` INTEGER NOT NULL DEFAULT 0,
+                    `chequeNumber` TEXT NOT NULL DEFAULT '',
+                    `counterpartyHint` TEXT NOT NULL DEFAULT '',
+                    `matchedAccountId` TEXT,
+                    `status` TEXT NOT NULL DEFAULT 'PENDING',
+                    `appliedTargetType` TEXT,
+                    `appliedTargetId` TEXT,
+                    `note` TEXT NOT NULL DEFAULT '',
+                    `createdAt` INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(`id`)
+                )"""
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_bank_sms_records_orgId` ON `bank_sms_records` (`orgId`)")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_bank_sms_records_orgId_messageHash` ON `bank_sms_records` (`orgId`, `messageHash`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_bank_sms_records_status` ON `bank_sms_records` (`status`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_bank_sms_records_receivedAt` ON `bank_sms_records` (`receivedAt`)")
+        }
+    }
+
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            addColumnIfMissing(db, "credit_debts", "guaranteeType", "TEXT NOT NULL DEFAULT 'NONE'")
+            addColumnIfMissing(db, "credit_debts", "guaranteeRef", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(db, "credit_debts", "guaranteeImagePath", "TEXT")
+        }
+    }
+
     private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean {
         db.query("PRAGMA table_info(`$table`)").use { cursor ->
             val nameIdx = cursor.getColumnIndex("name")

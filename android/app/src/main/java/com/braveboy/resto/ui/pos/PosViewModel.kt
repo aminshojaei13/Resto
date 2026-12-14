@@ -84,6 +84,9 @@ class PosViewModel(
     private val _checkoutBlockedReason = MutableStateFlow<String?>(null)
     val checkoutBlockedReason: StateFlow<String?> = _checkoutBlockedReason.asStateFlow()
 
+    private val _checkoutErrorMessage = MutableStateFlow<String?>(null)
+    val checkoutErrorMessage: StateFlow<String?> = _checkoutErrorMessage.asStateFlow()
+
     private val _lastSale = MutableStateFlow<SaleResult.Success?>(null)
     val lastSale: StateFlow<SaleResult.Success?> = _lastSale.asStateFlow()
 
@@ -118,6 +121,12 @@ class PosViewModel(
                                 _customInvoiceNumber.value = count.toString()
                             }
                         } catch (_: Exception) {}
+                    }
+
+                    viewModelScope.launch {
+                        runCatching {
+                            treasuryRepository?.ensureDefaultCashBox(state.activeOrgId, state.activeStoreId)
+                        }
                     }
 
                     viewModelScope.launch {
@@ -560,10 +569,12 @@ class PosViewModel(
 
     fun selectCustomer(customer: Customer?) {
         _selectedCustomer.value = customer
+        _checkoutErrorMessage.value = null
     }
 
     fun openCheckoutModal() {
         if (cartItems.value.isNotEmpty()) {
+            _checkoutErrorMessage.value = null
             _isCheckoutModalOpen.value = true
         } else {
             _snackbarMessage.value = "سبد خرید خالی است"
@@ -571,7 +582,12 @@ class PosViewModel(
     }
 
     fun closeCheckoutModal() {
+        _checkoutErrorMessage.value = null
         _isCheckoutModalOpen.value = false
+    }
+
+    fun clearCheckoutError() {
+        _checkoutErrorMessage.value = null
     }
 
     fun openBarcodeScanner() {
@@ -623,10 +639,16 @@ class PosViewModel(
     ) {
         viewModelScope.launch {
             _isCheckingOut.value = true
+            _checkoutErrorMessage.value = null
             try {
                 val state = tenantState.value
                 val items = cartItems.value
-                if (items.isEmpty()) return@launch
+                if (items.isEmpty()) {
+                    val msg = "سبد خرید خالی است"
+                    _checkoutErrorMessage.value = msg
+                    _snackbarMessage.value = msg
+                    return@launch
+                }
 
                 val totalToman = salePreview.value?.totals?.total ?: MoneyAdapter.toLong(items.sumOf { it.total })
                 if (!plan.isEmpty) {
@@ -637,6 +659,7 @@ class PosViewModel(
                         requireExactMatch = true
                     )
                     if (err != null) {
+                        _checkoutErrorMessage.value = err
                         _snackbarMessage.value = err
                         return@launch
                     }
@@ -644,13 +667,19 @@ class PosViewModel(
 
                 val effectiveCustomer = selectedCustomer.value ?: run {
                     val customName = customGuestName.value.trim()
-                    val guestName = customName.ifBlank { channel.defaultCustomerNameFa }
-                    Customer(orgId = state.activeOrgId, name = guestName)
+                    if (customName.isNotBlank()) {
+                        allCustomers.value.firstOrNull { it.name.trim().equals(customName, ignoreCase = true) }
+                            ?: Customer(orgId = state.activeOrgId, name = customName)
+                    } else {
+                        Customer(orgId = state.activeOrgId, name = channel.defaultCustomerNameFa)
+                    }
                 }
 
                 val needsNamedCustomer = plan.cheques.isNotEmpty() || plan.creditInstallments.isNotEmpty()
-                if (needsNamedCustomer && effectiveCustomer.name == channel.defaultCustomerNameFa) {
-                    _snackbarMessage.value = "برای فروش نسیه یا چکی، نام مشتری را وارد یا انتخاب کنید"
+                if (needsNamedCustomer && (effectiveCustomer.name.isBlank() || effectiveCustomer.name == channel.defaultCustomerNameFa)) {
+                    val msg = "برای فروش نسیه یا چکی، نام مشتری را وارد یا انتخاب کنید"
+                    _checkoutErrorMessage.value = msg
+                    _snackbarMessage.value = msg
                     return@launch
                 }
 
@@ -684,10 +713,12 @@ class PosViewModel(
                 )
                 when (val result = saleService.sale(req)) {
                     is SaleResult.Rejected -> {
+                        _checkoutErrorMessage.value = result.message
                         _snackbarMessage.value = result.message
                         return@launch
                     }
                     is SaleResult.Failed -> {
+                        _checkoutErrorMessage.value = result.message
                         _snackbarMessage.value = result.message
                         return@launch
                     }
@@ -730,6 +761,7 @@ class PosViewModel(
                         }
 
                         _lastCompletedOrder.value = order
+                        _checkoutErrorMessage.value = null
                         _isCheckoutModalOpen.value = false
                         _selectedCustomer.value = null
                         _customGuestName.value = ""
@@ -739,7 +771,9 @@ class PosViewModel(
                     }
                 }
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در تسویه حساب: ${e.localizedMessage}"
+                val msg = "خطا در تسویه حساب: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+                _checkoutErrorMessage.value = msg
+                _snackbarMessage.value = msg
             } finally {
                 _isCheckingOut.value = false
             }

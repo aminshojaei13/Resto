@@ -108,6 +108,12 @@ class PurchasesViewModel(
                         } catch (_: Exception) {
                         }
                     }
+
+                    viewModelScope.launch {
+                        runCatching {
+                            treasuryRepository?.ensureDefaultCashBox(state.activeOrgId, state.activeStoreId)
+                        }
+                    }
                 } else {
                     _isLoading.value = false
                 }
@@ -151,12 +157,21 @@ class PurchasesViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    private val _dialogErrorMessage = MutableStateFlow<String?>(null)
+    val dialogErrorMessage: StateFlow<String?> = _dialogErrorMessage.asStateFlow()
+
     fun openCreatePurchaseDialog() {
+        _dialogErrorMessage.value = null
         _isCreatePurchaseDialogOpen.value = true
     }
 
     fun closeCreatePurchaseDialog() {
+        _dialogErrorMessage.value = null
         _isCreatePurchaseDialogOpen.value = false
+    }
+
+    fun clearDialogError() {
+        _dialogErrorMessage.value = null
     }
 
     fun selectPurchaseDetail(purchase: Purchase?) {
@@ -193,11 +208,18 @@ class PurchasesViewModel(
     ) {
         viewModelScope.launch {
             _isSaving.value = true
+            _dialogErrorMessage.value = null
             try {
                 val state = tenantState.value
                 val finalSupplierName = supplierName.ifBlank { "فروشنده بی‌نام" }
                 val targetWarehouseId = warehouseId.ifBlank { state.activeWarehouseId }
                 val totalToman = MoneyAdapter.toLong(items.sumOf { it.totalCost })
+                if (items.isEmpty() || totalToman <= 0L) {
+                    val msg = "کالا، تعداد و مبلغ خرید معتبر وارد کنید"
+                    _dialogErrorMessage.value = msg
+                    _snackbarMessage.value = msg
+                    return@launch
+                }
 
                 if (!plan.isEmpty) {
                     val err = TreasuryMath.validatePaymentSplit(
@@ -207,6 +229,7 @@ class PurchasesViewModel(
                         requireExactMatch = true
                     )
                     if (err != null) {
+                        _dialogErrorMessage.value = err
                         _snackbarMessage.value = err
                         return@launch
                     }
@@ -251,11 +274,14 @@ class PurchasesViewModel(
                     )
                 }
 
+                _dialogErrorMessage.value = null
                 _snackbarMessage.value =
                     "فاکتور خرید ثبت شد (در انتظار تایید ورود و تحویل کالا به انبار)"
                 _isCreatePurchaseDialogOpen.value = false
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت فاکتور خرید: ${e.localizedMessage}"
+                val msg = "خطا در ثبت فاکتور خرید: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+                _dialogErrorMessage.value = msg
+                _snackbarMessage.value = msg
             } finally {
                 _isSaving.value = false
             }
@@ -278,7 +304,9 @@ class PurchasesViewModel(
                 _snackbarMessage.value = "پرداخت / چک بابت فاکتور خرید ثبت شد"
                 _selectedPurchaseDetail.value = null
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت پرداخت: ${e.localizedMessage}"
+                val msg = "خطا در ثبت پرداخت: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+                _dialogErrorMessage.value = msg
+                _snackbarMessage.value = msg
             } finally {
                 _isSaving.value = false
             }
@@ -299,7 +327,9 @@ class PurchasesViewModel(
                 _snackbarMessage.value = "چک مشتری بابت فاکتور ${purchase.purchaseNumber} خرج شد"
                 _selectedPurchaseDetail.value = null
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در خرج کردن چک: ${e.localizedMessage}"
+                val msg = "خطا در خرج کردن چک: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
+                _dialogErrorMessage.value = msg
+                _snackbarMessage.value = msg
             } finally {
                 _isSaving.value = false
             }
@@ -329,7 +359,7 @@ class PurchasesViewModel(
                 _lastCreatedSupplier.value = newSupplier
                 _snackbarMessage.value = "فروشنده '${newSupplier.name}' ثبت و انتخاب شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت فروشنده: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ثبت فروشنده: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -370,7 +400,7 @@ class PurchasesViewModel(
                 _lastCreatedProduct.value = newProduct
                 _snackbarMessage.value = "کالای '${newProduct.name}' تعریف و انتخاب شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در تعریف کالا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در تعریف کالا: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -398,7 +428,7 @@ class PurchasesViewModel(
                     }
                 }
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در تحویل کالا: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در تحویل کالا: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -428,7 +458,7 @@ class PurchasesViewModel(
                     }
                 }
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در رد تأمین: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در رد تأمین: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -458,7 +488,7 @@ class PurchasesViewModel(
                     }
                 }
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در حذف تأمین: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در حذف تأمین: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -473,7 +503,7 @@ class PurchasesViewModel(
                 _snackbarMessage.value = "پرداخت به تأمین‌کننده ثبت شد!"
                 _selectedPurchaseDetail.value = null
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت پرداخت: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ثبت پرداخت: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }

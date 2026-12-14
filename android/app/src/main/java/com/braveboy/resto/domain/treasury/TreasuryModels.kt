@@ -72,9 +72,11 @@ enum class ChequeStatus(val code: String, val titleFa: String) {
     CLEARED("CLEARED", "پاس شده"),
     BOUNCED("BOUNCED", "برگشتی"),
     ENDORSED("ENDORSED", "خرج شده"),
+    CONVERTED("CONVERTED", "تبدیل / تسویه جایگزین"),
     CANCELLED("CANCELLED", "ابطال شده");
 
     fun isActiveExposure(): Boolean = this == PENDING || this == DEPOSITED
+    fun canSettleAlternatively(): Boolean = isActiveExposure() || this == BOUNCED
 
     companion object {
         fun fromCode(code: String?): ChequeStatus =
@@ -151,11 +153,27 @@ data class ChequeInput(
     val note: String = ""
 )
 
-/** ورودی یک قسط یا تعهد نسیه. */
+/** نوع مدرک یا ضمانت اختیاری برای نسیه و اقساط (در حالت عادی بدون سند است). */
+enum class CreditGuaranteeType(val code: String, val titleFa: String) {
+    NONE("NONE", "بدون سند"),
+    RECEIPT("RECEIPT", "رسید"),
+    PROMISSORY_NOTE("PROMISSORY_NOTE", "سفته"),
+    GUARANTEE_CHEQUE("GUARANTEE_CHEQUE", "چک ضمانتی");
+
+    companion object {
+        fun fromCode(code: String?): CreditGuaranteeType =
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: NONE
+    }
+}
+
+/** ورودی یک قسط یا تعهد نسیه (بدون نیاز اجباری به رسید، سفته یا چک). */
 data class CreditInstallmentInput(
     val label: String,
     val amount: Long,
     val dueDate: Long,
+    val guaranteeType: CreditGuaranteeType = CreditGuaranteeType.NONE,
+    val guaranteeRef: String = "",
+    val guaranteeImagePath: String? = null,
     val note: String = ""
 )
 
@@ -170,4 +188,33 @@ data class PaymentSplitPlan(
     val creditTotal: Long get() = creditInstallments.sumOf { it.amount.coerceAtLeast(0L) }
     val grandAllocated: Long get() = immediateTotal + chequesTotal + creditTotal
     val isEmpty: Boolean get() = immediatePayments.isEmpty() && cheques.isEmpty() && creditInstallments.isEmpty()
+}
+
+/** وضعیت بررسی پیامک بانکی دریافت‌شده. */
+enum class BankSmsStatus(val code: String, val titleFa: String) {
+    PENDING("PENDING", "در انتظار ثبت"),
+    APPLIED("APPLIED", "ثبت‌شده در سیستم"),
+    IGNORED("IGNORED", "نادیده گرفته‌شده");
+
+    companion object {
+        fun fromCode(code: String?): BankSmsStatus =
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: PENDING
+    }
+}
+
+/** مقصد اتصال پیامک بانکی هنگام ثبت در برنامه. */
+enum class BankSmsAppliedTarget(val code: String, val titleFa: String) {
+    ACCOUNT_TX("ACCOUNT_TX", "تراکنش حساب بانکی"),
+    CREDIT_DEBT("CREDIT_DEBT", "تسویه نسیه"),
+    PARTY_GRADUAL("PARTY_GRADUAL", "تسویه تدریجی طرف حساب"),
+    CHEQUE_CLEAR("CHEQUE_CLEAR", "وصول / پاس چک"),
+    EXPENSE("EXPENSE", "ثبت هزینه جاری"),
+    SALE_ORDER("SALE_ORDER", "واریزی سفارش فروش"),
+    PURCHASE("PURCHASE", "پرداختی فاکتور خرید"),
+    TRANSFER("TRANSFER", "انتقال بین حساب‌ها");
+
+    companion object {
+        fun fromCode(code: String?): BankSmsAppliedTarget? =
+            entries.find { it.code.equals(code, ignoreCase = true) }
+    }
 }

@@ -134,7 +134,7 @@ class BankAccountsViewModel(
                 treasuryRepository.upsertAccount(account)
                 _snackbarMessage.value = "حساب «${account.title}» ذخیره شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ذخیره حساب: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ذخیره حساب: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -147,7 +147,7 @@ class BankAccountsViewModel(
                 treasuryRepository.archiveAccount(account.id)
                 _snackbarMessage.value = "حساب «${account.title}» بایگانی شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در بایگانی حساب: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در بایگانی حساب: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             }
         }
     }
@@ -167,7 +167,7 @@ class BankAccountsViewModel(
                     }
                 }
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در حذف $typeLabel: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در حذف $typeLabel: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -204,7 +204,7 @@ class BankAccountsViewModel(
                 )
                 _snackbarMessage.value = "${direction.titleFa} با موفقیت ثبت شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در ثبت تراکنش: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در ثبت تراکنش: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }
@@ -237,7 +237,7 @@ class BankAccountsViewModel(
                 )
                 _snackbarMessage.value = "انتقال وجه با موفقیت ثبت شد"
             } catch (e: Exception) {
-                _snackbarMessage.value = "خطا در انتقال وجه: ${e.localizedMessage}"
+                _snackbarMessage.value = "خطا در انتقال وجه: ${e.localizedMessage ?: e.message ?: "خطای نامشخص"}"
             } finally {
                 _isSaving.value = false
             }

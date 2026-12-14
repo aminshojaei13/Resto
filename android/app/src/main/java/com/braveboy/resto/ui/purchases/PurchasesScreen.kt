@@ -105,6 +105,7 @@ fun PurchasesScreen(
     val isCreatePurchaseDialogOpen by viewModel.isCreatePurchaseDialogOpen.collectAsState()
     val selectedPurchaseDetail by viewModel.selectedPurchaseDetail.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+    val dialogErrorMessage by viewModel.dialogErrorMessage.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val isSaving by viewModel.isSaving.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
@@ -253,6 +254,8 @@ fun PurchasesScreen(
             lastCreatedSupplier = lastCreatedSupplier,
             lastCreatedProduct = lastCreatedProduct,
             confirmLoading = isSaving,
+            dialogError = dialogErrorMessage,
+            onClearDialogError = { viewModel.clearDialogError() },
             onAddSupplierClick = { isAddSupplierDialogOpen = true },
             onAddProductClick = { isAddProductDialogOpen = true },
             onSubmit = { supplierId, supplierName, items ->
@@ -597,7 +600,9 @@ fun CreatePurchaseDialog(
     onDismiss: () -> Unit,
     onAddSupplierClick: () -> Unit = {},
     onAddProductClick: () -> Unit = {},
-    confirmLoading: Boolean = false
+    confirmLoading: Boolean = false,
+    dialogError: String? = null,
+    onClearDialogError: () -> Unit = {}
 ) {
     val unnamedSupplierText = stringResource(R.string.unnamed_supplier)
     var selectedSupplier by remember { mutableStateOf<Supplier?>(lastCreatedSupplier) }
@@ -666,9 +671,9 @@ fun CreatePurchaseDialog(
     val newSalePriceVal = PersianFormatter.parsePrice(newSalePriceText)
     val totalPurchaseLong = MoneyAdapter.toLong(qty * cost)
 
-    val useTreasurySplit = accounts.isNotEmpty() && onSubmitWithSettlement != null
+    val useTreasurySplit = onSubmitWithSettlement != null
     var settlementMode by remember { mutableStateOf(SettlementMode.CREDIT) }
-    var splitPlan by remember(totalPurchaseLong) {
+    var splitPlan by remember {
         val defaultDue = purchaseDateMillis + 30L * TreasuryMath.DAY_MILLIS
         mutableStateOf(
             if (totalPurchaseLong > 0L) {
@@ -682,46 +687,60 @@ fun CreatePurchaseDialog(
             } else PaymentSplitPlan()
         )
     }
-    val splitValid = !useTreasurySplit || totalPurchaseLong <= 0L ||
-        TreasuryMath.validatePaymentSplit(totalPurchaseLong, splitPlan, isPayableCheque = true) == null
+    var localDialogError by remember { mutableStateOf<String?>(null) }
+
+    val splitValidationError = if (useTreasurySplit && totalPurchaseLong > 0L) {
+        TreasuryMath.validatePaymentSplit(totalPurchaseLong, splitPlan, isPayableCheque = true)
+    } else null
+    val formValidationError = when {
+        selectedProduct == null -> "ابتدا کالای فاکتور خرید را انتخاب کنید."
+        qty <= 0.0 -> "تعداد خرید باید بیشتر از صفر باشد."
+        cost <= 0.0 -> "قیمت خرید هر واحد باید بیشتر از صفر باشد."
+        totalPurchaseLong <= 0L -> "جمع کل فاکتور باید بیشتر از صفر باشد."
+        splitValidationError != null -> splitValidationError
+        else -> null
+    }
 
     RestoDialog(
         title = stringResource(R.string.new_purchase_invoice),
         confirmText = stringResource(R.string.submit_purchase_order),
         confirmLoading = confirmLoading,
+        errorMessage = localDialogError ?: dialogError,
         onConfirm = {
+            if (formValidationError != null) {
+                localDialogError = formValidationError
+                return@RestoDialog
+            }
             val prod = selectedProduct ?: return@RestoDialog
-            if (qty > 0.0 && cost > 0) {
-                val resolvedUnit = selectedUnit ?: prod.resolveTradeUnit(null)
-                val item = PurchaseItem(
-                    productId = prod.id,
-                    productName = prod.name,
-                    quantity = qty,
-                    unit = resolvedUnit.unitName,
-                    conversionToBase = resolvedUnit.conversionToBase,
-                    unitCost = cost,
-                    totalCost = qty * cost,
-                    newSalePrice = if (newSalePriceVal > 0) newSalePriceVal else null,
-                    updateSalePrice = newSalePriceVal > 0 && (updateSalePrice || prod.price <= 0.0)
+            val resolvedUnit = selectedUnit ?: prod.resolveTradeUnit(null)
+            val item = PurchaseItem(
+                productId = prod.id,
+                productName = prod.name,
+                quantity = qty,
+                unit = resolvedUnit.unitName,
+                conversionToBase = resolvedUnit.conversionToBase,
+                unitCost = cost,
+                totalCost = qty * cost,
+                newSalePrice = if (newSalePriceVal > 0) newSalePriceVal else null,
+                updateSalePrice = newSalePriceVal > 0 && (updateSalePrice || prod.price <= 0.0)
+            )
+            val supId = selectedSupplier?.id ?: ""
+            val supName = selectedSupplier?.name ?: unnamedSupplierText
+            if (useTreasurySplit && onSubmitWithSettlement != null) {
+                onSubmitWithSettlement(
+                    supId,
+                    supName,
+                    listOf(item),
+                    purchaseDateMillis,
+                    if (hasExpectedDelivery) expectedDeliveryMillis else null,
+                    splitPlan,
+                    purchaseNotes.trim()
                 )
-                val supId = selectedSupplier?.id ?: ""
-                val supName = selectedSupplier?.name ?: unnamedSupplierText
-                if (useTreasurySplit && onSubmitWithSettlement != null) {
-                    onSubmitWithSettlement(
-                        supId,
-                        supName,
-                        listOf(item),
-                        purchaseDateMillis,
-                        if (hasExpectedDelivery) expectedDeliveryMillis else null,
-                        splitPlan,
-                        purchaseNotes.trim()
-                    )
-                } else {
-                    onSubmit(supId, supName, listOf(item))
-                }
+            } else {
+                onSubmit(supId, supName, listOf(item))
             }
         },
-        confirmEnabled = selectedProduct != null && qty > 0.0 && cost > 0 && splitValid,
+        confirmEnabled = !confirmLoading,
         onDismissRequest = onDismiss
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(RestoSpacing.sm)) {
@@ -1069,9 +1088,17 @@ fun CreatePurchaseDialog(
                         isPayable = true,
                         currencyUnit = currencyUnit,
                         mode = settlementMode,
-                        onModeChange = { settlementMode = it },
+                        onModeChange = {
+                            settlementMode = it
+                            localDialogError = null
+                            onClearDialogError()
+                        },
                         plan = splitPlan,
-                        onPlanChange = { splitPlan = it }
+                        onPlanChange = {
+                            splitPlan = it
+                            localDialogError = null
+                            onClearDialogError()
+                        }
                     )
                 }
                 RestoTextField(
@@ -1368,17 +1395,23 @@ private fun SettlePurchaseDialog(
     var mode by remember { mutableStateOf(SettlementMode.IMMEDIATE) }
     var plan by remember { mutableStateOf(PaymentSplitPlan()) }
 
-    val canSubmit = if (useEndorse) {
-        !selectedEndorseId.isNullOrBlank()
+    val settleError = if (useEndorse) {
+        if (selectedEndorseId.isNullOrBlank()) "یک چک مشتری را برای خرج کردن انتخاب کنید." else null
     } else {
-        !plan.isEmpty && plan.grandAllocated in 1L..remainingLong
+        TreasuryMath.validatePaymentSplit(
+            totalAmount = remainingLong,
+            plan = plan,
+            isPayableCheque = true,
+            requireExactMatch = false
+        )
     }
 
     RestoDialog(
         title = "ثبت پرداخت فاکتور ${purchase.purchaseNumber}",
         confirmText = if (useEndorse) "خرج کردن چک" else "ثبت پرداخت",
         confirmLoading = confirmLoading,
-        confirmEnabled = canSubmit,
+        confirmEnabled = settleError == null && !confirmLoading,
+        errorMessage = settleError,
         onConfirm = {
             if (useEndorse && selectedEndorseId != null) {
                 onEndorseCheque(selectedEndorseId!!)

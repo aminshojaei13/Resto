@@ -5,6 +5,7 @@ import android.net.Uri
 import com.braveboy.resto.data.local.datastore.TenantPreferences
 import com.braveboy.resto.data.local.db.AppDatabase
 import com.braveboy.resto.data.local.db.entity.AccountTransactionEntity
+import com.braveboy.resto.data.local.db.entity.BankSmsRecordEntity
 import com.braveboy.resto.data.local.db.entity.ChequeEntity
 import com.braveboy.resto.data.local.db.entity.CreditDebtEntity
 import com.braveboy.resto.data.local.db.entity.CustomerEntity
@@ -32,13 +33,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.Deflater
 import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 data class BackupRestoreSummary(
     val productsCount: Int = 0,
@@ -50,12 +56,23 @@ data class BackupRestoreSummary(
     val ledgerEntriesCount: Int = 0,
     val financialAccountsCount: Int = 0,
     val chequesCount: Int = 0,
-    val creditDebtsCount: Int = 0
+    val creditDebtsCount: Int = 0,
+    val imagesCount: Int = 0,
+    val bankSmsCount: Int = 0
+)
+
+data class BackupExportOutcome(
+    val success: Boolean,
+    val fileSizeBytes: Long = 0L,
+    val imagesCount: Int = 0,
+    val shareFile: File? = null
 )
 
 object LocalBackupManager {
 
     private const val HEADER_MAGIC = "RESTO_BACKUP_V1\n"
+    private const val ZIP_JSON_ENTRY = "backup_data.json"
+    private const val ZIP_IMAGES_PREFIX = "images/"
 
     suspend fun writeBackupToUri(
         context: Context,
@@ -63,10 +80,125 @@ object LocalBackupManager {
         database: AppDatabase,
         tenantPreferences: TenantPreferences?
     ): Boolean = withContext(Dispatchers.IO) {
+        exportBackupToUriDetailed(context, uri, database, tenantPreferences).success
+    }
+
+    suspend fun exportBackupToUriDetailed(
+        context: Context,
+        uri: Uri,
+        database: AppDatabase,
+        tenantPreferences: TenantPreferences?
+    ): BackupExportOutcome = withContext(Dispatchers.IO) {
         try {
-            val rootObj = JSONObject().apply {
+            val outBytes = buildBackupZipBytes(context, database, tenantPreferences)
+            val outputStream: OutputStream? = context.contentResolver.openOutputStream(uri, "w")
+            if (outputStream == null) return@withContext BackupExportOutcome(false)
+            outputStream.use { out ->
+                out.write(outBytes.zipBytes)
+                out.flush()
+            }
+            tenantPreferences?.setLastBackupTimestamp(System.currentTimeMillis())
+            BackupExportOutcome(
+                success = true,
+                fileSizeBytes = outBytes.zipBytes.size.toLong(),
+                imagesCount = outBytes.imagesCount
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            BackupExportOutcome(false)
+        }
+    }
+
+    suspend fun createShareableBackupFile(
+        context: Context,
+        database: AppDatabase,
+        tenantPreferences: TenantPreferences?
+    ): BackupExportOutcome = withContext(Dispatchers.IO) {
+        try {
+            val outBytes = buildBackupZipBytes(context, database, tenantPreferences)
+            val backupsDir = File(context.cacheDir, "backups").apply { if (!exists()) mkdirs() }
+            // پاک‌سازی فایل‌های اشتراک‌گذاری قبلی کش
+            backupsDir.listFiles()?.forEach { old -> if (old.isFile) old.delete() }
+            val dateStr = SimpleDateFormat("yyyy_MM_dd_HHmm", Locale.US).format(Date())
+            val outFile = File(backupsDir, "Resto_Backup_$dateStr.resto")
+            FileOutputStream(outFile).use { it.write(outBytes.zipBytes) }
+            tenantPreferences?.setLastBackupTimestamp(System.currentTimeMillis())
+            BackupExportOutcome(
+                success = true,
+                fileSizeBytes = outFile.length(),
+                imagesCount = outBytes.imagesCount,
+                shareFile = outFile
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            BackupExportOutcome(false)
+        }
+    }
+
+    private data class ZipBuildPayload(
+        val zipBytes: ByteArray,
+        val imagesCount: Int
+    )
+
+    private suspend fun buildBackupZipBytes(
+        context: Context,
+        database: AppDatabase,
+        tenantPreferences: TenantPreferences?
+    ): ZipBuildPayload {
+        val imageRefs = linkedMapOf<String, ByteArray>()
+
+        fun registerImage(rawPath: String?, fallbackFolder: String): String {
+            if (rawPath.isNullOrBlank()) return ""
+            val file = File(rawPath)
+            if (!file.exists() || !file.isFile) return rawPath
+            val parentFolder = file.parentFile?.name?.takeIf { it.isNotBlank() } ?: fallbackFolder
+            val archiveKey = "$ZIP_IMAGES_PREFIX$parentFolder/${file.name}"
+            if (!imageRefs.containsKey(archiveKey)) {
+                val optimized = ImageStorageManager.loadOptimizedBytesForBackup(file)
+                if (optimized != null) {
+                    imageRefs[archiveKey] = optimized.second
+                }
+            }
+            return archiveKey
+        }
+
+        val rootObj = buildBackupJson(
+            context = context,
+            database = database,
+            tenantPreferences = tenantPreferences,
+            registerImage = ::registerImage
+        )
+        val rawJsonBytes = rootObj.toString().toByteArray(Charsets.UTF_8)
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).apply {
+            setLevel(Deflater.BEST_COMPRESSION)
+        }.use { zos ->
+            zos.putNextEntry(ZipEntry(ZIP_JSON_ENTRY))
+            zos.write(rawJsonBytes)
+            zos.closeEntry()
+
+            for ((entryPath, imgBytes) in imageRefs) {
+                zos.putNextEntry(ZipEntry(entryPath))
+                zos.write(imgBytes)
+                zos.closeEntry()
+            }
+            zos.finish()
+        }
+        return ZipBuildPayload(
+            zipBytes = baos.toByteArray(),
+            imagesCount = imageRefs.size
+        )
+    }
+
+    private suspend fun buildBackupJson(
+        context: Context,
+        database: AppDatabase,
+        tenantPreferences: TenantPreferences?,
+        registerImage: (String?, String) -> String
+    ): JSONObject = JSONObject().apply {
                 put("app", "Resto Business OS")
-                put("backupVersion", "1.3")
+                put("backupVersion", "1.4")
                 put("createdTimestamp", System.currentTimeMillis())
 
                 val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
@@ -78,6 +210,7 @@ object LocalBackupManager {
                     put("storeId", tenantState?.activeStoreId.orEmpty())
                     put("warehouseId", tenantState?.activeWarehouseId.orEmpty())
                     put("userName", tenantState?.userName.orEmpty())
+                    put("userAvatarUrl", registerImage(tenantState?.userAvatarUrl, "avatars"))
                 })
 
                 // Organizations
@@ -141,7 +274,7 @@ object LocalBackupManager {
                             put("costPrice", p.costPrice)
                             put("category", p.category)
                             put("unit", p.unit)
-                            put("imageUrl", p.imageUrl)
+                            put("imageUrl", registerImage(p.imageUrl, "products"))
 
                             put("stockMap", JSONObject().apply {
                                 p.stockQuantityByWarehouse.forEach { (k, v) -> put(k, v) }
@@ -287,7 +420,7 @@ object LocalBackupManager {
                             put("paymentMethod", e.paymentMethod)
                             put("accountId", e.accountId.orEmpty())
                             put("receiptRefNumber", e.receiptRefNumber)
-                            put("receiptImagePath", e.receiptImagePath.orEmpty())
+                            put("receiptImagePath", registerImage(e.receiptImagePath, "receipts"))
                             put("date", e.date)
                             put("occurredOn", e.occurredOn)
                             put("notes", e.notes)
@@ -314,7 +447,7 @@ object LocalBackupManager {
                             put("referenceId", l.referenceId.orEmpty())
                             put("accountId", l.accountId.orEmpty())
                             put("receiptRefNumber", l.receiptRefNumber)
-                            put("receiptImagePath", l.receiptImagePath.orEmpty())
+                            put("receiptImagePath", registerImage(l.receiptImagePath, "receipts"))
                             put("createdAt", l.createdAt)
                         })
                     }
@@ -364,7 +497,7 @@ object LocalBackupManager {
                             put("partyId", t.partyId.orEmpty())
                             put("partyName", t.partyName)
                             put("receiptRefNumber", t.receiptRefNumber)
-                            put("receiptImagePath", t.receiptImagePath.orEmpty())
+                            put("receiptImagePath", registerImage(t.receiptImagePath, "receipts"))
                             put("occurredAt", t.occurredAt)
                             put("note", t.note)
                             put("createdAt", t.createdAt)
@@ -392,13 +525,14 @@ object LocalBackupManager {
                             put("refId", c.refId.orEmpty())
                             put("refNumber", c.refNumber)
                             put("amount", c.amount)
+                            put("settledAmount", c.settledAmount)
                             put("issueDate", c.issueDate)
                             put("dueDate", c.dueDate)
                             put("status", c.status)
                             put("endorsedToPartyId", c.endorsedToPartyId.orEmpty())
                             put("endorsedToPartyName", c.endorsedToPartyName.orEmpty())
                             put("endorsedRefId", c.endorsedRefId.orEmpty())
-                            put("imagePath", c.imagePath.orEmpty())
+                            put("imagePath", registerImage(c.imagePath, "cheques"))
                             put("clearedAt", c.clearedAt ?: 0L)
                             put("clearedTransactionId", c.clearedTransactionId.orEmpty())
                             put("note", c.note)
@@ -427,35 +561,50 @@ object LocalBackupManager {
                             put("paidAmount", d.paidAmount)
                             put("dueDate", d.dueDate)
                             put("status", d.status)
+                            put("guaranteeType", d.guaranteeType)
+                            put("guaranteeRef", d.guaranteeRef)
+                            put("guaranteeImagePath", registerImage(d.guaranteeImagePath, "debts"))
                             put("note", d.note)
                             put("createdAt", d.createdAt)
                             put("settledAt", d.settledAt ?: 0L)
                         })
                     }
                 })
-            }
 
-            val rawJsonBytes = rootObj.toString().toByteArray(Charsets.UTF_8)
-            val compressedBytesOut = ByteArrayOutputStream()
-            GZIPOutputStream(compressedBytesOut).use { gzip ->
-                gzip.write(rawJsonBytes)
-                gzip.flush()
+                // Bank SMS Records
+                val bankSms = database.bankSmsDao().getAllSmsDirect()
+                put("bankSmsRecords", JSONArray().apply {
+                    bankSms.forEach { s ->
+                        put(JSONObject().apply {
+                            put("id", s.id)
+                            put("orgId", s.orgId)
+                            put("sender", s.sender)
+                            put("rawBody", s.rawBody)
+                            put("messageHash", s.messageHash)
+                            put("receivedAt", s.receivedAt)
+                            put("bankName", s.bankName)
+                            put("direction", s.direction)
+                            put("amountToman", s.amountToman)
+                            put("originalAmountRaw", s.originalAmountRaw)
+                            put("rawUnit", s.rawUnit)
+                            put("method", s.method)
+                            put("cardLast4", s.cardLast4)
+                            put("accountFragment", s.accountFragment)
+                            put("refNumber", s.refNumber)
+                            put("balanceAfter", s.balanceAfter ?: -1L)
+                            put("isChequeHint", s.isChequeHint)
+                            put("chequeNumber", s.chequeNumber)
+                            put("counterpartyHint", s.counterpartyHint)
+                            put("matchedAccountId", s.matchedAccountId.orEmpty())
+                            put("status", s.status)
+                            put("appliedTargetType", s.appliedTargetType.orEmpty())
+                            put("appliedTargetId", s.appliedTargetId.orEmpty())
+                            put("note", s.note)
+                            put("createdAt", s.createdAt)
+                        })
+                    }
+                })
             }
-
-            val outputStream: OutputStream? = context.contentResolver.openOutputStream(uri, "w")
-            if (outputStream == null) return@withContext false
-
-            outputStream.use { out ->
-                out.write(HEADER_MAGIC.toByteArray(Charsets.UTF_8))
-                out.write(compressedBytesOut.toByteArray())
-                out.flush()
-            }
-            true
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
 
     suspend fun restoreBackupFromUri(
         context: Context,
@@ -474,17 +623,46 @@ object LocalBackupManager {
                 return@withContext Result.failure(Exception("فایل انتخاب شده خالی است."))
             }
 
+            val restoredImagesMap = mutableMapOf<String, String>()
             val headerMagicBytes = HEADER_MAGIC.toByteArray(Charsets.UTF_8)
-            val jsonText: String = if (bytes.size > headerMagicBytes.size &&
+            val isZipArchive = bytes.size >= 4 &&
+                bytes[0] == 0x50.toByte() &&
+                bytes[1] == 0x4B.toByte()
+
+            val jsonText: String = if (isZipArchive) {
+                var extractedJson: String? = null
+                val filesCanonicalRoot = context.filesDir.canonicalPath
+                ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory) {
+                            if (entry.name == ZIP_JSON_ENTRY) {
+                                extractedJson = zis.readBytes().toString(Charsets.UTF_8)
+                            } else if (entry.name.startsWith(ZIP_IMAGES_PREFIX)) {
+                                val relPath = entry.name.removePrefix(ZIP_IMAGES_PREFIX)
+                                val targetFile = File(context.filesDir, relPath)
+                                if (targetFile.canonicalPath.startsWith(filesCanonicalRoot)) {
+                                    targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                                    FileOutputStream(targetFile).use { fos ->
+                                        fos.write(zis.readBytes())
+                                    }
+                                    restoredImagesMap[entry.name] = targetFile.absolutePath
+                                }
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+                extractedJson ?: return@withContext Result.failure(Exception("ساختار فایل پشتیبان ناقص است."))
+            } else if (bytes.size > headerMagicBytes.size &&
                 bytes.sliceArray(0 until headerMagicBytes.size).contentEquals(headerMagicBytes)
             ) {
-                // Decompress Resto compressed backup
                 val compressedPayload = bytes.copyOfRange(headerMagicBytes.size, bytes.size)
                 GZIPInputStream(ByteArrayInputStream(compressedPayload)).use { gzip ->
                     gzip.bufferedReader(Charsets.UTF_8).readText()
                 }
             } else {
-                // Fallback for plain JSON or raw GZIP
                 try {
                     GZIPInputStream(ByteArrayInputStream(bytes)).use { gzip ->
                         gzip.bufferedReader(Charsets.UTF_8).readText()
@@ -492,6 +670,11 @@ object LocalBackupManager {
                 } catch (_: Exception) {
                     String(bytes, Charsets.UTF_8)
                 }
+            }
+
+            val resolveRestoredImage: (String) -> String? = { raw ->
+                if (raw.isBlank()) null
+                else restoredImagesMap[raw] ?: raw
             }
 
             val rootObj = JSONObject(jsonText)
@@ -552,6 +735,7 @@ object LocalBackupManager {
             var financialAccountsRestored = 0
             var chequesRestored = 0
             var creditDebtsRestored = 0
+            var bankSmsRestored = 0
 
             // Organizations
             if (rootObj.has("organizations")) {
@@ -650,7 +834,7 @@ object LocalBackupManager {
                             costPrice = p.optDouble("costPrice", 0.0),
                             category = p.optString("category", "عمومی"),
                             unit = p.optString("unit", "عدد"),
-                            imageUrl = p.optString("imageUrl"),
+                            imageUrl = resolveRestoredImage(p.optString("imageUrl")).orEmpty(),
                             variants = emptyList(),
                             stockQuantityByWarehouse = stockMap,
                             isSynced = p.optBoolean("isSynced", false)
@@ -846,7 +1030,7 @@ object LocalBackupManager {
                             paymentMethod = e.optString("paymentMethod", "CASH"),
                             accountId = e.optString("accountId").ifBlank { null },
                             receiptRefNumber = e.optString("receiptRefNumber"),
-                            receiptImagePath = e.optString("receiptImagePath").ifBlank { null },
+                            receiptImagePath = resolveRestoredImage(e.optString("receiptImagePath")),
                             date = e.optString("date"),
                             occurredOn = e.optLong("occurredOn", 0L),
                             notes = e.optString("notes"),
@@ -881,7 +1065,7 @@ object LocalBackupManager {
                             referenceId = l.optString("referenceId").ifBlank { null },
                             accountId = l.optString("accountId").ifBlank { null },
                             receiptRefNumber = l.optString("receiptRefNumber"),
-                            receiptImagePath = l.optString("receiptImagePath").ifBlank { null },
+                            receiptImagePath = resolveRestoredImage(l.optString("receiptImagePath")),
                             createdAt = l.optLong("createdAt", System.currentTimeMillis())
                         )
                     )
@@ -947,7 +1131,7 @@ object LocalBackupManager {
                             partyId = t.optString("partyId").ifBlank { null },
                             partyName = t.optString("partyName"),
                             receiptRefNumber = t.optString("receiptRefNumber"),
-                            receiptImagePath = t.optString("receiptImagePath").ifBlank { null },
+                            receiptImagePath = resolveRestoredImage(t.optString("receiptImagePath")),
                             occurredAt = t.optLong("occurredAt", System.currentTimeMillis()),
                             note = t.optString("note"),
                             createdAt = t.optLong("createdAt", System.currentTimeMillis())
@@ -982,13 +1166,14 @@ object LocalBackupManager {
                             refId = c.optString("refId").ifBlank { null },
                             refNumber = c.optString("refNumber"),
                             amount = c.optLong("amount", 0L),
+                            settledAmount = c.optLong("settledAmount", 0L),
                             issueDate = c.optLong("issueDate", System.currentTimeMillis()),
                             dueDate = c.optLong("dueDate", System.currentTimeMillis()),
                             status = c.optString("status", "PENDING"),
                             endorsedToPartyId = c.optString("endorsedToPartyId").ifBlank { null },
                             endorsedToPartyName = c.optString("endorsedToPartyName").ifBlank { null },
                             endorsedRefId = c.optString("endorsedRefId").ifBlank { null },
-                            imagePath = c.optString("imagePath").ifBlank { null },
+                            imagePath = resolveRestoredImage(c.optString("imagePath")),
                             clearedAt = c.optLong("clearedAt", 0L).takeIf { it > 0L },
                             clearedTransactionId = c.optString("clearedTransactionId").ifBlank { null },
                             note = c.optString("note"),
@@ -1025,6 +1210,9 @@ object LocalBackupManager {
                             paidAmount = d.optLong("paidAmount", 0L),
                             dueDate = d.optLong("dueDate", System.currentTimeMillis()),
                             status = d.optString("status", "OPEN"),
+                            guaranteeType = d.optString("guaranteeType", "NONE"),
+                            guaranteeRef = d.optString("guaranteeRef"),
+                            guaranteeImagePath = resolveRestoredImage(d.optString("guaranteeImagePath")),
                             note = d.optString("note"),
                             createdAt = d.optLong("createdAt", System.currentTimeMillis()),
                             settledAt = d.optLong("settledAt", 0L).takeIf { it > 0L }
@@ -1034,6 +1222,57 @@ object LocalBackupManager {
                 if (list.isNotEmpty()) {
                     database.creditDebtDao().insertDebts(list)
                     creditDebtsRestored = list.size
+                }
+            }
+
+            // Bank SMS Records
+            if (rootObj.has("bankSmsRecords")) {
+                val arr = rootObj.getJSONArray("bankSmsRecords")
+                val list = mutableListOf<BankSmsRecordEntity>()
+                for (i in 0 until arr.length()) {
+                    val s = arr.getJSONObject(i)
+                    val bal = s.optLong("balanceAfter", -1L)
+                    list.add(
+                        BankSmsRecordEntity(
+                            id = s.optString("id"),
+                            orgId = s.optString("orgId").ifBlank { targetOrgId },
+                            sender = s.optString("sender"),
+                            rawBody = s.optString("rawBody"),
+                            messageHash = s.optString("messageHash"),
+                            receivedAt = s.optLong("receivedAt", System.currentTimeMillis()),
+                            bankName = s.optString("bankName"),
+                            direction = s.optString("direction", "IN"),
+                            amountToman = s.optLong("amountToman", 0L),
+                            originalAmountRaw = s.optLong("originalAmountRaw", 0L),
+                            rawUnit = s.optString("rawUnit", "RIAL"),
+                            method = s.optString("method", "CARD_TO_CARD"),
+                            cardLast4 = s.optString("cardLast4"),
+                            accountFragment = s.optString("accountFragment"),
+                            refNumber = s.optString("refNumber"),
+                            balanceAfter = bal.takeIf { it >= 0L },
+                            isChequeHint = s.optBoolean("isChequeHint", false),
+                            chequeNumber = s.optString("chequeNumber"),
+                            counterpartyHint = s.optString("counterpartyHint"),
+                            matchedAccountId = s.optString("matchedAccountId").ifBlank { null },
+                            status = s.optString("status", "PENDING"),
+                            appliedTargetType = s.optString("appliedTargetType").ifBlank { null },
+                            appliedTargetId = s.optString("appliedTargetId").ifBlank { null },
+                            note = s.optString("note"),
+                            createdAt = s.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+                if (list.isNotEmpty()) {
+                    database.bankSmsDao().insertSmsListReplace(list)
+                    bankSmsRestored = list.size
+                }
+            }
+
+            // بازگردانی آواتار کاربر در صورت وجود در بکاپ
+            rootObj.optJSONObject("tenantInfo")?.optString("userAvatarUrl")?.takeIf { it.isNotBlank() }?.let { rawAvatar ->
+                val resolvedAvatar = resolveRestoredImage(rawAvatar)
+                if (!resolvedAvatar.isNullOrBlank()) {
+                    tenantPreferences?.setUserAvatarUrl(resolvedAvatar)
                 }
             }
 
@@ -1056,7 +1295,9 @@ object LocalBackupManager {
                     ledgerEntriesCount = ledgerEntriesRestored,
                     financialAccountsCount = financialAccountsRestored,
                     chequesCount = chequesRestored,
-                    creditDebtsCount = creditDebtsRestored
+                    creditDebtsCount = creditDebtsRestored,
+                    imagesCount = restoredImagesMap.size,
+                    bankSmsCount = bankSmsRestored
                 )
             )
         } catch (e: Exception) {

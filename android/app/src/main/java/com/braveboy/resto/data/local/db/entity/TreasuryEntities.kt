@@ -4,12 +4,16 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.braveboy.resto.data.model.AccountTransaction
+import com.braveboy.resto.data.model.BankSmsRecord
 import com.braveboy.resto.data.model.Cheque
 import com.braveboy.resto.data.model.CreditDebt
 import com.braveboy.resto.data.model.FinancialAccount
 import com.braveboy.resto.domain.treasury.AccountType
+import com.braveboy.resto.domain.treasury.BankSmsAppliedTarget
+import com.braveboy.resto.domain.treasury.BankSmsStatus
 import com.braveboy.resto.domain.treasury.ChequeDirection
 import com.braveboy.resto.domain.treasury.ChequeStatus
+import com.braveboy.resto.domain.treasury.CreditGuaranteeType
 import com.braveboy.resto.domain.treasury.DebtDirection
 import com.braveboy.resto.domain.treasury.DebtStatus
 import com.braveboy.resto.domain.treasury.PartyType
@@ -179,6 +183,7 @@ data class ChequeEntity(
     val refId: String? = null,
     val refNumber: String = "",
     val amount: Long,
+    val settledAmount: Long = 0L,
     val issueDate: Long,
     val dueDate: Long,
     /** PENDING | DEPOSITED | CLEARED | BOUNCED | ENDORSED | CANCELLED */
@@ -208,6 +213,7 @@ data class ChequeEntity(
         refId = refId,
         refNumber = refNumber,
         amount = amount,
+        settledAmount = settledAmount,
         issueDate = issueDate,
         dueDate = dueDate,
         status = ChequeStatus.fromCode(status),
@@ -238,6 +244,7 @@ fun Cheque.toEntity() = ChequeEntity(
     refId = refId,
     refNumber = refNumber,
     amount = amount,
+    settledAmount = settledAmount,
     issueDate = issueDate,
     dueDate = dueDate,
     status = status.code,
@@ -279,6 +286,10 @@ data class CreditDebtEntity(
     val dueDate: Long,
     /** OPEN | PARTIAL | SETTLED | CANCELLED */
     val status: String,
+    /** NONE | RECEIPT | PROMISSORY_NOTE | GUARANTEE_CHEQUE (اختیاری) */
+    val guaranteeType: String = "NONE",
+    val guaranteeRef: String = "",
+    val guaranteeImagePath: String? = null,
     val note: String = "",
     val createdAt: Long = 0L,
     val settledAt: Long? = null
@@ -299,6 +310,9 @@ data class CreditDebtEntity(
         paidAmount = paidAmount,
         dueDate = dueDate,
         status = DebtStatus.fromCode(status),
+        guaranteeType = CreditGuaranteeType.fromCode(guaranteeType),
+        guaranteeRef = guaranteeRef,
+        guaranteeImagePath = guaranteeImagePath,
         note = note,
         createdAt = createdAt,
         settledAt = settledAt
@@ -321,7 +335,103 @@ fun CreditDebt.toEntity() = CreditDebtEntity(
     paidAmount = paidAmount,
     dueDate = dueDate,
     status = status.code,
+    guaranteeType = guaranteeType.code,
+    guaranteeRef = guaranteeRef,
+    guaranteeImagePath = guaranteeImagePath,
     note = note,
     createdAt = createdAt,
     settledAt = settledAt
+)
+
+@Entity(
+    tableName = "bank_sms_records",
+    indices = [
+        Index("orgId"),
+        Index(value = ["orgId", "messageHash"], unique = true),
+        Index("status"),
+        Index("receivedAt")
+    ]
+)
+data class BankSmsRecordEntity(
+    @PrimaryKey val id: String,
+    val orgId: String,
+    val sender: String,
+    val rawBody: String,
+    val messageHash: String,
+    val receivedAt: Long,
+    val bankName: String = "",
+    val direction: String,
+    val amountToman: Long,
+    val originalAmountRaw: Long = 0L,
+    val rawUnit: String = "RIAL",
+    val method: String = "CARD_TO_CARD",
+    val cardLast4: String = "",
+    val accountFragment: String = "",
+    val refNumber: String = "",
+    val balanceAfter: Long? = null,
+    val isChequeHint: Boolean = false,
+    val chequeNumber: String = "",
+    val counterpartyHint: String = "",
+    val matchedAccountId: String? = null,
+    val status: String = "PENDING",
+    val appliedTargetType: String? = null,
+    val appliedTargetId: String? = null,
+    val note: String = "",
+    val createdAt: Long = 0L
+) {
+    fun toDomain() = BankSmsRecord(
+        id = id,
+        orgId = orgId,
+        sender = sender,
+        rawBody = rawBody,
+        messageHash = messageHash,
+        receivedAt = receivedAt,
+        bankName = bankName,
+        direction = TransactionDirection.fromCode(direction),
+        amountToman = amountToman,
+        originalAmountRaw = originalAmountRaw,
+        rawUnit = rawUnit,
+        method = TransactionMethod.fromCode(method),
+        cardLast4 = cardLast4,
+        accountFragment = accountFragment,
+        refNumber = refNumber,
+        balanceAfter = balanceAfter,
+        isChequeHint = isChequeHint,
+        chequeNumber = chequeNumber,
+        counterpartyHint = counterpartyHint,
+        matchedAccountId = matchedAccountId,
+        status = BankSmsStatus.fromCode(status),
+        appliedTargetType = BankSmsAppliedTarget.fromCode(appliedTargetType),
+        appliedTargetId = appliedTargetId,
+        note = note,
+        createdAt = createdAt
+    )
+}
+
+fun BankSmsRecord.toEntity() = BankSmsRecordEntity(
+    id = id,
+    orgId = orgId,
+    sender = sender,
+    rawBody = rawBody,
+    messageHash = messageHash,
+    receivedAt = receivedAt,
+    bankName = bankName,
+    direction = direction.code,
+    amountToman = amountToman,
+    originalAmountRaw = originalAmountRaw,
+    rawUnit = rawUnit,
+    method = method.code,
+    cardLast4 = cardLast4,
+    accountFragment = accountFragment,
+    refNumber = refNumber,
+    balanceAfter = balanceAfter,
+    isChequeHint = isChequeHint,
+    chequeNumber = chequeNumber,
+    counterpartyHint = counterpartyHint,
+    matchedAccountId = matchedAccountId,
+    status = status.code,
+    appliedTargetType = appliedTargetType?.code,
+    appliedTargetId = appliedTargetId,
+    note = note,
+    createdAt = createdAt
 )

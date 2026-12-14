@@ -82,7 +82,8 @@ fun CustomerScreen(
     viewModel: CustomerViewModel,
     modifier: Modifier = Modifier,
     currencyUnit: String = "تومان",
-    onOpenChequesAndCredits: () -> Unit = {},
+    onOpenCheques: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
     onOpenPartyStatement: (Customer) -> Unit = {},
     onOpenAllCustomersStatus: () -> Unit = {},
     onBackClick: () -> Unit = {}
@@ -225,9 +226,13 @@ fun CustomerScreen(
             customer = customer,
             summary = selectedCustomerSummary,
             currencyUnit = currencyUnit,
-            onOpenChequesAndCredits = {
+            onOpenCheques = {
                 viewModel.selectCustomerForDetail(null)
-                onOpenChequesAndCredits()
+                onOpenCheques()
+            },
+            onOpenCredits = {
+                viewModel.selectCustomerForDetail(null)
+                onOpenCredits()
             },
             onOpenPartyStatement = {
                 viewModel.selectCustomerForDetail(null)
@@ -517,7 +522,8 @@ fun CustomerDetailSheet(
     customer: Customer,
     summary: PartyFinancialSummary = PartyFinancialSummary(),
     currencyUnit: String,
-    onOpenChequesAndCredits: () -> Unit = {},
+    onOpenCheques: () -> Unit = {},
+    onOpenCredits: () -> Unit = {},
     onOpenPartyStatement: () -> Unit = {},
     onEditClick: () -> Unit,
     onDismiss: () -> Unit
@@ -578,7 +584,8 @@ fun CustomerDetailSheet(
                 isCustomer = true,
                 currencyUnit = currencyUnit,
                 onOpenFullStatement = onOpenPartyStatement,
-                onOpenChequesAndCredits = onOpenChequesAndCredits
+                onOpenCheques = onOpenCheques,
+                onOpenCredits = onOpenCredits
             )
 
             if (customer.phone.isNotBlank()) {

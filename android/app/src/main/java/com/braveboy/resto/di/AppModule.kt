@@ -8,6 +8,8 @@ import com.braveboy.resto.data.repository.AccountingReportRepository
 import com.braveboy.resto.data.repository.AccountingReportRepositoryImpl
 import com.braveboy.resto.data.repository.AuthRepository
 import com.braveboy.resto.data.repository.AuthRepositoryImpl
+import com.braveboy.resto.data.repository.BankSmsRepository
+import com.braveboy.resto.data.repository.BankSmsRepositoryImpl
 import com.braveboy.resto.data.repository.CartRepository
 import com.braveboy.resto.data.repository.CartRepositoryImpl
 import com.braveboy.resto.data.repository.CustomerRepository
@@ -47,6 +49,7 @@ import com.braveboy.resto.ui.purchases.PurchasesViewModel
 import com.braveboy.resto.ui.reports.ReportsViewModel
 import com.braveboy.resto.ui.supplier.SupplierViewModel
 import com.braveboy.resto.ui.treasury.BankAccountsViewModel
+import com.braveboy.resto.ui.treasury.BankSmsViewModel
 import com.braveboy.resto.ui.treasury.ChequesAndCreditsViewModel
 import com.braveboy.resto.ui.treasury.PartyStatementViewModel
 import org.koin.android.ext.koin.androidContext
@@ -71,6 +74,7 @@ val databaseModule = module {
     single { get<AppDatabase>().accountTransactionDao() }
     single { get<AppDatabase>().chequeDao() }
     single { get<AppDatabase>().creditDebtDao() }
+    single { get<AppDatabase>().bankSmsDao() }
 
     single { SessionStore(androidContext()) }
     single { TenantPreferences(androidContext()) }
@@ -140,6 +144,15 @@ val repositoryModule = module {
             purchaseItemDao = get(),
             purchaseDao = get(),
             expenseDao = get()
+        )
+    }
+    single<BankSmsRepository> {
+        BankSmsRepositoryImpl(
+            database = get(),
+            bankSmsDao = get(),
+            accountDao = get(),
+            treasuryRepository = get(),
+            expenseRepository = get()
         )
     }
 }
@@ -213,6 +226,7 @@ val viewModelModule = module {
     viewModel { BankAccountsViewModel(get(), get()) }
     viewModel { ChequesAndCreditsViewModel(get(), get(), get(), get(), get()) }
     viewModel { PartyStatementViewModel(get(), get(), get(), get()) }
+    viewModel { BankSmsViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
 }
 
 val appModule = listOf(

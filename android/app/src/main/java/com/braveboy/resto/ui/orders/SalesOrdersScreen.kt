@@ -56,6 +56,7 @@ import com.braveboy.resto.data.model.PaymentStatus
 import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.domain.money.MoneyAdapter
 import com.braveboy.resto.domain.treasury.PaymentSplitPlan
+import com.braveboy.resto.domain.treasury.TreasuryMath
 import com.braveboy.resto.ui.components.PaymentSplitEditor
 import com.braveboy.resto.ui.components.SettlementMode
 import androidx.compose.material3.FilterChip
@@ -758,13 +759,19 @@ fun ConfirmPaymentDialog(
         var mode by remember { mutableStateOf(SettlementMode.IMMEDIATE) }
         var plan by remember { mutableStateOf(PaymentSplitPlan()) }
         var notesText by remember { mutableStateOf("") }
-        val canConfirm = !plan.isEmpty && plan.grandAllocated in 1L..remainingLong
+        val splitErr = TreasuryMath.validatePaymentSplit(
+            totalAmount = remainingLong,
+            plan = plan,
+            isPayableCheque = false,
+            requireExactMatch = false
+        )
 
         RestoDialog(
             title = "ثبت دریافت / تسویه ${order.orderNumber}",
             confirmText = "ثبت دریافت",
             confirmLoading = confirmLoading,
-            confirmEnabled = canConfirm,
+            confirmEnabled = splitErr == null && !confirmLoading,
+            errorMessage = splitErr,
             onConfirm = { onSubmitSettlement(plan, notesText.trim()) },
             onDismissRequest = onDismiss
         ) {

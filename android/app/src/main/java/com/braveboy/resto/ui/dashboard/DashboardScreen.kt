@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.List
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -329,7 +330,10 @@ fun DashboardScreenContent(
                         onNavigateToDestination(MainDestination.BANK_ACCOUNTS, false, false)
                     },
                     onChequesClick = {
-                        onNavigateToDestination(MainDestination.CHEQUES_CREDITS, false, false)
+                        onNavigateToDestination(MainDestination.CHEQUES, false, false)
+                    },
+                    onCreditsClick = {
+                        onNavigateToDestination(MainDestination.CREDITS, false, false)
                     }
                 )
             }
@@ -390,7 +394,8 @@ private fun DashboardTreasuryCard(
     accountsCount: Int,
     currencyUnit: String,
     onAccountsClick: () -> Unit,
-    onChequesClick: () -> Unit
+    onChequesClick: () -> Unit,
+    onCreditsClick: () -> Unit
 ) {
     RestoCard {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -514,7 +519,7 @@ private fun DashboardTreasuryCard(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             shape = RoundedCornerShape(12.dp)
                         )
-                        .clickable(onClick = onChequesClick)
+                        .clickable(onClick = onCreditsClick)
                         .padding(12.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -604,6 +609,7 @@ private fun DashboardTreasuryCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
+                        .clickable(onClick = onChequesClick)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -662,26 +668,36 @@ private fun DashboardTreasuryCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 RestoButton(
                     text = "حساب‌ها و صندوق‌ها",
                     onClick = onAccountsClick,
                     variant = RestoButtonVariant.Outlined,
                     leadingIcon = Icons.Rounded.AccountBalance,
                     compact = true,
-                    modifier = Modifier.weight(1f)
+                    fullWidth = true
                 )
-                RestoButton(
-                    text = "چک‌ها و نسیه‌ها",
-                    onClick = onChequesClick,
-                    variant = RestoButtonVariant.Outlined,
-                    leadingIcon = Icons.AutoMirrored.Rounded.EventNote,
-                    compact = true,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RestoButton(
+                        text = "مدیریت چک‌ها",
+                        onClick = onChequesClick,
+                        variant = RestoButtonVariant.Outlined,
+                        leadingIcon = Icons.AutoMirrored.Rounded.EventNote,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    RestoButton(
+                        text = "نسیه و اقساط",
+                        onClick = onCreditsClick,
+                        variant = RestoButtonVariant.Outlined,
+                        leadingIcon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

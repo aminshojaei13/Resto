@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -94,8 +96,8 @@ import com.braveboy.resto.data.model.SalesOrder
 import com.braveboy.resto.data.model.TenantState
 import com.braveboy.resto.data.service.SalePreview
 import com.braveboy.resto.data.service.SaleResult
-import com.braveboy.resto.domain.treasury.PaymentSplitPlan
 import com.braveboy.resto.domain.quantity.Quantity
+import com.braveboy.resto.domain.treasury.PaymentSplitPlan
 import com.braveboy.resto.domain.unit.UnitCatalog
 import com.braveboy.resto.domain.validation.PhoneValidator
 import com.braveboy.resto.ui.components.RestoChip
@@ -141,6 +143,8 @@ fun PosScreen(
     val isLoading by viewModel.isLoading.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
     val salePreview by viewModel.salePreview.collectAsState()
+    val checkoutBlockedReason by viewModel.checkoutBlockedReason.collectAsState()
+    val checkoutErrorMessage by viewModel.checkoutErrorMessage.collectAsState()
     val lastSale by viewModel.lastSale.collectAsState()
     val customerSearchQuery by viewModel.customerSearchQuery.collectAsState()
     val accounts by viewModel.accounts.collectAsState()
@@ -169,9 +173,12 @@ fun PosScreen(
         isLoading = isLoading,
         snackbarMessage = snackbarMessage,
         salePreview = salePreview,
+        checkoutBlockedReason = checkoutBlockedReason,
+        checkoutErrorMessage = checkoutErrorMessage,
         lastSale = lastSale,
         customerSearchQuery = customerSearchQuery,
         accounts = accounts,
+        onClearCheckoutError = { viewModel.clearCheckoutError() },
         modifier = modifier,
         currencyUnit = currencyUnit,
         onBackClick = onBackClick,
@@ -254,9 +261,12 @@ fun PosScreenContent(
     isLoading: Boolean,
     snackbarMessage: String?,
     salePreview: SalePreview?,
+    checkoutBlockedReason: String? = null,
+    checkoutErrorMessage: String? = null,
     lastSale: SaleResult.Success?,
     customerSearchQuery: String,
     accounts: List<FinancialAccountWithBalance> = emptyList(),
+    onClearCheckoutError: () -> Unit = {},
     modifier: Modifier = Modifier,
     currencyUnit: String = stringResource(R.string.currency_unit),
     onBackClick: () -> Unit = {},
@@ -555,6 +565,9 @@ fun PosScreenContent(
         // Mobile Bottom Sheet Cart
         if (!isExpandedWidth && isMobileCartSheetOpen) {
             ModalBottomSheet(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .statusBarsPadding(),
                 onDismissRequest = { isMobileCartSheetOpen = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ) {
@@ -591,6 +604,9 @@ fun PosScreenContent(
         // Customer Picker Modal
         if (isCustomerPickerOpen) {
             ModalBottomSheet(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .statusBarsPadding(),
                 onDismissRequest = {
                     onCustomerSearchQueryChange("")
                     isCustomerPickerOpen = false
@@ -682,6 +698,12 @@ fun PosScreenContent(
                 currencyUnit = currencyUnit,
                 preview = salePreview,
                 accounts = accounts,
+                customers = allCustomers,
+                onSelectCustomer = onSelectCustomer,
+                onCustomGuestNameChange = onSetCustomGuestName,
+                checkoutError = checkoutErrorMessage,
+                blockedReason = checkoutBlockedReason,
+                onClearCheckoutError = onClearCheckoutError,
                 onProcessCheckoutWithPlan = onProcessCheckoutWithPlan
             )
         }
@@ -733,7 +755,12 @@ fun CustomerPickerModal(
     onCreateQuickCustomer: (name: String, phone: String, address: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        modifier = Modifier
+            .navigationBarsPadding()
+            .statusBarsPadding(),
+        onDismissRequest = onDismiss
+    ) {
         CustomerPickerContent(
             customers = customers,
             selectedCustomer = selectedCustomer,
@@ -1287,7 +1314,9 @@ fun ScaleAddProductDialog(
     val estCogs = baseQty * baseCostPrice
     val estProfit = lineTotal - estCogs
 
-    val isQtyValid = Quantity.toMicros(qty) > 0L && Quantity.toMicros(baseQty) <= Quantity.toMicros(availableBaseStock)
+    val isQtyValid = Quantity.toMicros(qty) > 0L && Quantity.toMicros(baseQty) <= Quantity.toMicros(
+        availableBaseStock
+    )
     val isPriceValid = unitPriceVal > 0.0
 
     RestoDialog(
@@ -1317,7 +1346,11 @@ fun ScaleAddProductDialog(
                     )
                     Text(
                         text = if (factor != 1.0) {
-                            "${PersianFormatter.formatQuantity(maxInUnit)} ${selectedUnit.unitName} (${PersianFormatter.formatQuantity(availableBaseStock)} ${product.unit})"
+                            "${PersianFormatter.formatQuantity(maxInUnit)} ${selectedUnit.unitName} (${
+                                PersianFormatter.formatQuantity(
+                                    availableBaseStock
+                                )
+                            } ${product.unit})"
                         } else {
                             "${PersianFormatter.formatQuantity(availableBaseStock)} ${product.unit}"
                         },
@@ -1339,7 +1372,10 @@ fun ScaleAddProductDialog(
                         items(availableUnits) { u ->
                             RestoChip(
                                 text = u.unitName,
-                                selected = u.unitName.equals(selectedUnit.unitName, ignoreCase = true),
+                                selected = u.unitName.equals(
+                                    selectedUnit.unitName,
+                                    ignoreCase = true
+                                ),
                                 onClick = { selectedUnit = u }
                             )
                         }
@@ -1368,12 +1404,16 @@ fun ScaleAddProductDialog(
                                 qtyText = if (Quantity.isWholeNumber(p)) {
                                     p.toLong().toString()
                                 } else {
-                                    java.math.BigDecimal.valueOf(p).stripTrailingZeros().toPlainString()
+                                    java.math.BigDecimal.valueOf(p).stripTrailingZeros()
+                                        .toPlainString()
                                 }
                             },
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
                         ) {
                             Text(
                                 text = "${PersianFormatter.formatQuantity(p)} ${selectedUnit.unitName}",
@@ -1389,8 +1429,12 @@ fun ScaleAddProductDialog(
 
             RestoTextField(
                 value = unitPriceText,
-                onValueChange = { unitPriceText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' } },
-                visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(true),
+                onValueChange = {
+                    unitPriceText = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' }
+                },
+                visualTransformation = com.braveboy.resto.util.ThousandsSeparatorVisualTransformation(
+                    true
+                ),
                 label = "قیمت فروش هر ${selectedUnit.unitName} ($currencyUnit)",
                 errorText = if (!isPriceValid) "قیمت فروش برای افزودن به سبد الزامی است" else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -1437,7 +1481,11 @@ fun ScaleAddProductDialog(
                                     color = if (isPositive) RestoTheme.colors.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
                                 )
                                 Text(
-                                    text = "${if (isPositive) "+" else "−"}${PersianFormatter.formatTomans(kotlin.math.abs(estProfit))} $currencyUnit",
+                                    text = "${if (isPositive) "+" else "−"}${
+                                        PersianFormatter.formatTomans(
+                                            kotlin.math.abs(estProfit)
+                                        )
+                                    } $currencyUnit",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isPositive) RestoTheme.colors.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer
@@ -1498,7 +1546,11 @@ private val samplePosCartItems = listOf(
     )
 )
 
-@Preview(showBackground = true, name = "POS Screen Desktop Preview", device = "spec:width=1280dp,height=800dp")
+@Preview(
+    showBackground = true,
+    name = "POS Screen Desktop Preview",
+    device = "spec:width=1280dp,height=800dp"
+)
 @Composable
 fun PosScreenDesktopPreview() {
     RestoTheme {
@@ -1509,7 +1561,12 @@ fun PosScreenDesktopPreview() {
             selectedCategory = null,
             searchQuery = "",
             cartItems = samplePosCartItems,
-            selectedCustomer = Customer(id = "cust1", orgId = "org1", name = "رضا احمدی", phone = "09121112233"),
+            selectedCustomer = Customer(
+                id = "cust1",
+                orgId = "org1",
+                name = "رضا احمدی",
+                phone = "09121112233"
+            ),
             selectedChannel = SalesChannel.WALK_IN,
             customGuestName = "",
             customInvoiceNumber = "101",
@@ -1518,8 +1575,22 @@ fun PosScreenDesktopPreview() {
             lastCompletedOrder = null,
             selectedVariantProduct = null,
             isBarcodeScannerOpen = false,
-            customers = listOf(Customer(id = "cust1", orgId = "org1", name = "رضا احمدی", phone = "09121112233")),
-            allCustomers = listOf(Customer(id = "cust1", orgId = "org1", name = "رضا احمدی", phone = "09121112233")),
+            customers = listOf(
+                Customer(
+                    id = "cust1",
+                    orgId = "org1",
+                    name = "رضا احمدی",
+                    phone = "09121112233"
+                )
+            ),
+            allCustomers = listOf(
+                Customer(
+                    id = "cust1",
+                    orgId = "org1",
+                    name = "رضا احمدی",
+                    phone = "09121112233"
+                )
+            ),
             isLoading = false,
             snackbarMessage = null,
             salePreview = null,

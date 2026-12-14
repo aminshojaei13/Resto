@@ -385,7 +385,8 @@ object PartyStatementCalculator {
             when (cheque.status) {
                 ChequeStatus.CLEARED -> {
                     val clearTs = cheque.clearedAt ?: cheque.dueDate
-                    if (clearTs in fromMillis..toMillis) {
+                    val remainingClear = cheque.remainingAmount
+                    if (clearTs in fromMillis..toMillis && remainingClear > 0L) {
                         rawTimeline += PartyStatementEntry(
                             id = "chq_clr_${cheque.id}",
                             timestamp = clearTs,
@@ -393,8 +394,8 @@ object PartyStatementCalculator {
                             title = "پاس شدن چک #${cheque.chequeNumber}",
                             subtitle = "تسویه قطعی چک$bankSuffix",
                             refNumber = cheque.chequeNumber,
-                            creditAmount = cheque.amount,
-                            chequeAmount = cheque.amount,
+                            creditAmount = remainingClear,
+                            chequeAmount = remainingClear,
                             chequeStatus = ChequeStatus.CLEARED,
                             imagePath = cheque.imagePath
                         )
@@ -603,16 +604,16 @@ object PartyStatementCalculator {
                 chequesTotalCount++
                 when (chq.status) {
                     ChequeStatus.PENDING, ChequeStatus.DEPOSITED -> {
-                        chequesPending += chq.amount
+                        chequesPending += chq.remainingAmount
                         chequesPendingCount++
                         if (chq.dueDate < todayStart) overdueChequesCount++
                     }
                     ChequeStatus.BOUNCED -> {
-                        chequesBounced += chq.amount
+                        chequesBounced += chq.remainingAmount
                         chequesBouncedCount++
                     }
-                    ChequeStatus.CANCELLED -> {
-                        chequesCancelled += chq.amount
+                    ChequeStatus.CANCELLED, ChequeStatus.CONVERTED -> {
+                        chequesCancelled += chq.remainingAmount
                         chequesCancelledCount++
                     }
                     ChequeStatus.CLEARED -> chequesClearedCount++
@@ -623,12 +624,12 @@ object PartyStatementCalculator {
             if (chq.status == ChequeStatus.CLEARED) {
                 val clearTs = chq.clearedAt ?: chq.dueDate
                 if (clearTs in fromMillis..toMillis) {
-                    chequesCleared += chq.amount
+                    chequesCleared += chq.remainingAmount
                 }
             } else if (chq.status == ChequeStatus.ENDORSED) {
                 val endorseTs = chq.clearedAt ?: chq.issueDate
                 if (endorseTs in fromMillis..toMillis) {
-                    chequesEndorsed += chq.amount
+                    chequesEndorsed += chq.remainingAmount
                 }
             }
         }

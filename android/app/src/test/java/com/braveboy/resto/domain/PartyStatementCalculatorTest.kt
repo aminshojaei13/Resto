@@ -375,4 +375,102 @@ class PartyStatementCalculatorTest {
         assertEquals(1, sd)
         assertTrue(end >= start)
     }
+
+    @Test
+    fun `partially settled and converted cheques use remaining amount without double counting`() {
+        val custId = "cust_conv"
+        val ord = SalesOrder(
+            id = "ord_c1",
+            orderNumber = "S-901",
+            orgId = "org_1",
+            storeId = "st_1",
+            warehouseId = "wh_1",
+            customerId = custId,
+            items = emptyList(),
+            subtotal = 10_000_000.0,
+            discountAmount = 0.0,
+            taxAmount = 0.0,
+            totalAmount = 10_000_000.0,
+            paidAmount = 3_000_000.0,
+            paymentMethod = PaymentMethod.CHEQUE,
+            paymentStatus = PaymentStatus.PARTIAL,
+            createdAt = baseTime
+        )
+        val partialTx = AccountTransaction(
+            id = "tx_part_1",
+            orgId = "org_1",
+            storeId = "st_1",
+            accountId = "acc_1",
+            direction = TransactionDirection.IN,
+            amount = 3_000_000L,
+            method = TransactionMethod.CASH,
+            sourceType = TransactionSourceType.CUSTOMER_SETTLEMENT,
+            sourceId = "ord_c1",
+            partyType = PartyType.CUSTOMER,
+            partyId = custId,
+            occurredAt = baseTime + day
+        )
+        val cheque = Cheque(
+            id = "chq_part",
+            orgId = "org_1",
+            storeId = "st_1",
+            direction = ChequeDirection.RECEIVABLE,
+            chequeNumber = "5566",
+            partyType = PartyType.CUSTOMER,
+            partyId = custId,
+            refType = "SALE_ORDER",
+            refId = "ord_c1",
+            amount = 10_000_000L,
+            settledAmount = 3_000_000L,
+            issueDate = baseTime,
+            dueDate = baseTime + 20L * day,
+            status = ChequeStatus.PENDING
+        )
+
+        val partialSummary = PartyStatementCalculator.computePartySummary(
+            partyType = PartyType.CUSTOMER,
+            partyId = custId,
+            allTransactions = listOf(partialTx),
+            allCheques = listOf(cheque),
+            partyDebts = emptyList(),
+            allOrders = listOf(ord),
+            allPurchases = emptyList(),
+            nowMillis = baseTime + 2L * day
+        )
+        assertEquals(3_000_000L, partialSummary.actualSettled)
+        assertEquals(7_000_000L, partialSummary.chequesPending)
+        assertEquals(7_000_000L, partialSummary.netOutstanding)
+
+        val convertedCheque = cheque.copy(status = ChequeStatus.CONVERTED, settledAmount = 10_000_000L)
+        val remainderDebt = CreditDebt(
+            id = "debt_conv",
+            orgId = "org_1",
+            storeId = "st_1",
+            direction = DebtDirection.RECEIVABLE,
+            partyType = PartyType.CUSTOMER,
+            partyId = custId,
+            partyName = "مشتری",
+            refType = "SALE_ORDER",
+            refId = "ord_c1",
+            totalAmount = 7_000_000L,
+            paidAmount = 0L,
+            dueDate = baseTime + 30L * day,
+            status = DebtStatus.OPEN,
+            createdAt = baseTime + 2L * day
+        )
+        val convertedSummary = PartyStatementCalculator.computePartySummary(
+            partyType = PartyType.CUSTOMER,
+            partyId = custId,
+            allTransactions = listOf(partialTx),
+            allCheques = listOf(convertedCheque),
+            partyDebts = listOf(remainderDebt),
+            allOrders = listOf(ord),
+            allPurchases = emptyList(),
+            nowMillis = baseTime + 3L * day
+        )
+        assertEquals(3_000_000L, convertedSummary.actualSettled)
+        assertEquals(0L, convertedSummary.chequesPending)
+        assertEquals(7_000_000L, convertedSummary.openCredit)
+        assertEquals(7_000_000L, convertedSummary.netOutstanding)
+    }
 }

@@ -1,7 +1,9 @@
 package com.braveboy.resto.ui
 
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PointOfSale
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -107,10 +110,14 @@ import com.braveboy.resto.ui.theme.RestoSpacing
 import com.braveboy.resto.domain.treasury.PartyType
 import com.braveboy.resto.ui.treasury.BankAccountsScreen
 import com.braveboy.resto.ui.treasury.BankAccountsViewModel
-import com.braveboy.resto.ui.treasury.ChequesAndCreditsScreen
+import com.braveboy.resto.ui.treasury.BankSmsScreen
+import com.braveboy.resto.ui.treasury.BankSmsViewModel
+import com.braveboy.resto.ui.treasury.ChequesScreen
 import com.braveboy.resto.ui.treasury.ChequesAndCreditsViewModel
+import com.braveboy.resto.ui.treasury.CreditsScreen
 import com.braveboy.resto.ui.treasury.PartyStatementScreen
 import com.braveboy.resto.ui.treasury.PartyStatementViewModel
+import com.braveboy.resto.util.ImageStorageManager
 import com.braveboy.resto.util.DueReminderNotifier
 import com.braveboy.resto.util.DueReminderScheduler
 import com.braveboy.resto.util.LocalBackupManager
@@ -135,8 +142,10 @@ enum class MainDestination(
     SUPPLIERS("Suppliers", "تأمین‌کنندگان", Icons.Rounded.Domain),
     EXPENSES("Expenses", "هزینه‌های جاری", Icons.Rounded.Payments),
     BANK_ACCOUNTS("Bank Accounts", "حساب‌ها و نقدینگی", Icons.Rounded.AccountBalance),
-    CHEQUES_CREDITS("Cheques & Credits", "چک و نسیه", Icons.Rounded.EventNote),
+    CHEQUES("Cheques", "چک‌ها", Icons.Rounded.EventNote),
+    CREDITS("Credits", "نسیه و اقساط", Icons.AutoMirrored.Rounded.ReceiptLong),
     PARTY_STATEMENTS("Party Statements", "صورت‌حساب اشخاص", Icons.Rounded.AccountBalanceWallet),
+    BANK_SMS("Bank SMS", "پیامک بانکی", Icons.Rounded.Sms),
     SETTINGS("Settings", "تنظیمات", Icons.Rounded.Settings)
 }
 
@@ -155,7 +164,10 @@ private fun destinationVisualOrderIndex(destination: MainDestination): Int {
 
 private val navigationStackSaver = listSaver(
     save = { stack -> stack.map { it.name } },
-    restore = { names -> names.map { valueOf(it) } }
+    restore = { names ->
+        names.mapNotNull { runCatching { valueOf(it) }.getOrNull() }
+            .ifEmpty { listOf(MainDestination.ACCOUNTING) }
+    }
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -191,7 +203,7 @@ fun MainAppScreen(
             isQuickPanelExpanded = false
         } else if (isTenantSwitcherOpen) {
             isTenantSwitcherOpen = false
-        } else if (currentDestination == MainDestination.PARTY_STATEMENTS && navigationStack.size > 1) {
+        } else if ((currentDestination == MainDestination.PARTY_STATEMENTS || currentDestination == MainDestination.BANK_SMS) && navigationStack.size > 1) {
             navigationStack = navigationStack.dropLast(1)
         } else if (currentDestination != MainDestination.ACCOUNTING) {
             // Back returns straight to Dashboard instead of walking visit history (P2-01).
@@ -245,9 +257,20 @@ fun MainAppScreen(
     val bankAccountsViewModel: BankAccountsViewModel = koinViewModel()
     val chequesAndCreditsViewModel: ChequesAndCreditsViewModel = koinViewModel()
     val partyStatementViewModel: PartyStatementViewModel = koinViewModel()
+    val bankSmsViewModel: BankSmsViewModel = koinViewModel()
 
     val dueRemindersEnabled by tenantPreferences.dueRemindersEnabled.collectAsState(initial = true)
     val dueReminderLeadDays by tenantPreferences.dueReminderLeadDays.collectAsState(initial = 1)
+    val imageStorageTreeUri by tenantPreferences.imageStorageTreeUri.collectAsState(initial = null)
+    val imageStorageDisplayPath by tenantPreferences.imageStorageDisplayPath.collectAsState(initial = "")
+    val hasDismissedStorageBackupNotice by tenantPreferences.hasDismissedStorageBackupNotice.collectAsState(initial = false)
+    val lastBackupTimestamp by tenantPreferences.lastBackupTimestamp.collectAsState(initial = 0L)
+
+    val rootContext = LocalContext.current
+    LaunchedEffect(imageStorageTreeUri) {
+        val parsedUri = imageStorageTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        ImageStorageManager.setCachedStorageTreeUri(rootContext, parsedUri)
+    }
 
     val dashboardQuickGroups = listOf(
         DashboardQuickActionGroup(
@@ -291,9 +314,13 @@ fun MainAppScreen(
                     MainDestination.BANK_ACCOUNTS.icon
                 ) { navigateTo(MainDestination.BANK_ACCOUNTS) },
                 DashboardQuickAction(
-                    MainDestination.CHEQUES_CREDITS.titleFa,
-                    MainDestination.CHEQUES_CREDITS.icon
-                ) { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                    MainDestination.CHEQUES.titleFa,
+                    MainDestination.CHEQUES.icon
+                ) { navigateTo(MainDestination.CHEQUES) },
+                DashboardQuickAction(
+                    MainDestination.CREDITS.titleFa,
+                    MainDestination.CREDITS.icon
+                ) { navigateTo(MainDestination.CREDITS) },
                 DashboardQuickAction(
                     MainDestination.PARTY_STATEMENTS.titleFa,
                     MainDestination.PARTY_STATEMENTS.icon
@@ -301,6 +328,10 @@ fun MainAppScreen(
                     partyStatementViewModel.openOverview(PartyType.CUSTOMER)
                     navigateTo(MainDestination.PARTY_STATEMENTS)
                 },
+                DashboardQuickAction(
+                    MainDestination.BANK_SMS.titleFa,
+                    MainDestination.BANK_SMS.icon
+                ) { navigateTo(MainDestination.BANK_SMS) },
                 DashboardQuickAction(
                     stringResource(R.string.quick_record_financial_doc),
                     Icons.Rounded.Payments
@@ -449,7 +480,8 @@ fun MainAppScreen(
                             CustomerScreen(
                                 viewModel = customerViewModel,
                                 currencyUnit = currencyUnit,
-                                onOpenChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                                onOpenCheques = { navigateTo(MainDestination.CHEQUES) },
+                                onOpenCredits = { navigateTo(MainDestination.CREDITS) },
                                 onOpenPartyStatement = { customer ->
                                     partyStatementViewModel.openParty(PartyType.CUSTOMER, customer.id)
                                     navigateTo(MainDestination.PARTY_STATEMENTS)
@@ -466,7 +498,8 @@ fun MainAppScreen(
                             SupplierScreen(
                                 viewModel = supplierViewModel,
                                 currencyUnit = currencyUnit,
-                                onOpenChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                                onOpenCheques = { navigateTo(MainDestination.CHEQUES) },
+                                onOpenCredits = { navigateTo(MainDestination.CREDITS) },
                                 onOpenPartyStatement = { supplier ->
                                     partyStatementViewModel.openParty(PartyType.SUPPLIER, supplier.id)
                                     navigateTo(MainDestination.PARTY_STATEMENTS)
@@ -491,19 +524,44 @@ fun MainAppScreen(
                             BankAccountsScreen(
                                 viewModel = bankAccountsViewModel,
                                 currencyUnit = currencyUnit,
-                                onNavigateToCheques = { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                                showStorageBackupNotice = !hasDismissedStorageBackupNotice && imageStorageTreeUri.isNullOrBlank(),
+                                onDismissStorageBackupNotice = {
+                                    coroutineScope.launch {
+                                        tenantPreferences.setHasDismissedStorageBackupNotice(true)
+                                    }
+                                },
+                                onOpenSettingsForBackup = { navigateTo(MainDestination.SETTINGS) },
+                                onNavigateToCheques = { navigateTo(MainDestination.CHEQUES) },
+                                onNavigateToCredits = { navigateTo(MainDestination.CREDITS) },
+                                onNavigateToBankSms = { navigateTo(MainDestination.BANK_SMS) },
                                 onBackClick = { navigateBack() }
                             )
                         }
 
-                        MainDestination.CHEQUES_CREDITS -> {
-                            ChequesAndCreditsScreen(
+                        MainDestination.CHEQUES -> {
+                            ChequesScreen(
                                 viewModel = chequesAndCreditsViewModel,
                                 currencyUnit = currencyUnit,
+                                onOpenCredits = { navigateTo(MainDestination.CREDITS) },
                                 onOpenPartyStatements = {
                                     partyStatementViewModel.openOverview(PartyType.CUSTOMER)
                                     navigateTo(MainDestination.PARTY_STATEMENTS)
                                 },
+                                onOpenBankSms = { navigateTo(MainDestination.BANK_SMS) },
+                                onBackClick = { navigateBack() }
+                            )
+                        }
+
+                        MainDestination.CREDITS -> {
+                            CreditsScreen(
+                                viewModel = chequesAndCreditsViewModel,
+                                currencyUnit = currencyUnit,
+                                onOpenCheques = { navigateTo(MainDestination.CHEQUES) },
+                                onOpenPartyStatements = {
+                                    partyStatementViewModel.openOverview(PartyType.CUSTOMER)
+                                    navigateTo(MainDestination.PARTY_STATEMENTS)
+                                },
+                                onOpenBankSms = { navigateTo(MainDestination.BANK_SMS) },
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -512,7 +570,15 @@ fun MainAppScreen(
                             PartyStatementScreen(
                                 viewModel = partyStatementViewModel,
                                 currencyUnit = currencyUnit,
-                                onNavigateToChequesAndCredits = { navigateTo(MainDestination.CHEQUES_CREDITS) },
+                                onNavigateToCheques = { navigateTo(MainDestination.CHEQUES) },
+                                onNavigateToCredits = { navigateTo(MainDestination.CREDITS) },
+                                onBackClick = { navigateBack() }
+                            )
+                        }
+
+                        MainDestination.BANK_SMS -> {
+                            BankSmsScreen(
+                                viewModel = bankSmsViewModel,
                                 onBackClick = { navigateBack() }
                             )
                         }
@@ -546,6 +612,10 @@ fun MainAppScreen(
                                 }
                             }
 
+                            val storageStats = remember(isBackupInProgress, tenantState.activeOrgId) {
+                                ImageStorageManager.getStorageStats(context)
+                            }
+
                             SettingsScreen(
                                 tenantState = tenantState,
                                 isBackupInProgress = isBackupInProgress,
@@ -553,7 +623,43 @@ fun MainAppScreen(
                                 currentCurrencyUnit = currencyUnit,
                                 hasExistingData = hasExistingData,
                                 totalRecordsCount = totalRecordsCount,
+                                imageStorageDisplayPath = imageStorageDisplayPath,
+                                hasCustomStorageFolder = !imageStorageTreeUri.isNullOrBlank(),
+                                receiptImagesCount = storageStats.receiptsAndChequesCount,
+                                receiptImagesSizeLabel = ImageStorageManager.formatReadableBytes(storageStats.totalBytes),
+                                lastBackupTimestamp = lastBackupTimestamp,
                                 onAvatarClick = { avatarPickerLauncher.launch("image/*") },
+                                onSelectImageStorageFolder = { treeUri ->
+                                    coroutineScope.launch {
+                                        ImageStorageManager.setCachedStorageTreeUri(context, treeUri)
+                                        val display = ImageStorageManager.getTreeDisplayName(context, treeUri)
+                                        tenantPreferences.setImageStorageLocation(treeUri.toString(), display)
+                                        tenantPreferences.setHasDismissedStorageBackupNotice(true)
+                                        val copied = ImageStorageManager.syncInternalImagesToTreeUri(context, treeUri)
+                                        val msg = if (copied > 0) {
+                                            "پوشه ذخیره تصاویر انتخاب شد و $copied تصویر به آن منتقل گردید"
+                                        } else {
+                                            "پوشه ذخیره تصاویر فیش و چک انتخاب شد"
+                                        }
+                                        snackbarHostState.showSnackbar(msg)
+                                    }
+                                },
+                                onClearImageStorageFolder = {
+                                    coroutineScope.launch {
+                                        ImageStorageManager.setCachedStorageTreeUri(context, null)
+                                        tenantPreferences.setImageStorageLocation(null, "")
+                                    }
+                                },
+                                onSyncImagesToFolder = {
+                                    val raw = imageStorageTreeUri ?: return@SettingsScreen
+                                    coroutineScope.launch {
+                                        isBackupInProgress = true
+                                        val treeUri = Uri.parse(raw)
+                                        val copied = ImageStorageManager.syncInternalImagesToTreeUri(context, treeUri)
+                                        isBackupInProgress = false
+                                        snackbarHostState.showSnackbar("$copied تصویر فیش و چک در پوشه انتخابی همگام‌سازی شد")
+                                    }
+                                },
                                 onUpdateTaxRate = { rate ->
                                     coroutineScope.launch {
                                         tenantPreferences.setDefaultTaxRate(rate)
@@ -579,17 +685,18 @@ fun MainAppScreen(
                                 onExportBackupToUri = { uri ->
                                     coroutineScope.launch {
                                         isBackupInProgress = true
-                                        val success = LocalBackupManager.writeBackupToUri(
+                                        val outcome = LocalBackupManager.exportBackupToUriDetailed(
                                             context = context,
                                             uri = uri,
                                             database = database,
                                             tenantPreferences = tenantPreferences
                                         )
                                         isBackupInProgress = false
-                                        if (success) {
+                                        if (outcome.success) {
+                                            val sizeLabel = ImageStorageManager.formatReadableBytes(outcome.fileSizeBytes)
                                             Toast.makeText(
                                                 context,
-                                                "فایل پشتیبان با موفقیت ذخیره شد.",
+                                                "فایل پشتیبان کامل با ${outcome.imagesCount} تصویر ($sizeLabel) ذخیره شد.",
                                                 Toast.LENGTH_LONG
                                             ).show()
                                         } else {
@@ -598,6 +705,44 @@ fun MainAppScreen(
                                                 "خطا در ایجاد و ذخیره فایل پشتیبان.",
                                                 Toast.LENGTH_LONG
                                             ).show()
+                                        }
+                                    }
+                                },
+                                onShareBackupNow = {
+                                    coroutineScope.launch {
+                                        isBackupInProgress = true
+                                        val outcome = LocalBackupManager.createShareableBackupFile(
+                                            context = context,
+                                            database = database,
+                                            tenantPreferences = tenantPreferences
+                                        )
+                                        isBackupInProgress = false
+                                        val file = outcome.shareFile
+                                        if (outcome.success && file != null) {
+                                            val fileUri = FileProvider.getUriForFile(
+                                                context,
+                                                "${context.packageName}.fileprovider",
+                                                file
+                                            )
+                                            val sizeLabel = ImageStorageManager.formatReadableBytes(outcome.fileSizeBytes)
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/octet-stream"
+                                                putExtra(Intent.EXTRA_STREAM, fileUri)
+                                                putExtra(
+                                                    Intent.EXTRA_SUBJECT,
+                                                    "فایل پشتیبان کامل حسابداری Resto"
+                                                )
+                                                putExtra(
+                                                    Intent.EXTRA_TEXT,
+                                                    "فایل پشتیبان کامل دیتابیس و ${outcome.imagesCount} تصویر فیش و چک (حجم: $sizeLabel)"
+                                                )
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(
+                                                Intent.createChooser(shareIntent, "ارسال فایل پشتیبان (تلگرام، واتساپ...)")
+                                            )
+                                        } else {
+                                            snackbarHostState.showSnackbar("خطا در آماده‌سازی فایل پشتیبان برای ارسال")
                                         }
                                     }
                                 },
@@ -614,8 +759,8 @@ fun MainAppScreen(
                                         result.fold(
                                             onSuccess = { summary ->
                                                 val msg =
-                                                    "بازگردانی اطلاعات با موفقیت انجام شد:\n" +
-                                                            "کالاها: ${summary.productsCount} | سفارش‌ها: ${summary.salesOrdersCount} | مشتریان: ${summary.customersCount} | تأمین‌کنندگان: ${summary.suppliersCount} | خریدها: ${summary.purchasesCount} | هزینه‌ها: ${summary.expensesCount}"
+                                                    "بازگردانی با موفقیت انجام شد: " +
+                                                            "کالاها ${summary.productsCount} · سفارش‌ها ${summary.salesOrdersCount} · حساب‌ها ${summary.financialAccountsCount} · چک‌ها ${summary.chequesCount} · تصاویر ${summary.imagesCount}"
                                                 snackbarHostState.showSnackbar(msg)
                                             },
                                             onFailure = { error ->

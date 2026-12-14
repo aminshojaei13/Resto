@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.braveboy.resto.data.local.db.dao.AccountTransactionDao
 import com.braveboy.resto.data.local.db.dao.AppSettingsDao
+import com.braveboy.resto.data.local.db.dao.BankSmsDao
 import com.braveboy.resto.data.local.db.dao.CartDao
 import com.braveboy.resto.data.local.db.dao.ChequeDao
 import com.braveboy.resto.data.local.db.dao.CreditDebtDao
@@ -25,6 +26,7 @@ import com.braveboy.resto.data.local.db.dao.SupplierDao
 import com.braveboy.resto.data.local.db.dao.TenantDao
 import com.braveboy.resto.data.local.db.entity.AccountTransactionEntity
 import com.braveboy.resto.data.local.db.entity.AppSettingsEntity
+import com.braveboy.resto.data.local.db.entity.BankSmsRecordEntity
 import com.braveboy.resto.data.local.db.entity.CartItemEntity
 import com.braveboy.resto.data.local.db.entity.ChequeEntity
 import com.braveboy.resto.data.local.db.entity.CreditDebtEntity
@@ -71,9 +73,10 @@ import com.braveboy.resto.data.local.db.entity.WarehouseEntity
         FinancialAccountEntity::class,
         AccountTransactionEntity::class,
         ChequeEntity::class,
-        CreditDebtEntity::class
+        CreditDebtEntity::class,
+        BankSmsRecordEntity::class
     ],
-    version = 5
+    version = 7
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
@@ -96,6 +99,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun accountTransactionDao(): AccountTransactionDao
     abstract fun chequeDao(): ChequeDao
     abstract fun creditDebtDao(): CreditDebtDao
+    abstract fun bankSmsDao(): BankSmsDao
 
     companion object {
         @Volatile
@@ -108,7 +112,11 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "resto_db"
                 )
-                    .addMigrations(RestoMigrations.MIGRATION_4_5)
+                    .addMigrations(
+                        RestoMigrations.MIGRATION_4_5,
+                        RestoMigrations.MIGRATION_5_6,
+                        RestoMigrations.MIGRATION_6_7
+                    )
                     .fallbackToDestructiveMigration()
                     .addCallback(AccountingSeed.callback)
                     .build()

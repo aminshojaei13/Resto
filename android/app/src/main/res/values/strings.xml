@@ -274,7 +274,7 @@
     <string name="grant_camera_permission">اعطای دسترسی دوربین</string>
     <string name="manual_barcode_entry">ورود دستی کد یا بارکد کالا</string>
     <string name="barcode_placeholder">مثلاً: 6260000000000</string>
-    <string name="checkout_and_payment_title">تسویه حساب و پرداخت فاکتور</string>
+    <string name="checkout_and_payment_title">پرداخت فاکتور</string>
     <string name="total_payable_amount">مبلغ کل قابل پرداخت</string>
     <string name="guest_customer_prefix">مشتری مهمان:</string>
     <string name="sales_channel_prefix">کانال فروش:</string>

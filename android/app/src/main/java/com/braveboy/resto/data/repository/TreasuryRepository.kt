@@ -26,6 +26,7 @@ import com.braveboy.resto.domain.treasury.AccountType
 import com.braveboy.resto.domain.treasury.ChequeDirection
 import com.braveboy.resto.domain.treasury.ChequeInput
 import com.braveboy.resto.domain.treasury.ChequeStatus
+import com.braveboy.resto.domain.treasury.CreditGuaranteeType
 import com.braveboy.resto.domain.treasury.DebtDirection
 import com.braveboy.resto.domain.treasury.DebtStatus
 import com.braveboy.resto.domain.treasury.DueUrgency
@@ -47,6 +48,20 @@ sealed class DeleteAccountOutcome {
     data object Deleted : DeleteAccountOutcome()
     data class Archived(val transactionCount: Int, val chequeCount: Int) : DeleteAccountOutcome()
 }
+
+data class ChequeConversionOutcome(
+    val partialUpdated: Boolean,
+    val converted: Boolean,
+    val remainingOnCheque: Long
+)
+
+data class GradualSettlementResult(
+    val totalAppliedToDebts: Long,
+    val settledDebtsCount: Int,
+    val partialDebtsCount: Int,
+    val advanceCreditAmount: Long,
+    val remainingOpenCreditAfter: Long
+)
 
 interface TreasuryRepository {
     fun getAccountsWithBalances(orgId: String): Flow<List<FinancialAccountWithBalance>>
@@ -165,6 +180,49 @@ interface TreasuryRepository {
         debtId: String,
         chequeInput: ChequeInput
     )
+
+    suspend fun settleCreditDebtWithPlan(
+        debtId: String,
+        plan: PaymentSplitPlan,
+        occurredAt: Long = System.currentTimeMillis(),
+        note: String = ""
+    )
+
+    suspend fun settlePartyDebtsGradually(
+        orgId: String,
+        storeId: String,
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        plan: PaymentSplitPlan,
+        occurredAt: Long = System.currentTimeMillis(),
+        note: String = ""
+    ): GradualSettlementResult
+
+    suspend fun settleOrConvertCheque(
+        chequeId: String,
+        plan: PaymentSplitPlan,
+        keepChequeOpenIfPartial: Boolean = false,
+        occurredAt: Long = System.currentTimeMillis(),
+        note: String = ""
+    ): ChequeConversionOutcome
+
+    suspend fun createStandaloneCreditDebt(
+        orgId: String,
+        storeId: String,
+        direction: DebtDirection,
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        amount: Long,
+        dueDate: Long,
+        installmentLabel: String = "نسیه مستقیم",
+        refNumber: String = "",
+        guaranteeType: CreditGuaranteeType = CreditGuaranteeType.NONE,
+        guaranteeRef: String = "",
+        guaranteeImagePath: String? = null,
+        note: String = ""
+    ): CreditDebt
 
     suspend fun createStandaloneCheque(
         orgId: String,
@@ -850,6 +908,480 @@ class TreasuryRepositoryImpl(
         }
     }
 
+    override suspend fun settleCreditDebtWithPlan(
+        debtId: String,
+        plan: PaymentSplitPlan,
+        occurredAt: Long,
+        note: String
+    ) {
+        val paymentTotal = plan.immediateTotal + plan.chequesTotal
+        require(paymentTotal > 0L) { "حداقل یک پرداخت نقدی/بانکی یا چک وارد کنید" }
+        database.withTransaction {
+            val entity = debtDao.getDebtByIdDirect(debtId) ?: error("سند نسیه یافت نشد")
+            val debt = entity.toDomain()
+            val remaining = debt.remainingAmount
+            require(remaining > 0L) { "این بدهی قبلاً تسویه شده است" }
+            require(paymentTotal <= remaining) { "مجموع پرداخت از مانده بدهی بیشتر است" }
+
+            val isReceivable = debt.direction == DebtDirection.RECEIVABLE
+            for (p in plan.immediatePayments) {
+                if (p.amount <= 0L) continue
+                val tx = AccountTransaction(
+                    orgId = debt.orgId,
+                    storeId = debt.storeId,
+                    accountId = p.accountId,
+                    direction = if (isReceivable) TransactionDirection.IN else TransactionDirection.OUT,
+                    amount = p.amount,
+                    method = p.method,
+                    sourceType = if (isReceivable) TransactionSourceType.CUSTOMER_SETTLEMENT else TransactionSourceType.SUPPLIER_SETTLEMENT,
+                    sourceId = debt.refId,
+                    partyType = debt.partyType,
+                    partyId = debt.partyId,
+                    partyName = debt.partyName,
+                    receiptRefNumber = p.receiptRefNumber.trim(),
+                    receiptImagePath = p.receiptImagePath,
+                    occurredAt = occurredAt,
+                    note = p.note.ifBlank { note.ifBlank { "تسویه تدریجی ${debt.installmentLabel} (${debt.refNumber})" } }
+                )
+                txDao.insertTransaction(tx.toEntity())
+                ledgerDao.insertLedgerEntry(
+                    LedgerEntry(
+                        orgId = debt.orgId,
+                        storeId = debt.storeId,
+                        entryNumber = "SET-${System.currentTimeMillis().toString().takeLast(6)}",
+                        type = if (isReceivable) LedgerType.CREDIT else LedgerType.DEBIT,
+                        category = if (isReceivable) LedgerCategory.CASH_IN else LedgerCategory.CASH_OUT,
+                        amount = p.amount.toDouble(),
+                        description = "${if (isReceivable) "دریافت تدریجی از" else "پرداخت تدریجی به"} ${debt.partyName} (${debt.refNumber})",
+                        referenceId = debt.refId,
+                        accountId = p.accountId,
+                        receiptRefNumber = p.receiptRefNumber.trim(),
+                        receiptImagePath = p.receiptImagePath,
+                        createdAt = occurredAt
+                    ).toEntity()
+                )
+            }
+
+            for (c in plan.cheques) {
+                if (c.amount <= 0L) continue
+                val cheque = Cheque(
+                    orgId = debt.orgId,
+                    storeId = debt.storeId,
+                    direction = if (isReceivable) ChequeDirection.RECEIVABLE else ChequeDirection.PAYABLE,
+                    chequeNumber = c.chequeNumber.trim(),
+                    sayadId = c.sayadId.trim(),
+                    issuerBankName = c.issuerBankName.trim(),
+                    bankAccountId = c.bankAccountId,
+                    partyType = debt.partyType,
+                    partyId = debt.partyId,
+                    partyName = debt.partyName,
+                    refType = debt.refType,
+                    refId = debt.refId,
+                    refNumber = debt.refNumber,
+                    amount = c.amount,
+                    issueDate = c.issueDate,
+                    dueDate = c.dueDate,
+                    status = ChequeStatus.PENDING,
+                    imagePath = c.imagePath,
+                    note = c.note.ifBlank { note.ifBlank { "تسویه ${debt.installmentLabel}" } }
+                )
+                chequeDao.insertCheque(cheque.toEntity())
+            }
+
+            val newPaid = debt.paidAmount + paymentTotal
+            val newStatus = if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
+            debtDao.insertDebt(
+                debt.copy(
+                    paidAmount = newPaid,
+                    status = newStatus,
+                    settledAt = if (newStatus == DebtStatus.SETTLED) occurredAt else null
+                ).toEntity()
+            )
+            if (debt.refType == "SALE_ORDER") reconcileSaleOrderStatus(debt.refId)
+            else if (debt.refType == "PURCHASE") reconcilePurchaseStatus(debt.refId)
+        }
+    }
+
+    override suspend fun settlePartyDebtsGradually(
+        orgId: String,
+        storeId: String,
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        plan: PaymentSplitPlan,
+        occurredAt: Long,
+        note: String
+    ): GradualSettlementResult {
+        val totalPayment = plan.immediateTotal + plan.chequesTotal
+        require(totalPayment > 0L) { "مبلغ پرداخت باید بیشتر از صفر باشد" }
+        require(partyId.isNotBlank()) { "طرف حساب مشخص نشده است" }
+
+        return database.withTransaction {
+            val isCustomer = partyType == PartyType.CUSTOMER
+            val openDebts = debtDao.getAllDebtsDirect()
+                .map { it.toDomain() }
+                .filter { it.orgId == orgId && it.partyType == partyType && it.partyId == partyId && it.status.isOpen() && it.remainingAmount > 0L }
+                .sortedWith(compareBy<CreditDebt> { it.dueDate }.thenBy { it.createdAt })
+
+            var remainingToAllocate = totalPayment
+            var totalAppliedToDebts = 0L
+            var settledCount = 0
+            var partialCount = 0
+            val touchedRefs = linkedSetOf<Pair<String, String>>()
+
+            for (debt in openDebts) {
+                if (remainingToAllocate <= 0L) break
+                val take = remainingToAllocate.coerceAtMost(debt.remainingAmount)
+                val newPaid = debt.paidAmount + take
+                val newStatus = if (newPaid >= debt.totalAmount) DebtStatus.SETTLED else DebtStatus.PARTIAL
+                debtDao.insertDebt(
+                    debt.copy(
+                        paidAmount = newPaid,
+                        status = newStatus,
+                        settledAt = if (newStatus == DebtStatus.SETTLED) occurredAt else null
+                    ).toEntity()
+                )
+                if (newStatus == DebtStatus.SETTLED) settledCount++ else partialCount++
+                touchedRefs += debt.refType to debt.refId
+                totalAppliedToDebts += take
+                remainingToAllocate -= take
+            }
+
+            val primaryRef = touchedRefs.firstOrNull()
+            for (p in plan.immediatePayments) {
+                if (p.amount <= 0L) continue
+                val tx = AccountTransaction(
+                    orgId = orgId,
+                    storeId = storeId,
+                    accountId = p.accountId,
+                    direction = if (isCustomer) TransactionDirection.IN else TransactionDirection.OUT,
+                    amount = p.amount,
+                    method = p.method,
+                    sourceType = if (isCustomer) TransactionSourceType.CUSTOMER_SETTLEMENT else TransactionSourceType.SUPPLIER_SETTLEMENT,
+                    sourceId = primaryRef?.second,
+                    partyType = partyType,
+                    partyId = partyId,
+                    partyName = partyName,
+                    receiptRefNumber = p.receiptRefNumber.trim(),
+                    receiptImagePath = p.receiptImagePath,
+                    occurredAt = occurredAt,
+                    note = p.note.ifBlank { note.ifBlank { "تسویه تدریجی / علی‌الحساب ($partyName)" } }
+                )
+                txDao.insertTransaction(tx.toEntity())
+                ledgerDao.insertLedgerEntry(
+                    LedgerEntry(
+                        orgId = orgId,
+                        storeId = storeId,
+                        entryNumber = "GRD-${System.currentTimeMillis().toString().takeLast(6)}",
+                        type = if (isCustomer) LedgerType.CREDIT else LedgerType.DEBIT,
+                        category = if (isCustomer) LedgerCategory.CASH_IN else LedgerCategory.CASH_OUT,
+                        amount = p.amount.toDouble(),
+                        description = "${if (isCustomer) "دریافت تدریجی از" else "پرداخت تدریجی به"} $partyName",
+                        referenceId = primaryRef?.second ?: tx.id,
+                        accountId = p.accountId,
+                        receiptRefNumber = p.receiptRefNumber.trim(),
+                        receiptImagePath = p.receiptImagePath,
+                        createdAt = occurredAt
+                    ).toEntity()
+                )
+            }
+
+            for (c in plan.cheques) {
+                if (c.amount <= 0L) continue
+                val cheque = Cheque(
+                    orgId = orgId,
+                    storeId = storeId,
+                    direction = if (isCustomer) ChequeDirection.RECEIVABLE else ChequeDirection.PAYABLE,
+                    chequeNumber = c.chequeNumber.trim(),
+                    sayadId = c.sayadId.trim(),
+                    issuerBankName = c.issuerBankName.trim(),
+                    bankAccountId = c.bankAccountId,
+                    partyType = partyType,
+                    partyId = partyId,
+                    partyName = partyName,
+                    refType = primaryRef?.first ?: "MANUAL",
+                    refId = primaryRef?.second,
+                    refNumber = "",
+                    amount = c.amount,
+                    issueDate = c.issueDate,
+                    dueDate = c.dueDate,
+                    status = ChequeStatus.PENDING,
+                    imagePath = c.imagePath,
+                    note = c.note.ifBlank { note.ifBlank { "چک بابت تسویه تدریجی ($partyName)" } }
+                )
+                chequeDao.insertCheque(cheque.toEntity())
+            }
+
+            for ((refType, refId) in touchedRefs) {
+                if (refType == "SALE_ORDER") reconcileSaleOrderStatus(refId)
+                else if (refType == "PURCHASE") reconcilePurchaseStatus(refId)
+            }
+
+            val remainingOpenAfter = debtDao.getAllDebtsDirect()
+                .map { it.toDomain() }
+                .filter { it.orgId == orgId && it.partyType == partyType && it.partyId == partyId && it.status.isOpen() }
+                .sumOf { it.remainingAmount }
+
+            GradualSettlementResult(
+                totalAppliedToDebts = totalAppliedToDebts,
+                settledDebtsCount = settledCount,
+                partialDebtsCount = partialCount,
+                advanceCreditAmount = remainingToAllocate,
+                remainingOpenCreditAfter = remainingOpenAfter
+            )
+        }
+    }
+
+    override suspend fun settleOrConvertCheque(
+        chequeId: String,
+        plan: PaymentSplitPlan,
+        keepChequeOpenIfPartial: Boolean,
+        occurredAt: Long,
+        note: String
+    ): ChequeConversionOutcome {
+        require(!plan.isEmpty) { "حداقل یک روش تسویه یا تبدیل انتخاب کنید" }
+        return database.withTransaction {
+            val entity = chequeDao.getChequeByIdDirect(chequeId) ?: error("چک یافت نشد")
+            val cheque = entity.toDomain()
+            require(cheque.status.canSettleAlternatively()) { "این چک در وضعیت قابل تسویه یا تبدیل نیست" }
+            val remaining = cheque.remainingAmount
+            require(remaining > 0L) { "مانده این چک قبلاً تسویه شده است" }
+
+            val isReceivable = cheque.direction == ChequeDirection.RECEIVABLE
+            val sourceType = if (isReceivable) TransactionSourceType.CUSTOMER_SETTLEMENT else TransactionSourceType.SUPPLIER_SETTLEMENT
+            val docRefId = cheque.refId ?: cheque.id
+
+            if (keepChequeOpenIfPartial &&
+                plan.cheques.isEmpty() &&
+                plan.creditInstallments.isEmpty() &&
+                plan.immediateTotal < remaining
+            ) {
+                require(plan.immediateTotal > 0L) { "مبلغ پرداخت جزئی باید بیشتر از صفر باشد" }
+                for (p in plan.immediatePayments) {
+                    if (p.amount <= 0L) continue
+                    val tx = AccountTransaction(
+                        orgId = cheque.orgId,
+                        storeId = cheque.storeId,
+                        accountId = p.accountId,
+                        direction = if (isReceivable) TransactionDirection.IN else TransactionDirection.OUT,
+                        amount = p.amount,
+                        method = p.method,
+                        sourceType = sourceType,
+                        sourceId = docRefId,
+                        partyType = cheque.partyType,
+                        partyId = cheque.partyId,
+                        partyName = cheque.partyName,
+                        receiptRefNumber = p.receiptRefNumber.trim().ifBlank { cheque.chequeNumber },
+                        receiptImagePath = p.receiptImagePath,
+                        occurredAt = occurredAt,
+                        note = p.note.ifBlank { note.ifBlank { "تسویه جزئی چک #${cheque.chequeNumber}" } }
+                    )
+                    txDao.insertTransaction(tx.toEntity())
+                    ledgerDao.insertLedgerEntry(
+                        LedgerEntry(
+                            orgId = cheque.orgId,
+                            storeId = cheque.storeId,
+                            entryNumber = "CHQP-${cheque.chequeNumber.takeLast(5)}",
+                            type = if (isReceivable) LedgerType.CREDIT else LedgerType.DEBIT,
+                            category = if (isReceivable) LedgerCategory.CASH_IN else LedgerCategory.CASH_OUT,
+                            amount = p.amount.toDouble(),
+                            description = "تسویه جزئی چک #${cheque.chequeNumber} · ${cheque.partyName}",
+                            referenceId = docRefId,
+                            accountId = p.accountId,
+                            receiptRefNumber = p.receiptRefNumber.trim().ifBlank { cheque.chequeNumber },
+                            receiptImagePath = p.receiptImagePath,
+                            createdAt = occurredAt
+                        ).toEntity()
+                    )
+                }
+
+                val newSettled = cheque.settledAmount + plan.immediateTotal
+                val updatedNote = listOfNotNull(
+                    cheque.note.ifBlank { null },
+                    note.trim().ifBlank { "پرداخت جزئی ${plan.immediateTotal} روی چک" }
+                ).joinToString(" | ")
+                chequeDao.insertCheque(
+                    cheque.copy(
+                        settledAmount = newSettled,
+                        note = updatedNote
+                    ).toEntity()
+                )
+                if (cheque.refType == "SALE_ORDER" && !cheque.refId.isNullOrBlank()) {
+                    reconcileSaleOrderStatus(cheque.refId)
+                } else if (cheque.refType == "PURCHASE" && !cheque.refId.isNullOrBlank()) {
+                    reconcilePurchaseStatus(cheque.refId)
+                }
+                return@withTransaction ChequeConversionOutcome(
+                    partialUpdated = true,
+                    converted = false,
+                    remainingOnCheque = (cheque.amount - newSettled).coerceAtLeast(0L)
+                )
+            }
+
+            // تبدیل کامل مانده چک به ترکیبی از نقد/بانک + چک جدید + نسیه/اقساط
+            val validationError = TreasuryMath.validatePaymentSplit(
+                totalAmount = remaining,
+                plan = plan,
+                isPayableCheque = !isReceivable,
+                requireExactMatch = true
+            )
+            require(validationError == null) { validationError ?: "جمع مبلغ تسویه با مانده چک (${remaining}) برابر نیست" }
+
+            for (p in plan.immediatePayments) {
+                if (p.amount <= 0L) continue
+                val tx = AccountTransaction(
+                    orgId = cheque.orgId,
+                    storeId = cheque.storeId,
+                    accountId = p.accountId,
+                    direction = if (isReceivable) TransactionDirection.IN else TransactionDirection.OUT,
+                    amount = p.amount,
+                    method = p.method,
+                    sourceType = sourceType,
+                    sourceId = docRefId,
+                    partyType = cheque.partyType,
+                    partyId = cheque.partyId,
+                    partyName = cheque.partyName,
+                    receiptRefNumber = p.receiptRefNumber.trim().ifBlank { cheque.chequeNumber },
+                    receiptImagePath = p.receiptImagePath,
+                    occurredAt = occurredAt,
+                    note = p.note.ifBlank { note.ifBlank { "تسویه جایگزین چک #${cheque.chequeNumber}" } }
+                )
+                txDao.insertTransaction(tx.toEntity())
+                ledgerDao.insertLedgerEntry(
+                    LedgerEntry(
+                        orgId = cheque.orgId,
+                        storeId = cheque.storeId,
+                        entryNumber = "CHQC-${cheque.chequeNumber.takeLast(5)}",
+                        type = if (isReceivable) LedgerType.CREDIT else LedgerType.DEBIT,
+                        category = if (isReceivable) LedgerCategory.CASH_IN else LedgerCategory.CASH_OUT,
+                        amount = p.amount.toDouble(),
+                        description = "تسویه جایگزین چک #${cheque.chequeNumber} · ${cheque.partyName}",
+                        referenceId = docRefId,
+                        accountId = p.accountId,
+                        receiptRefNumber = p.receiptRefNumber.trim().ifBlank { cheque.chequeNumber },
+                        receiptImagePath = p.receiptImagePath,
+                        createdAt = occurredAt
+                    ).toEntity()
+                )
+            }
+
+            for (c in plan.cheques) {
+                if (c.amount <= 0L) continue
+                val replacement = Cheque(
+                    orgId = cheque.orgId,
+                    storeId = cheque.storeId,
+                    direction = cheque.direction,
+                    chequeNumber = c.chequeNumber.trim(),
+                    sayadId = c.sayadId.trim(),
+                    issuerBankName = c.issuerBankName.trim(),
+                    bankAccountId = c.bankAccountId,
+                    partyType = cheque.partyType,
+                    partyId = cheque.partyId,
+                    partyName = cheque.partyName,
+                    refType = cheque.refType,
+                    refId = cheque.refId,
+                    refNumber = cheque.refNumber,
+                    amount = c.amount,
+                    issueDate = c.issueDate,
+                    dueDate = c.dueDate,
+                    status = ChequeStatus.PENDING,
+                    imagePath = c.imagePath,
+                    note = c.note.ifBlank { "چک جایگزین چک #${cheque.chequeNumber}" }
+                )
+                chequeDao.insertCheque(replacement.toEntity())
+            }
+
+            for (d in plan.creditInstallments) {
+                if (d.amount <= 0L) continue
+                val newDebt = CreditDebt(
+                    orgId = cheque.orgId,
+                    storeId = cheque.storeId,
+                    direction = if (isReceivable) DebtDirection.RECEIVABLE else DebtDirection.PAYABLE,
+                    partyType = cheque.partyType,
+                    partyId = cheque.partyId,
+                    partyName = cheque.partyName,
+                    refType = cheque.refType,
+                    refId = cheque.refId ?: cheque.id,
+                    refNumber = cheque.refNumber.ifBlank { cheque.chequeNumber },
+                    installmentLabel = d.label.ifBlank { "مانده تبدیل چک #${cheque.chequeNumber}" },
+                    totalAmount = d.amount,
+                    paidAmount = 0L,
+                    dueDate = d.dueDate,
+                    status = DebtStatus.OPEN,
+                    note = d.note.ifBlank { "تبدیل از چک #${cheque.chequeNumber}" }
+                )
+                debtDao.insertDebt(newDebt.toEntity())
+            }
+
+            val convertedNote = listOfNotNull(
+                cheque.note.ifBlank { null },
+                note.trim().ifBlank { "تبدیل و تسویه جایگزین انجام شد" }
+            ).joinToString(" | ")
+            chequeDao.insertCheque(
+                cheque.copy(
+                    status = ChequeStatus.CONVERTED,
+                    settledAmount = cheque.amount,
+                    clearedAt = occurredAt,
+                    note = convertedNote
+                ).toEntity()
+            )
+
+            if (cheque.refType == "SALE_ORDER" && !cheque.refId.isNullOrBlank()) {
+                reconcileSaleOrderStatus(cheque.refId)
+            } else if (cheque.refType == "PURCHASE" && !cheque.refId.isNullOrBlank()) {
+                reconcilePurchaseStatus(cheque.refId)
+            }
+
+            ChequeConversionOutcome(
+                partialUpdated = false,
+                converted = true,
+                remainingOnCheque = 0L
+            )
+        }
+    }
+
+    override suspend fun createStandaloneCreditDebt(
+        orgId: String,
+        storeId: String,
+        direction: DebtDirection,
+        partyType: PartyType,
+        partyId: String,
+        partyName: String,
+        amount: Long,
+        dueDate: Long,
+        installmentLabel: String,
+        refNumber: String,
+        guaranteeType: CreditGuaranteeType,
+        guaranteeRef: String,
+        guaranteeImagePath: String?,
+        note: String
+    ): CreditDebt {
+        require(amount > 0L) { "مبلغ نسیه باید بیشتر از صفر باشد" }
+        require(partyName.isNotBlank()) { "نام طرف حساب الزامی است" }
+        val debt = CreditDebt(
+            orgId = orgId,
+            storeId = storeId,
+            direction = direction,
+            partyType = partyType,
+            partyId = partyId,
+            partyName = partyName.trim(),
+            refType = "MANUAL",
+            refId = "MANUAL-${System.currentTimeMillis()}",
+            refNumber = refNumber.trim(),
+            installmentLabel = installmentLabel.trim().ifBlank { "نسیه مستقیم" },
+            totalAmount = amount,
+            paidAmount = 0L,
+            dueDate = dueDate,
+            status = DebtStatus.OPEN,
+            guaranteeType = guaranteeType,
+            guaranteeRef = guaranteeRef.trim(),
+            guaranteeImagePath = guaranteeImagePath,
+            note = note.trim()
+        )
+        debtDao.insertDebt(debt.toEntity())
+        return debt
+    }
+
     override suspend fun createStandaloneCheque(
         orgId: String,
         storeId: String,
@@ -915,12 +1447,13 @@ class TreasuryRepositoryImpl(
             if (cheque.status == ChequeStatus.CLEARED) return@withTransaction
 
             val isReceivable = cheque.direction == ChequeDirection.RECEIVABLE
+            val clearAmount = cheque.remainingAmount
             val tx = AccountTransaction(
                 orgId = cheque.orgId,
                 storeId = cheque.storeId,
                 accountId = bankAccountId,
                 direction = if (isReceivable) TransactionDirection.IN else TransactionDirection.OUT,
-                amount = cheque.amount,
+                amount = clearAmount,
                 method = TransactionMethod.CHEQUE_CLEAR,
                 sourceType = TransactionSourceType.CHEQUE_CLEAR,
                 sourceId = cheque.id,
@@ -950,7 +1483,7 @@ class TreasuryRepositoryImpl(
                     entryNumber = "CHQ-${cheque.chequeNumber.takeLast(6)}",
                     type = if (isReceivable) LedgerType.CREDIT else LedgerType.DEBIT,
                     category = if (isReceivable) LedgerCategory.CASH_IN else LedgerCategory.CASH_OUT,
-                    amount = cheque.amount.toDouble(),
+                    amount = clearAmount.toDouble(),
                     description = "وصول چک ${cheque.chequeNumber} · ${cheque.partyName}",
                     referenceId = cheque.refId ?: cheque.id,
                     accountId = bankAccountId,
@@ -1140,6 +1673,9 @@ class TreasuryRepositoryImpl(
                 paidAmount = 0L,
                 dueDate = d.dueDate,
                 status = DebtStatus.OPEN,
+                guaranteeType = d.guaranteeType,
+                guaranteeRef = d.guaranteeRef.trim(),
+                guaranteeImagePath = d.guaranteeImagePath,
                 note = d.note
             )
             debtDao.insertDebt(debt.toEntity())
@@ -1182,7 +1718,7 @@ class TreasuryRepositoryImpl(
         val directPaid = txs.sumOf { it.amount }
         val clearedCheques = chequeDao.getChequesByRefDirect("SALE_ORDER", orderId)
             .filter { it.status == ChequeStatus.CLEARED.code || it.status == ChequeStatus.ENDORSED.code }
-            .sumOf { it.amount }
+            .sumOf { (it.amount - it.settledAmount).coerceAtLeast(0L) }
 
         // Only debt settlements that came through settleCreditDebt (account_tx with sourceId = orderId and sourceType = CUSTOMER_SETTLEMENT)
         val debtCashSettlements = txDao.getTransactionsBySourceDirect(
@@ -1229,7 +1765,7 @@ class TreasuryRepositoryImpl(
             .sumOf { it.amount }
         val clearedCheques = chequeDao.getChequesByRefDirect("PURCHASE", purchaseId)
             .filter { it.status == ChequeStatus.CLEARED.code }
-            .sumOf { it.amount }
+            .sumOf { (it.amount - it.settledAmount).coerceAtLeast(0L) }
         // Sum of customer checks endorsed directly to this purchase
         val endorsedToThisPurchase = chequeDao.getAllChequesDirect()
             .filter { it.status == ChequeStatus.ENDORSED.code && it.endorsedRefId == purchaseId }
