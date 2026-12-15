@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ApiError, apiClient, getCurrentContext } from '../api/apiClient';
 import { PageHeader } from '../components/PageHeader';
+import { SectionHelp } from '../components/HelpSystem';
 import { FormError, InfoNote, PrimaryButton, SecondaryButton } from '../components/Field';
 import { useTheme } from '../theme/ThemeContext';
 import { messageExamples, opsStrings } from '../i18n/opsStrings';
@@ -59,24 +60,23 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ language = 'fa' }) =
   const [warehouses, setWarehouses] = useState<{ id: string; name: string }[]>([]);
   const [catalogProducts, setCatalogProducts] = useState<{ id: string; name: string; sku: string; price: number; unit?: string }[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
-  const [showExamples, setShowExamples] = useState(false);
+  const [showExamples, setShowExamples] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [notice, setNotice] = useState('');
   const [isParsing, setIsParsing] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
 
   useEffect(() => {
-    apiClient
-      .getWarehouses()
+    Promise.resolve(apiClient.getWarehouses?.() ?? [])
       .then((list) => {
-        setWarehouses(list);
-        setWarehouseId(list.length === 1 ? list[0].id : getCurrentContext().warehouseId);
+        const safeList = list || [];
+        setWarehouses(safeList);
+        setWarehouseId(safeList.length === 1 ? safeList[0].id : getCurrentContext().warehouseId);
       })
       .catch(() => setWarehouses([]));
 
-    apiClient
-      .getProducts()
-      .then(setCatalogProducts)
+    Promise.resolve(apiClient.getProducts?.() ?? [])
+      .then((p) => setCatalogProducts(p || []))
       .catch(() => setCatalogProducts([]));
   }, []);
 
@@ -246,13 +246,20 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ language = 'fa' }) =
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: theme.spacing.xl }}>
-      <PageHeader title={s.messageTitle} description={s.messageSubtitle} />
+      <PageHeader
+        title={s.messageTitle}
+        description={s.messageSubtitle}
+        helpSection="messages"
+        language={language}
+      />
+
+      <SectionHelp language={language} sectionKey="messages" />
 
       {/* The six steps, always visible so the flow is never a mystery. */}
       <ol
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))',
           gap: theme.spacing.sm,
           listStyle: 'none',
           margin: 0,
@@ -284,13 +291,14 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ language = 'fa' }) =
       {/* 1. paste */}
       <form onSubmit={review} style={{ display: 'flex', flexDirection: 'column', gap: theme.spacing.md }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: theme.spacing.sm }}>
-          <label style={{ fontSize: '13px', fontWeight: 700, color: theme.colors.textPrimary }}>{s.messageInputLabel}</label>
+          <label htmlFor="customer-message" style={{ fontSize: '13px', fontWeight: 700, color: theme.colors.textPrimary }}>{s.messageInputLabel}</label>
           <SecondaryButton type="button" onClick={() => setShowExamples((v) => !v)}>
             {showExamples ? s.hideExamples : s.showExamples}
           </SecondaryButton>
         </div>
 
         <textarea
+          id="customer-message"
           value={rawText}
           onChange={(e) => setRawText(e.target.value)}
           placeholder={s.messageInputPlaceholder}
@@ -310,7 +318,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ language = 'fa' }) =
         />
 
         <PrimaryButton type="submit" disabled={isParsing || !rawText.trim()}>
-          {isParsing ? (isFa ? 'در حال بررسی…' : 'Reading…') : `🔍 ${s.reviewMessage}`}
+          {isParsing ? (isFa ? 'در حال بررسی…' : 'Reading…') : s.reviewMessage}
         </PrimaryButton>
       </form>
 
@@ -359,7 +367,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ language = 'fa' }) =
               {s.customer}
             </h3>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: theme.spacing.md }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: theme.spacing.md }}>
               <input
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
@@ -450,7 +458,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({ language = 'fa' }) =
                       borderBottom: `1px solid ${theme.colors.border}`,
                     }}
                   >
-                    <div style={{ flex: 1, minWidth: 180 }}>
+                    <div style={{ flex: 1, minWidth: 'min(100%, 160px)' }}>
                       <div style={{ fontWeight: 700, fontSize: '13px', color: theme.colors.textPrimary }}>{pName}</div>
                       <div style={{ fontSize: '11px', color: theme.colors.textMuted }}>
                         {pSku ? `${pSku} · ` : ''}{formatMoney(line.price, isFa)} / {line.unitLabel ?? line.unit}

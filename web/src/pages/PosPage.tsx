@@ -6,6 +6,7 @@ import { opsStrings } from '../i18n/opsStrings';
 import { formatMoney } from '../util/money';
 import { formatPercent, formatPercentFa, quantityWithUnit } from '../util/units';
 import { FormError, PrimaryButton, SelectInput, TextInput } from '../components/Field';
+import { ContextualHelp, SectionHelp } from '../components/HelpSystem';
 
 interface PosPageProps {
   language?: 'fa' | 'en';
@@ -170,8 +171,20 @@ export const PosPage: React.FC<PosPageProps> = ({ language = 'fa' }) => {
   };
 
   return (
-    <div style={{ display: 'flex', gap: theme.spacing.xl, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-      <div style={{ flex: 2, minWidth: 280 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: theme.spacing.lg }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: theme.colors.textPrimary }}>
+            {isFa ? 'صندوق فروش (POS)' : 'Point of Sale (POS)'}
+          </h1>
+          <ContextualHelp language={language} section="pos" />
+        </div>
+      </div>
+
+      <SectionHelp language={language} sectionKey="pos" />
+
+      <div style={{ display: 'flex', gap: theme.spacing.xl, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+      <div style={{ flex: '2 1 280px', minWidth: 'min(100%, 280px)', boxSizing: 'border-box' }}>
         <TextInput
           label={isFa ? 'جستجوی کالا' : 'Search products'}
           type="search"
@@ -186,7 +199,7 @@ export const PosPage: React.FC<PosPageProps> = ({ language = 'fa' }) => {
         {isLoading ? (
           <p style={{ color: theme.colors.textSecondary, fontSize: '13px' }}>{isFa ? 'در حال بارگذاری…' : 'Loading…'}</p>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: theme.spacing.md, marginTop:16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 160px), 1fr))', gap: theme.spacing.md, marginTop: 16 }}>
             {products.map((product) => (
               <button
                 key={product.id}
@@ -214,8 +227,9 @@ export const PosPage: React.FC<PosPageProps> = ({ language = 'fa' }) => {
 
       <div
         style={{
-          flex: 1,
-          minWidth: 280,
+          flex: '1 1 280px',
+          minWidth: 'min(100%, 280px)',
+          boxSizing: 'border-box',
           backgroundColor: theme.colors.surfaceElevated,
           border: `1px solid ${theme.colors.border}`,
           borderRadius: theme.borderRadius.lg,
@@ -344,6 +358,7 @@ export const PosPage: React.FC<PosPageProps> = ({ language = 'fa' }) => {
           </PrimaryButton>
         </div>
       </div>
+    </div>
     </div>
   );
 };

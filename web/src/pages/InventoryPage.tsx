@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiClient, getCurrentContext } from '../api/apiClient';
 import { PageHeader } from '../components/PageHeader';
+import { SectionHelp } from '../components/HelpSystem';
 import { EmptyState } from '../components/EmptyState';
 import { StatusBadge } from '../components/StatusBadge';
 import { FormError, ModalShell, PrimaryButton, SecondaryButton, SelectInput, TextInput } from '../components/Field';
@@ -57,10 +58,11 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ language = 'fa' })
         apiClient.getProducts(),
       ]);
 
-      setWarehouses(warehouseList);
-      setStock(stockRows);
-      setProducts(productList);
-      setMovements(await apiClient.getStockMovements(warehouseFilter ? { warehouseId: warehouseFilter } : {}));
+      setWarehouses(warehouseList ?? []);
+      setStock(stockRows ?? []);
+      setProducts(productList ?? []);
+      const movRes = await apiClient.getStockMovements(warehouseFilter ? { warehouseId: warehouseFilter } : {});
+      setMovements(Array.isArray(movRes) ? movRes : Array.isArray((movRes as any)?.data) ? (movRes as any).data : []);
       setWarehousesLoaded(true);
     } catch (err) {
       setErrorMessage(
@@ -95,7 +97,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ language = 'fa' })
           <p style={{ margin: '0 auto 20px', maxWidth: 460, fontSize: '14px', color: theme.colors.textSecondary, lineHeight: 1.8 }}>
             {s.noWarehouseBody}
           </p>
-          <PrimaryButton onClick={() => setIsWarehouseOpen(true)}>🏗 {s.createWarehouse}</PrimaryButton>
+          <PrimaryButton onClick={() => setIsWarehouseOpen(true)}>{s.createWarehouse}</PrimaryButton>
         </div>
 
         {isWarehouseOpen && (
@@ -117,10 +119,14 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ language = 'fa' })
       <PageHeader
         title={s.currentStockTitle}
         description={s.currentStockSubtitle}
+        helpSection="inventory"
+        language={language}
         actions={
-          <PrimaryButton onClick={() => setIsStockInOpen(true)}>➕ {s.submitStockIn}</PrimaryButton>
+          <PrimaryButton onClick={() => setIsStockInOpen(true)}>➕ {isFa ? 'افزایش موجودی' : 'Increase stock'}</PrimaryButton>
         }
       />
+
+      <SectionHelp language={language} sectionKey="inventory" />
 
       <div style={{ display: 'flex', gap: theme.spacing.sm, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '13px', color: theme.colors.textSecondary }}>{s.warehouse}:</span>
@@ -150,12 +156,10 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ language = 'fa' })
 
       {isLoading ? (
         <p style={{ color: theme.colors.textSecondary }}>{isFa ? 'در حال بارگذاری…' : 'Loading…'}</p>
-      ) : stock.length === 0 ? (
+      ) : (stock ?? []).length === 0 ? (
         <EmptyState
           title={isFa ? 'موجودی ثبت نشده است' : 'No stock recorded yet'}
           description={isFa ? 'برای ثبت موجودی از دکمه بالا استفاده کنید.' : 'Use the button above to record stock coming in.'}
-          actionText={s.submitStockIn}
-          onAction={() => setIsStockInOpen(true)}
           icon="📦"
         />
       ) : (
@@ -212,7 +216,7 @@ export const InventoryPage: React.FC<InventoryPageProps> = ({ language = 'fa' })
         </div>
       )}
 
-      {movements.length > 0 && (
+      {(movements ?? []).length > 0 && (
         <section>
           <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: theme.colors.textPrimary }}>
             {s.stockMovementsTitle}

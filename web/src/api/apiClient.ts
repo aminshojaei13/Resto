@@ -22,6 +22,11 @@ import {
   Supplier,
   UnitOption,
   Warehouse,
+  ImportJobItem,
+  ImportValidationResultItem,
+  ImportMappingResponse,
+  ImportPreviewResponse,
+  ImportTemplateInfo,
 } from '../types';
 import {
   BusinessContext,
@@ -33,7 +38,10 @@ import {
   setActiveWarehouse,
 } from '../auth/session';
 
-const BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:8000/api/v1';
+const RAW_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:8000/api/v1';
+
+// Normalize trailing slash so callers do not have to think about it.
+const BASE_URL = RAW_BASE_URL.replace(/\/+$/, '') + '/';
 
 /**
  * The language the person is looking at right now.
@@ -121,11 +129,15 @@ interface RequestOptions {
 
 const request = async <T>(path: string, options: RequestOptions = {}): Promise<T> => {
   const { method = 'GET', body, query, anonymous = false } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     Accept: 'application/json',
   };
+
+  if (!isFormData) {
+    headers['Content-Type'] = 'application/json';
+  }
 
   if (!anonymous) {
     const token = getAccessToken();
@@ -141,7 +153,7 @@ const request = async <T>(path: string, options: RequestOptions = {}): Promise<T
     if (context.storeId) headers['X-Store-ID'] = context.storeId;
   }
 
-  let url = `${BASE_URL}${path}`;
+  let url = BASE_URL + path.replace(/^\/+/, '');
 
   if (query) {
     const params = new URLSearchParams();
@@ -158,7 +170,7 @@ const request = async <T>(path: string, options: RequestOptions = {}): Promise<T
     response = await fetch(url, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isFormData ? (body as any) : JSON.stringify(body),
     });
   } catch {
     throw new ApiError('ارتباط با سرور برقرار نشد. اتصال اینترنت خود را بررسی کنید.', 0);
@@ -1089,6 +1101,126 @@ export const apiClient = {
       totalSalesCount: Number(data.total_sales_count ?? data.totalSalesCount ?? 0),
       todaySalesCount: Number(data.today_sales_count ?? data.todaySalesCount ?? 0),
     };
+  },
+
+  /* -------------------------------------------------------- import center */
+
+  getImportJobs: async (page: number = 1, status?: string, type?: string): Promise<Paginated<ImportJobItem>> => {
+    const query: Record<string, string> = {
+      page: String(page),
+      org_id: getBusinessContext().organizationId,
+    };
+    if (status) query.status = status;
+    if (type) query.import_type = type;
+
+    return request<Paginated<ImportJobItem>>('/import/jobs', { query });
+  },
+
+  getImportJob: async (id: string): Promise<{ job: ImportJobItem; summary: any }> => {
+    return request<{ job: ImportJobItem; summary: any }>(`/import/jobs/${id}`);
+  },
+
+  createImportJob: async (formData: FormData): Promise<{ job: ImportJobItem; summary: any }> => {
+    return request<{ job: ImportJobItem; summary: any }>('/import/jobs', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  cancelImportJob: async (id: string, reason?: string): Promise<{ message: string; job: ImportJobItem }> => {
+    return request<{ message: string; job: ImportJobItem }>(`/import/jobs/${id}/cancel`, {
+      method: 'POST',
+      body: { reason },
+    });
+  },
+
+  getImportJobProgress: async (id: string): Promise<{ status: string; progress: any; summary: any }> => {
+    return request<{ status: string; progress: any; summary: any }>(`/import/jobs/${id}/progress`);
+  },
+
+  getImportJobErrors: async (id: string, page: number = 1): Promise<Paginated<ImportValidationResultItem>> => {
+    return request<Paginated<ImportValidationResultItem>>(`/import/jobs/${id}/errors`, {
+      query: { page: String(page) },
+    });
+  },
+
+  getImportDownloadUrl: (id: string): string => {
+    return `${BASE_URL}import/jobs/${id}/download`;
+  },
+
+  getImportMapping: async (id: string, sheetIndex: number = 0): Promise<ImportMappingResponse> => {
+    return request<ImportMappingResponse>(`/import/jobs/${id}/mapping`, {
+      query: { sheet_index: String(sheetIndex) },
+    });
+  },
+
+  saveImportMapping: async (id: string, fields: Record<string, string>, sheetIndex: number = 0, warehouseId?: string | null, storeId?: string | null, supplierId?: string | null): Promise<{ message: string; job: ImportJobItem }> => {
+    return request<{ message: string; job: ImportJobItem }>(`/import/jobs/${id}/mapping`, {
+      method: 'POST',
+      body: { fields, sheet_index: sheetIndex, warehouse_id: warehouseId || undefined, store_id: storeId || undefined, supplier_id: supplierId || undefined },
+    });
+  },
+
+  validateImportJob: async (id: string): Promise<{ message: string; summary: any; job: ImportJobItem }> => {
+    return request<{ message: string; summary: any; job: ImportJobItem }>(`/import/jobs/${id}/validate`, {
+      method: 'POST',
+    });
+  },
+
+  getImportPreview: async (id: string): Promise<ImportPreviewResponse> => {
+    return request<ImportPreviewResponse>(`/import/jobs/${id}/preview`);
+  },
+
+  executeImportJob: async (id: string, duplicateStrategy: 'skip' | 'update' = 'skip'): Promise<{ message: string; result: any; job: ImportJobItem }> => {
+    return request<{ message: string; result: any; job: ImportJobItem }>(`/import/jobs/${id}/execute`, {
+      method: 'POST',
+      body: { duplicate_strategy: duplicateStrategy },
+    });
+  },
+
+  getImportTemplates: async (): Promise<ImportTemplateInfo[]> => {
+    const res = await request<{ templates: ImportTemplateInfo[] }>('/import/templates');
+    return res.templates;
+  },
+
+  getImportTemplateDownloadUrl: (type: string): string => {
+    return `${BASE_URL}import/templates/${type}`;
+  },
+
+  downloadImportTemplate: async (type: string, suggestedFilename?: string): Promise<void> => {
+    const token = getAccessToken();
+    const context = getBusinessContext();
+    const headers: Record<string, string> = {
+      Accept: 'text/csv, application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    if (context.organizationId) {
+      headers['X-Tenant-ID'] = context.organizationId;
+    }
+    if (context.storeId) {
+      headers['X-Store-ID'] = context.storeId;
+    }
+
+    const response = await fetch(`${BASE_URL}import/templates/${type}`, {
+      method: 'GET',
+      headers,
+    });
+
+    if (!response.ok) {
+      throw new ApiError('Failed to download template', response.status);
+    }
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = suggestedFilename || `resto_template_${type}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
   },
 };
 

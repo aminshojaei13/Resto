@@ -1386,6 +1386,384 @@ paths:
                 items:
                   $ref: '#/components/schemas/AuditLog'
 
+  /import/jobs:
+    get:
+      summary: List Import Jobs
+      tags: [Import Center]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: import_type
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, default: 15 }
+      responses:
+        '200':
+          description: Paginated import jobs for tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ImportJob'
+                  total: { type: integer }
+                  current_page: { type: integer }
+    post:
+      summary: Create Import Job and Upload Source File
+      tags: [Import Center]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, import_type]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Excel (.xlsx) or CSV file (max 20MB)
+                import_type:
+                  type: string
+                  enum: [products, customers, inventory, expenses, orders, suppliers, purchases]
+                idempotency_key:
+                  type: string
+      responses:
+        '201':
+          description: Import job created and inspection queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job:
+                    $ref: '#/components/schemas/ImportJob'
+                  summary:
+                    type: object
+        '422':
+          description: Validation error or unsupported / malicious file format
+
+  /import/jobs/{id}:
+    get:
+      summary: Get Import Job Details
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Import job details with sources and datasets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job:
+                    $ref: '#/components/schemas/ImportJob'
+                  summary:
+                    type: object
+        '404':
+          description: Job not found
+
+  /import/jobs/{id}/progress:
+    get:
+      summary: Get Import Progress and Counters
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Current progress counters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  progress: { type: object }
+                  summary: { type: object }
+
+  /import/jobs/{id}/cancel:
+    post:
+      summary: Cancel a Cancellable Import Job
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        '200':
+          description: Job successfully cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  job:
+                    $ref: '#/components/schemas/ImportJob'
+        '422':
+          description: Job is not in a cancellable state
+
+  /import/jobs/{id}/errors:
+    get:
+      summary: List Validation and Processing Errors
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: severity
+          in: query
+          schema: { type: string, enum: [error, warning] }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: per_page
+          in: query
+          schema: { type: integer, default: 50 }
+      responses:
+        '200':
+          description: Paginated validation results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ImportValidationResult'
+                  total: { type: integer }
+
+  /import/jobs/{id}/download:
+    get:
+      summary: Download Original Source File
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Source file stream
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+
+  /import/jobs/{id}/mapping:
+    get:
+      summary: Get Target Fields and Mapping Suggestions
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sheet_index
+          in: query
+          required: false
+          schema: { type: integer, default: 0 }
+      responses:
+        '200':
+          description: Target schema and suggested column mappings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job_id: { type: string }
+                  import_type: { type: string }
+                  status: { type: string }
+                  target_fields:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        label_fa: { type: string }
+                        label_en: { type: string }
+                        type: { type: string }
+                        required: { type: boolean }
+                        description_fa: { type: string }
+                        description_en: { type: string }
+                        aliases:
+                          type: array
+                          items: { type: string }
+                  headers:
+                    type: array
+                    items: { type: string }
+                  suggested_mappings:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        source_column: { type: string }
+                        source_index: { type: integer }
+                        target_field: { type: string, nullable: true }
+                        confidence: { type: number, nullable: true }
+                        match_category:
+                          type: string
+                          enum: [exact_canonical, exact_alias, normalized_alias, fuzzy_high, ambiguous, conflict, unmapped]
+                        is_ambiguous: { type: boolean }
+                        has_conflict: { type: boolean }
+                        matched_alias: { type: string, nullable: true }
+                        candidate_fields:
+                          type: array
+                          items: { type: string }
+                        competing_columns:
+                          type: array
+                          items: { type: string }
+                        reason_fa: { type: string }
+                        reason_en: { type: string }
+                  conflicts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        target_field: { type: string }
+                        target_label_fa: { type: string }
+                        target_label_en: { type: string }
+                        competing_columns:
+                          type: array
+                          items: { type: string }
+                        dominant_column: { type: string, nullable: true }
+                        message_fa: { type: string }
+                        message_en: { type: string }
+                  ambiguous_headers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        source_column: { type: string }
+                        source_index: { type: integer }
+                        candidate_fields:
+                          type: array
+                          items: { type: string }
+                        candidate_labels_fa:
+                          type: array
+                          items: { type: string }
+                        confidence: { type: number }
+                        message_fa: { type: string }
+                        message_en: { type: string }
+                  unmapped_required_fields:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        label_fa: { type: string }
+                        label_en: { type: string }
+                        type: { type: string }
+                        description_fa: { type: string }
+                        description_en: { type: string }
+                  current_mapping: { type: object, nullable: true }
+    post:
+      summary: Save User Column Mapping Configuration
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fields]
+              properties:
+                sheet_index: { type: integer, default: 0 }
+                warehouse_id: { type: string, description: "Default warehouse ID for inventory imports if warehouse column is unmapped" }
+                store_id: { type: string, description: "Default store ID for expense imports if store column is unmapped" }
+                fields:
+                  type: object
+                  additionalProperties: { type: string }
+      responses:
+        '200':
+          description: Mapping saved and job transitioned to ready_to_validate
+        '422':
+          description: Mapping validation failure (missing required fields or conflicts)
+
+  /import/jobs/{id}/validate:
+    post:
+      summary: Run Row and Field Level Validation
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Validation completed and preview ready
+        '422':
+          description: Job status not eligible for validation
+
+  /import/jobs/{id}/preview:
+    get:
+      summary: Retrieve Validation Summary and Sample Preview Rows
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Preview rows with row errors, existing matches, and execution readiness
+
+  /import/jobs/{id}/execute:
+    post:
+      summary: Execute User Confirmed Import
+      tags: [Import Center]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                duplicate_strategy:
+                  type: string
+                  enum: [skip, update]
+                  default: skip
+      responses:
+        '200':
+          description: Import completed or completed with errors
+
 components:
   securitySchemes:
     BearerAuth:
@@ -1712,3 +2090,85 @@ components:
       properties:
         error: { type: string, example: "Unauthorized organization access" }
         message: { type: string, example: "User usr_cashier_1 is not authorized to access organization org_braveboy" }
+
+    ImportJob:
+      type: object
+      properties:
+        id: { type: string, example: "45f94b30-e2b2-4d56-8292-ccbf625da651" }
+        organization_id: { type: string, example: "org_apex" }
+        user_id: { type: string, example: "usr_admin_1" }
+        import_type: { type: string, example: "products" }
+        status: { type: string, example: "uploaded" }
+        original_filename: { type: string, example: "products_2026.xlsx" }
+        detected_format: { type: string, example: "xlsx" }
+        file_size: { type: integer, example: 1048576 }
+        total_rows: { type: integer, example: 1500 }
+        processed_rows: { type: integer, example: 0 }
+        valid_rows: { type: integer, example: 0 }
+        invalid_rows: { type: integer, example: 0 }
+        imported_rows: { type: integer, example: 0 }
+        skipped_rows: { type: integer, example: 0 }
+        failed_rows: { type: integer, example: 0 }
+        error_summary: { type: string, nullable: true }
+        idempotency_key: { type: string, nullable: true }
+        mapping_config: { type: object, nullable: true }
+        metadata: { type: object, nullable: true }
+        started_at: { type: string, nullable: true }
+        completed_at: { type: string, nullable: true }
+        created_at: { type: string }
+        updated_at: { type: string }
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportSource'
+        datasets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportDataset'
+
+    ImportSource:
+      type: object
+      properties:
+        id: { type: string, example: "87c4731b-2521-464a-a0f1-6784d5df65b6" }
+        import_job_id: { type: string }
+        organization_id: { type: string }
+        original_filename: { type: string }
+        storage_path: { type: string }
+        file_format: { type: string }
+        file_size: { type: integer }
+        checksum: { type: string }
+        upload_status: { type: string }
+        created_at: { type: string }
+
+    ImportDataset:
+      type: object
+      properties:
+        id: { type: string, example: "21c1723e-89a1-43ef-b3e5-829cb8c51139" }
+        import_job_id: { type: string }
+        import_source_id: { type: string }
+        name: { type: string, example: "Sheet1" }
+        sheet_index: { type: integer, example: 0 }
+        row_count: { type: integer, example: 150 }
+        headers:
+          type: array
+          items: { type: string }
+        sample_rows:
+          type: array
+          items:
+            type: array
+            items: { type: string }
+        status: { type: string }
+
+    ImportValidationResult:
+      type: object
+      properties:
+        id: { type: string }
+        import_job_id: { type: string }
+        row_number: { type: integer, example: 12 }
+        field_name: { type: string, example: "price" }
+        original_value: { type: string, example: "N/A" }
+        error_code: { type: string, example: "ERR_INVALID_NUMBER_FORMAT" }
+        message: { type: string, example: "فرمت عدد نامعتبر است." }
+        suggested_action: { type: string, nullable: true }
+        severity: { type: string, example: "error" }
+        is_eligible: { type: boolean, example: false }

@@ -318,3 +318,190 @@ export interface StaffMember {
   joinedAt: string | null;
   isSelf: boolean;
 }
+
+export interface ImportDatasetItem {
+  id: string;
+  name: string;
+  sheet_index: number;
+  row_count: number;
+  headers: string[];
+  sample_rows: string[][];
+  status: string;
+}
+
+export interface ImportSourceItem {
+  id: string;
+  original_filename: string;
+  storage_path: string;
+  file_format: string;
+  file_size: number;
+  checksum: string;
+  upload_status: string;
+  created_at: string;
+}
+
+export interface ImportJobItem {
+  id: string;
+  organization_id: string;
+  user_id: string | null;
+  import_type: string;
+  status: string;
+  original_filename: string;
+  detected_format: string;
+  file_size: number;
+  total_rows: number;
+  processed_rows: number;
+  valid_rows: number;
+  invalid_rows: number;
+  imported_rows: number;
+  skipped_rows: number;
+  failed_rows: number;
+  error_summary: string | null;
+  idempotency_key: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  sources?: ImportSourceItem[];
+  datasets?: ImportDatasetItem[];
+}
+
+export interface ImportTargetField {
+  name: string;
+  label_fa: string;
+  label_en: string;
+  type: string;
+  required: boolean;
+  description_fa: string;
+  description_en: string;
+  aliases: string[];
+}
+
+export type ImportMatchCategory =
+  | 'exact_canonical'
+  | 'exact_alias'
+  | 'normalized_alias'
+  | 'fuzzy_high'
+  | 'ambiguous'
+  | 'conflict'
+  | 'unmapped';
+
+export interface ImportMappingSuggestion {
+  source_column: string;
+  source_index: number;
+  target_field: string | null;
+  confidence: number | null;
+  match_category?: ImportMatchCategory;
+  is_ambiguous?: boolean;
+  has_conflict?: boolean;
+  matched_alias?: string | null;
+  candidate_fields?: string[];
+  competing_columns?: string[];
+  reason_fa?: string;
+  reason_en?: string;
+}
+
+export interface ImportMappingConflict {
+  target_field: string;
+  target_label_fa: string;
+  target_label_en: string;
+  competing_columns: string[];
+  dominant_column: string | null;
+  message_fa: string;
+  message_en: string;
+}
+
+export interface ImportMappingAmbiguousHeader {
+  source_column: string;
+  source_index: number;
+  candidate_fields: string[];
+  candidate_labels_fa: string[];
+  confidence: number;
+  message_fa: string;
+  message_en: string;
+}
+
+export interface ImportUnmappedRequiredField {
+  name: string;
+  label_fa: string;
+  label_en: string;
+  type: string;
+  description_fa: string;
+  description_en: string;
+}
+
+export interface ImportMappingResponse {
+  job_id: string;
+  import_type: string;
+  status: string;
+  target_fields: ImportTargetField[];
+  datasets: ImportDatasetItem[];
+  warehouses?: Array<{ id: string; name: string; code?: string; address?: string }>;
+  stores?: Array<{ id: string; name: string; code?: string; address?: string }>;
+  suppliers?: Array<{ id: string; name: string; code?: string; phone?: string }>;
+  categories?: Array<{ code: string; fa: string; en: string; label?: string }>;
+  active_sheet_index: number;
+  headers: string[];
+  sample_rows: string[][];
+  suggested_mappings: ImportMappingSuggestion[];
+  conflicts?: ImportMappingConflict[];
+  ambiguous_headers?: ImportMappingAmbiguousHeader[];
+  unmapped_required_fields?: ImportUnmappedRequiredField[];
+  current_mapping: {
+    sheet_index?: number;
+    warehouse_id?: string | null;
+    store_id?: string | null;
+    supplier_id?: string | null;
+    fields?: Record<string, string>;
+  } | null;
+}
+
+export interface ImportPreviewRowItem {
+  row_number: number;
+  is_valid: boolean;
+  has_match: boolean;
+  errors: Array<{ field: string; code: string; message: string; value: string }>;
+  warnings: Array<{ field: string; code: string; message: string; value: string }>;
+  mapped_data: Record<string, any>;
+}
+
+export interface ImportPreviewResponse {
+  job_id: string;
+  status: string;
+  total_rows: number;
+  valid_rows: number;
+  invalid_rows: number;
+  matched_existing_rows: number;
+  preview_rows: ImportPreviewRowItem[];
+  can_execute: boolean;
+}
+
+export interface ImportValidationResultItem {
+  id: string;
+  import_job_id: string;
+  row_number: number;
+  field_name: string | null;
+  original_value: string | null;
+  error_code: string;
+  message: string;
+  suggested_action: string | null;
+  severity: 'error' | 'warning';
+  is_eligible: boolean;
+}
+
+export interface ImportTemplateInfo {
+  type: string;
+  filename: string;
+  title_fa: string;
+  title_en: string;
+  description_fa: string;
+  description_en: string;
+  is_multiline: boolean;
+  headers: string[];
+  field_keys: string[];
+  required: boolean[];
+  sample_rows: string[][];
+  domain_notes_fa: string[];
+  domain_notes_en: string[];
+}
+
+

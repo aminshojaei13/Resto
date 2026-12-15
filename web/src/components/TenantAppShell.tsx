@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useTheme } from '../theme/ThemeContext';
 import { ThemeToggle } from './ThemeToggle';
+import { HelpButton } from './HelpSystem';
 
 interface TenantAppShellProps {
   currentPath: string;
@@ -14,6 +15,8 @@ interface TenantAppShellProps {
   /** Display name of the signed-in person, exactly as the server reports it. */
   currentUserName: string;
   onLogout: () => void;
+  onStartTour?: () => void;
+  onRestartTour?: () => void;
   children: React.ReactNode;
 }
 
@@ -33,18 +36,24 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
   onOpenBusinessModal,
   currentUserName,
   onLogout,
+  onStartTour,
+  onRestartTour,
   children,
 }) => {
   const isFa = language === 'fa';
   const { theme, effectiveMode } = useTheme();
   const isDark = effectiveMode === 'warmDark';
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [isMobileScreen, setIsMobileScreen] = useState(() => typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < 768);
+  const [windowWidth, setWindowWidth] = useState(() => (typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1200));
+  const isMobileScreen = windowWidth < 768;
+  const isCompactScreen = windowWidth < 640;
+  const isNarrowScreen = windowWidth < 480;
 
   useEffect(() => {
     const handleResize = () => {
-      setIsMobileScreen(window.innerWidth > 0 && window.innerWidth < 768);
-      if (window.innerWidth >= 768) {
+      const width = window.innerWidth > 0 ? window.innerWidth : 1200;
+      setWindowWidth(width);
+      if (width >= 768) {
         setIsMobileOpen(false);
       }
     };
@@ -83,6 +92,7 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
       items: [
         { path: '/app/expenses', labelFa: 'هزینه‌ها', labelEn: 'Expenses', icon: '💸' },
         { path: '/app/accounting', labelFa: 'دفتر کل و گزارش‌ها', labelEn: 'Ledger & Reports', icon: '⚖️' },
+        { path: '/app/imports', labelFa: 'مرکز درون‌ریزی داده‌ها', labelEn: 'Import Center', icon: '📥' },
         { path: '/app/settings', labelFa: 'تنظیمات کسب‌وکار', labelEn: 'Business Settings', icon: '🔧' },
         { path: '/app/staff', labelFa: 'کارمندان', labelEn: 'Staff', icon: '👤' },
         { path: '/app/profile', labelFa: 'حساب کاربری من', labelEn: 'My account', icon: '⚙️' },
@@ -104,7 +114,9 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
   const sidebarContent = (
     <aside
       style={{
-        width: '260px',
+        width: isMobileScreen ? 'min(280px, 85vw)' : '260px',
+        maxWidth: '85vw',
+        boxSizing: 'border-box',
         backgroundColor: theme.colors.sidebarBg,
         color: theme.colors.sidebarText,
         display: 'flex',
@@ -115,12 +127,13 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
         position: isMobileScreen ? 'fixed' : 'relative',
         top: 0,
         bottom: 0,
-        [isFa ? 'right' : 'left']: isMobileScreen ? (isMobileOpen ? '0' : '-280px') : 'auto',
+        [isFa ? 'right' : 'left']: isMobileScreen ? (isMobileOpen ? '0' : '-320px') : 'auto',
         transition: 'all 0.3s ease-in-out',
       }}
     >
       {/* Brand / Logo Area */}
       <div
+        data-tour="nav-brand"
         style={{
           padding: theme.spacing['2xl'],
           borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
@@ -167,7 +180,7 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
       </div>
 
       {/* Business switcher */}
-      <div style={{ padding: theme.spacing.lg }}>
+      <div data-tour="nav-business-switcher" style={{ padding: theme.spacing.lg }}>
         <button
           onClick={onOpenBusinessModal}
           style={{
@@ -198,7 +211,11 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
       {/* Grouped Navigation Items */}
       <nav style={{ flex: 1, padding: `${theme.spacing.sm} ${theme.spacing.lg}`, overflowY: 'auto' }}>
         {navGroups.map((group, groupIdx) => (
-          <div key={groupIdx} style={{ marginBottom: theme.spacing.lg }}>
+          <div
+            key={groupIdx}
+            data-tour={groupIdx === 0 ? 'nav-group-sales' : groupIdx === 1 ? 'nav-group-purchasing' : undefined}
+            style={{ marginBottom: theme.spacing.lg }}
+          >
             <div
               style={{
                 fontSize: '11px',
@@ -255,7 +272,7 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
       </nav>
 
       {/* Language Switcher Footer */}
-      <div style={{ padding: theme.spacing.lg, borderTop: `1px solid ${theme.colors.sidebarItemActiveBg}` }}>
+      <div data-tour="nav-language-switcher" style={{ padding: theme.spacing.lg, borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
         <button
           onClick={() => setLanguage(isFa ? 'en' : 'fa')}
           style={{
@@ -313,84 +330,117 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
           style={{
             backgroundColor: theme.colors.surfaceElevated,
             borderBottom: `1px solid ${theme.colors.border}`,
-            padding: `${theme.spacing.lg} ${theme.spacing['2xl']}`,
+            padding: isNarrowScreen ? '10px 12px' : isMobileScreen ? '12px 16px' : `${theme.spacing.lg} ${theme.spacing['2xl']}`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             boxShadow: theme.shadows.sm,
+            gap: theme.spacing.sm,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: theme.spacing.md }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isNarrowScreen ? theme.spacing.xs : theme.spacing.md, minWidth: 0, flexShrink: 1 }}>
             {isMobileScreen && (
               <button
                 onClick={() => setIsMobileOpen(!isMobileOpen)}
+                aria-label={isFa ? 'منوی ناوبری' : 'Open Navigation'}
                 style={{
                   backgroundColor: 'transparent',
                   border: `1px solid ${theme.colors.border}`,
                   borderRadius: theme.borderRadius.md,
-                  padding: '6px 12px',
-                  fontSize: '18px',
+                  padding: isNarrowScreen ? '6px 8px' : '6px 12px',
+                  fontSize: '16px',
                   cursor: 'pointer',
+                  flexShrink: 0,
                 }}
               >
                 🍔
               </button>
             )}
 
-            <span style={{ fontSize: '18px', fontWeight: 700, color: theme.colors.textPrimary }}>
+            <span
+              style={{
+                fontSize: isNarrowScreen ? '15px' : '18px',
+                fontWeight: 700,
+                color: theme.colors.textPrimary,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {currentItem ? (isFa ? currentItem.labelFa : currentItem.labelEn) : (isFa ? 'پنل کسب‌وکار' : 'Business OS')}
             </span>
-
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: theme.spacing.md }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isNarrowScreen ? '6px' : theme.spacing.md, flexShrink: 0 }}>
             <ThemeToggle language={language} />
 
-            <button
-              onClick={onOpenBusinessModal}
-              style={{
-                backgroundColor: theme.colors.surfaceHover,
-                border: `1px solid ${theme.colors.border}`,
-                borderRadius: theme.borderRadius.md,
-                padding: '6px 12px',
-                fontSize: '13px',
-                fontWeight: 600,
-                color: theme.colors.textPrimary,
-                cursor: 'pointer',
-              }}
-            >
-              🏢 {activeOrgName}
-            </button>
+            <HelpButton
+              language={language}
+              currentSection={currentPath}
+              onStartTour={onStartTour}
+              onRestartTour={onRestartTour}
+            />
 
-            <button
-              onClick={() => navigate('/app/profile')}
-              style={{
-                background: 'none',
-                border: 'none',
-                fontSize: '13px',
-                fontWeight: 600,
-                color: theme.colors.textSecondary,
-                cursor: 'pointer',
-                padding: '6px 4px',
-              }}
-            >
-              👤 {currentUserName}
-            </button>
+            {!isNarrowScreen && (
+              <button
+                onClick={onOpenBusinessModal}
+                title={activeOrgName}
+                style={{
+                  backgroundColor: theme.colors.surfaceHover,
+                  border: `1px solid ${theme.colors.border}`,
+                  borderRadius: theme.borderRadius.md,
+                  padding: isCompactScreen ? '6px 8px' : '6px 12px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  color: theme.colors.textPrimary,
+                  cursor: 'pointer',
+                  maxWidth: isCompactScreen ? '110px' : '220px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                🏢 {activeOrgName}
+              </button>
+            )}
+
+            {!isCompactScreen && (
+              <button
+                onClick={() => navigate('/app/profile')}
+                title={currentUserName}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  color: theme.colors.textSecondary,
+                  cursor: 'pointer',
+                  padding: '6px 4px',
+                  maxWidth: '140px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                👤 {currentUserName}
+              </button>
+            )}
 
             <button
               onClick={onLogout}
+              title={isFa ? 'خروج' : 'Logout'}
               style={{
                 backgroundColor: isDark ? theme.colors.errorLight : '#FEE2E2',
                 color: isDark ? theme.colors.error : '#991B1B',
                 border: 'none',
                 borderRadius: theme.borderRadius.md,
-                padding: '6px 12px',
+                padding: isCompactScreen ? '6px 8px' : '6px 12px',
                 fontSize: '12px',
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
-              🚪 {isFa ? 'خروج' : 'Logout'}
+              🚪 {isCompactScreen ? '' : (isFa ? 'خروج' : 'Logout')}
             </button>
           </div>
         </header>
@@ -399,7 +449,7 @@ export const TenantAppShell: React.FC<TenantAppShellProps> = ({
         <main
           style={{
             flex: 1,
-            padding: theme.spacing['2xl'],
+            padding: isNarrowScreen ? '12px' : isMobileScreen ? '16px' : theme.spacing['2xl'],
             maxWidth: '1440px',
             width: '100%',
             margin: '0 auto',
